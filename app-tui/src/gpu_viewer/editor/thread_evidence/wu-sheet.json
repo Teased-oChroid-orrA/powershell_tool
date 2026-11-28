@@ -1,0 +1,6 @@
+[
+  {"id":"S1","process":"friction drilled, thread formed","engagement_in":0.2295275591,"load_lbf":1169.006488,"sd_lbf":137.133453,"area_in2":0.1678343357,"tau_psi":6970.513784,"tests":6},
+  {"id":"S2","process":"friction drilled, thread cut","engagement_in":0.2232283465,"load_lbf":1092.571448,"sd_lbf":202.328046,"area_in2":0.1634168268,"tau_psi":6684.789437,"tests":6},
+  {"id":"S3","process":"twist drilled, thread formed","engagement_in":0.0940944882,"load_lbf":977.918889,"sd_lbf":146.125811,"area_in2":0.0688666377,"tau_psi":14197.744369,"tests":6},
+  {"id":"S4","process":"twist drilled, thread cut","engagement_in":0.0751968504,"load_lbf":867.762508,"sd_lbf":110.156381,"area_in2":0.0550251101,"tau_psi":15778.655735,"tests":6}
+]
