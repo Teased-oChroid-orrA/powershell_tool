@@ -446,10 +446,21 @@ pub fn solve_plastic(inputs: PlasticInputs) -> Result<PlasticContactResult, Stri
 }
 
 /// Require three-mesh convergence before using a plastic response as evidence.
+/// Refine once more if the first fine/finer pair has not entered the converged range.
 /// Peak strain is local and can fail this gate at a sharp thread root.
 pub fn solve_mesh_checked_plastic(inputs: PlasticInputs) -> Result<MeshCheckedPlasticContact, String> {
-    let mut results = Vec::with_capacity(3);
-    for edge_fraction in [0.2, 0.1, 0.07] {
+    // Plastic strain has no useful relative error at onset. Its elastic yield
+    // strain is the constitutive scale until the computed plastic strain grows.
+    let bolt_yield_strain = inputs.bolt_law_psi.points()[0].1 / inputs.contact.bolt_e_psi;
+    let parent_yield_strain = inputs.parent_law_psi.points()[0].1 / inputs.contact.parent_e_psi;
+    if !bolt_yield_strain.is_finite() || !parent_yield_strain.is_finite()
+        || bolt_yield_strain <= 0.0 || parent_yield_strain <= 0.0 {
+        return Err("invalid thread-contact yield strain scale".into());
+    }
+    let relative = |a: f64, b: f64| (a - b).abs() / a.abs().max(b.abs()).max(1e-12);
+    let strain_change = |a: f64, b: f64, scale: f64| (a - b).abs() / a.abs().max(b.abs()).max(scale);
+    let mut results = Vec::with_capacity(4);
+    for (level, edge_fraction) in [0.2, 0.1, 0.07, 0.05].into_iter().enumerate() {
         let result = solve_plastic(PlasticInputs {
             contact: ContactInputs { edge_fraction, ..inputs.contact },
             ..inputs
@@ -461,37 +472,30 @@ pub fn solve_mesh_checked_plastic(inputs: PlasticInputs) -> Result<MeshCheckedPl
             return Err(format!("plastic thread-contact force balance or gap check failed at {} elements: force {:.3e}, turns {:.3e}, gap {:.3e} in", c.mesh_elements, balance, turns, c.min_gap_in));
         }
         results.push(result);
+        if level < 2 { continue; }
+        let fine = &results[level - 1];
+        let finer = &results[level];
+        let change = [
+            relative(fine.contact.axial_reaction_lbf, finer.contact.axial_reaction_lbf),
+            relative(fine.contact.travel_reached_in, finer.contact.travel_reached_in),
+            strain_change(fine.bolt_gauge_ep, finer.bolt_gauge_ep, bolt_yield_strain),
+            strain_change(fine.parent_gauge_ep, finer.parent_gauge_ep, parent_yield_strain),
+            (fine.bolt_yielded_fraction - finer.bolt_yielded_fraction).abs(),
+            (fine.parent_yielded_fraction - finer.parent_yielded_fraction).abs(),
+        ].into_iter().fold(0.0_f64, f64::max);
+        let turn_change = fine.contact.turn_load_lbf.iter().zip(&finer.contact.turn_load_lbf)
+            .map(|(a, b)| (a - b).abs() / finer.contact.axial_reaction_lbf)
+            .fold(0.0_f64, f64::max);
+        if change.max(turn_change) > 0.02
+            || fine.bolt_rupture_onset != finer.bolt_rupture_onset
+            || fine.parent_rupture_onset != finer.parent_rupture_onset {
+            if level == 2 { continue; }
+            return Err(format!("plastic thread-contact mesh did not converge: response {:.1}%, turn {:.1}%", 100.0 * change, 100.0 * turn_change));
+        }
+        let mesh_elements = [results[level - 2].contact.mesh_elements, fine.contact.mesh_elements, finer.contact.mesh_elements];
+        return Ok(MeshCheckedPlasticContact { result: results.pop().unwrap(), mesh_change_fraction: change.max(turn_change), mesh_elements });
     }
-    let fine = &results[1];
-    let finer = &results[2];
-    let relative = |a: f64, b: f64| (a - b).abs() / a.abs().max(b.abs()).max(1e-12);
-    // Plastic strain has no useful relative error at onset. Its elastic yield
-    // strain is the constitutive scale until the computed plastic strain grows.
-    let bolt_yield_strain = inputs.bolt_law_psi.points()[0].1 / inputs.contact.bolt_e_psi;
-    let parent_yield_strain = inputs.parent_law_psi.points()[0].1 / inputs.contact.parent_e_psi;
-    if !bolt_yield_strain.is_finite() || !parent_yield_strain.is_finite()
-        || bolt_yield_strain <= 0.0 || parent_yield_strain <= 0.0 {
-        return Err("invalid thread-contact yield strain scale".into());
-    }
-    let strain_change = |a: f64, b: f64, scale: f64| (a - b).abs() / a.abs().max(b.abs()).max(scale);
-    let change = [
-        relative(fine.contact.axial_reaction_lbf, finer.contact.axial_reaction_lbf),
-        relative(fine.contact.travel_reached_in, finer.contact.travel_reached_in),
-        strain_change(fine.bolt_gauge_ep, finer.bolt_gauge_ep, bolt_yield_strain),
-        strain_change(fine.parent_gauge_ep, finer.parent_gauge_ep, parent_yield_strain),
-        (fine.bolt_yielded_fraction - finer.bolt_yielded_fraction).abs(),
-        (fine.parent_yielded_fraction - finer.parent_yielded_fraction).abs(),
-    ].into_iter().fold(0.0_f64, f64::max);
-    let turn_change = fine.contact.turn_load_lbf.iter().zip(&finer.contact.turn_load_lbf)
-        .map(|(a, b)| (a - b).abs() / finer.contact.axial_reaction_lbf)
-        .fold(0.0_f64, f64::max);
-    if change.max(turn_change) > 0.02
-        || fine.bolt_rupture_onset != finer.bolt_rupture_onset
-        || fine.parent_rupture_onset != finer.parent_rupture_onset {
-        return Err(format!("plastic thread-contact mesh did not converge: response {:.1}%, turn {:.1}%", 100.0 * change, 100.0 * turn_change));
-    }
-    let mesh_elements = [results[0].contact.mesh_elements, results[1].contact.mesh_elements, results[2].contact.mesh_elements];
-    Ok(MeshCheckedPlasticContact { result: results.pop().unwrap(), mesh_change_fraction: change.max(turn_change), mesh_elements })
+    unreachable!("four ordered mesh levels were evaluated")
 }
 
 /// Refuse a contact reaction until three meshes balance force, keep penetration
@@ -777,6 +781,26 @@ mod tests {
         assert_eq!(checked.result.bolt_yielded_fraction, 0.0);
         assert!(!checked.result.parent_rupture_onset);
         assert!(checked.mesh_change_fraction < 0.02);
+        assert!(checked.mesh_elements[2] < 3000, "converged without the fourth mesh");
+    }
+
+    #[test]
+    fn growing_parent_yield_uses_a_fourth_mesh_only_when_needed() {
+        let high = Hardening::linear(1.0e12, 0.0, 1.0).unwrap();
+        let soft = Hardening::linear(20_000.0, 1_000.0, 1.0).unwrap();
+        let checked = solve_mesh_checked_plastic(PlasticInputs {
+            contact: ContactInputs { travel_in: 0.0616 / 28.0, ..pilot() },
+            bolt_law_psi: high,
+            parent_law_psi: soft,
+            bolt_rupture_ep: 0.1,
+            parent_rupture_ep: 0.1,
+        }).unwrap();
+        assert!(checked.mesh_elements[0] < checked.mesh_elements[1]);
+        assert!(checked.mesh_elements[1] < checked.mesh_elements[2]);
+        assert!(checked.mesh_elements[2] > 3000, "a fourth mesh was needed");
+        assert!(checked.mesh_change_fraction < 0.02);
+        assert!(checked.result.parent_gauge_ep > 0.002);
+        assert!(!checked.result.parent_rupture_onset);
     }
 
     #[test]

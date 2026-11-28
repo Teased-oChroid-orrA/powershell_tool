@@ -1,0 +1,9 @@
+# Issue 383, Phase 8: adaptive plastic mesh check
+
+2026-11-28. Item 2 remains open. The offline tapped-hole pilot still has no physical pull-out capacity. This increment extends its numerical plastic-response envelope without changing the 2% acceptance threshold or the force-balance and penetration gates.
+
+The plastic check first solves at flank edge sizes 0.2, 0.1, and 0.07 pitch. If the 0.1/0.07 fine pair fails the response or failure-mode comparison, it solves one 0.05-pitch mesh and compares 0.07/0.05. Every solved mesh must independently pass force balance, per-turn force accounting, and penetration/pitch. A successful result reports the last three mesh sizes and the finest response. A material-state or contact failure still rejects immediately. The fourth mesh is not run for the already converged initial-yield case.
+
+For the synthetic 1/4-28, two-turn parent law in Phase 7, 0.0616-pitch travel had 0.1/0.07-pitch gauge disagreement of 4.4% and was previously refused. At 0.07/0.05 pitch, 1,778/3,392 elements give 899.67/900.58 lbf reaction, 0.002303/0.002277 parent gauge strain, and 643.00/648.71 lbf first-turn transfer. Fine-to-finer changes are about 0.10% reaction, 1.13% gauge strain, and 0.63% first-turn force relative to finest reaction. Penetration is 0.00000526 pitch at the finest mesh, within the unchanged 0.000028-pitch limit. The 0.05-pitch solve took about 72 s locally versus 18 s at 0.07; the focused adaptive regression took 100 s total. This cost is paid only when the first fine pair fails.
+
+These are synthetic solver results, not measured material or specimen evidence. Convergence of a prescribed-travel response does not establish residual thread distortion, limit load, fully stripped threads, rupture, or a transferable failure law. The larger 0.07-pitch travel response and full 0.112-pitch travel remain outside the qualified envelope. No result changes the Thread Workbench's analytical capacity screen.
