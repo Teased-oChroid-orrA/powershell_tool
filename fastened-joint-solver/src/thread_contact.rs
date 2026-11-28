@@ -795,9 +795,9 @@ mod tests {
         assert!(checked.mesh_elements[2] < 3000, "converged without the fourth mesh");
     }
 
-    /// Post-peak travel is the only checked case that needs the fourth mesh (about 8,750 factorisations).
+    /// Post-peak travel is the only checked case that needs the fourth mesh (measured 1,990 s in release at 16 load steps, 2026-11-28; the earlier 8-step count of about 8,750 factorisations is obsolete).
     #[test]
-    #[ignore = "slow: several minutes in release"]
+    #[ignore = "slow: about 33 minutes in release"]
     fn growing_parent_yield_uses_a_fourth_mesh_only_when_needed() {
         let high = Hardening::linear(1.0e12, 0.0, 1.0).unwrap();
         let soft = Hardening::linear(20_000.0, 1_000.0, 1.0).unwrap();
