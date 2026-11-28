@@ -78,6 +78,7 @@ pub struct PlasticContactResult {
     /// Nonlocal strain in a fixed 0.3-pitch Gaussian gauge around the loaded roots.
     pub bolt_gauge_ep: f64,
     pub parent_gauge_ep: f64,
+    /// Fraction of undeformed axisymmetric body volume with nonzero plastic strain.
     pub bolt_yielded_fraction: f64,
     pub parent_yielded_fraction: f64,
     pub bolt_rupture_onset: bool,
@@ -91,6 +92,7 @@ struct GaugeTurn {
 
 struct RootGauge {
     turns: [Vec<GaugeTurn>; 2],
+    volumes: [GaugeTurn; 2],
 }
 
 impl RootGauge {
@@ -99,6 +101,7 @@ impl RootGauge {
         let roots = [inputs.bolt_minor_in / 2.0, inputs.major_in / 2.0 + inputs.radial_clearance_in];
         let sigma = 0.3 * pitch;
         let mut turns = [Vec::new(), Vec::new()];
+        let mut volumes = std::array::from_fn(|_| GaugeTurn { points: Vec::new(), weight: 0.0 });
         for side in 0..2 {
             let blocks = if side == 0 { 0..bolt_blocks } else { bolt_blocks..mesh.blocks.len() };
             for turn in 0..inputs.turns {
@@ -126,9 +129,14 @@ impl RootGauge {
                             if !(det > 0.0 && r >= 0.0) {
                                 return Err("invalid axisymmetric gauge element".into());
                             }
+                            let volume_weight = table.w[g] * det * r;
+                            if turn == 0 {
+                                volumes[side].weight += volume_weight;
+                                volumes[side].points.push((b, e * table.ngp + g, volume_weight));
+                            }
                             let d2 = (r - center[0]).powi(2) + (z - center[1]).powi(2);
                             if d2 > 9.0 * sigma * sigma { continue; }
-                            let w = table.w[g] * det * r * (-0.5 * d2 / (sigma * sigma)).exp();
+                            let w = volume_weight * (-0.5 * d2 / (sigma * sigma)).exp();
                             weight += w;
                             points.push((b, e * table.ngp + g, w));
                         }
@@ -137,14 +145,21 @@ impl RootGauge {
                 if weight <= 0.0 { return Err("thread-root gauge has no integration points".into()); }
                 turns[side].push(GaugeTurn { points, weight });
             }
+            if volumes[side].weight <= 0.0 { return Err("thread body has no axisymmetric volume".into()); }
         }
-        Ok(Self { turns })
+        Ok(Self { turns, volumes })
     }
 
     fn scores(&self, state: &NlState) -> [f64; 2] {
         std::array::from_fn(|side| self.turns[side].iter().map(|turn| {
             turn.points.iter().map(|&(b, g, w)| w * state.gp[b][g][6]).sum::<f64>() / turn.weight
         }).fold(0.0_f64, f64::max))
+    }
+
+    fn yielded_fraction(&self, state: &NlState, side: usize) -> f64 {
+        let volume = &self.volumes[side];
+        volume.points.iter().filter(|&&(b, g, _)| state.gp[b][g][6] > 0.0)
+            .map(|&(_, _, w)| w).sum::<f64>() / volume.weight
     }
 }
 
@@ -382,17 +397,15 @@ fn solve_scaled(inputs: ContactInputs, laws: Option<(Hardening, Hardening)>, lim
     }
     let plastic_state = gauge.map(|gauge| {
         let scores = gauge.scores(&solution.state);
-        let summary = |range: std::ops::Range<usize>| {
-            let (mut count, mut yielded, mut max_ep) = (0usize, 0usize, 0.0_f64);
+        let summary = |range: std::ops::Range<usize>, side: usize| {
+            let mut max_ep = 0.0_f64;
             for g in range.flat_map(|b| solution.state.gp[b].iter()) {
-                count += 1;
-                yielded += usize::from(g[6] > 0.0);
                 max_ep = max_ep.max(g[6]);
             }
-            (max_ep, yielded as f64 / count as f64)
+            (max_ep, gauge.yielded_fraction(&solution.state, side))
         };
-        let (bolt_max, bolt_fraction) = summary(0..bolt_blocks);
-        let (parent_max, parent_fraction) = summary(bolt_blocks..model.mesh.blocks.len());
+        let (bolt_max, bolt_fraction) = summary(0..bolt_blocks, 0);
+        let (parent_max, parent_fraction) = summary(bolt_blocks..model.mesh.blocks.len(), 1);
         [(bolt_max, bolt_fraction, scores[0]), (parent_max, parent_fraction, scores[1])]
     });
     Ok((ContactResult {
@@ -452,11 +465,20 @@ pub fn solve_mesh_checked_plastic(inputs: PlasticInputs) -> Result<MeshCheckedPl
     let fine = &results[1];
     let finer = &results[2];
     let relative = |a: f64, b: f64| (a - b).abs() / a.abs().max(b.abs()).max(1e-12);
+    // Plastic strain has no useful relative error at onset. Its elastic yield
+    // strain is the constitutive scale until the computed plastic strain grows.
+    let bolt_yield_strain = inputs.bolt_law_psi.points()[0].1 / inputs.contact.bolt_e_psi;
+    let parent_yield_strain = inputs.parent_law_psi.points()[0].1 / inputs.contact.parent_e_psi;
+    if !bolt_yield_strain.is_finite() || !parent_yield_strain.is_finite()
+        || bolt_yield_strain <= 0.0 || parent_yield_strain <= 0.0 {
+        return Err("invalid thread-contact yield strain scale".into());
+    }
+    let strain_change = |a: f64, b: f64, scale: f64| (a - b).abs() / a.abs().max(b.abs()).max(scale);
     let change = [
         relative(fine.contact.axial_reaction_lbf, finer.contact.axial_reaction_lbf),
         relative(fine.contact.travel_reached_in, finer.contact.travel_reached_in),
-        relative(fine.bolt_gauge_ep, finer.bolt_gauge_ep),
-        relative(fine.parent_gauge_ep, finer.parent_gauge_ep),
+        strain_change(fine.bolt_gauge_ep, finer.bolt_gauge_ep, bolt_yield_strain),
+        strain_change(fine.parent_gauge_ep, finer.parent_gauge_ep, parent_yield_strain),
         (fine.bolt_yielded_fraction - finer.bolt_yielded_fraction).abs(),
         (fine.parent_yielded_fraction - finer.parent_yielded_fraction).abs(),
     ].into_iter().fold(0.0_f64, f64::max);
@@ -605,6 +627,33 @@ mod tests {
     }
 
     #[test]
+    fn yielded_fraction_uses_axisymmetric_body_volume() {
+        let inputs = pilot();
+        let law = Hardening::linear(1.0e12, 0.0, 1.0).unwrap();
+        let (model, _, _, _, bolt_blocks) = mesh(inputs, Some((law, law))).unwrap();
+        let gauge = RootGauge::new(&model.mesh, bolt_blocks, inputs).unwrap();
+        let pitch = 1.0 / inputs.tpi;
+        let swept = |profile: &[[f64; 2]]| profile.windows(2).map(|edge| {
+            let (a, b) = (edge[0], edge[1]);
+            (b[1] - a[1]) * (a[0] * a[0] + a[0] * b[0] + b[0] * b[0]) / 3.0
+        }).sum::<f64>();
+        let bolt = profile(inputs.bolt_minor_in / 2.0, inputs.major_in / 2.0, pitch, inputs.turns).unwrap();
+        let parent_root = inputs.major_in / 2.0 + inputs.radial_clearance_in;
+        let parent = profile(inputs.female_minor_in / 2.0, parent_root, pitch, inputs.turns).unwrap();
+        let outer = parent_root + inputs.radial_wall_in;
+        let expected = [swept(&bolt), outer * outer * inputs.turns as f64 * pitch - swept(&parent)];
+        for (side, volume) in expected.into_iter().enumerate() {
+            assert!((2.0 * gauge.volumes[side].weight / volume - 1.0).abs() < 1e-6);
+        }
+        let mut state = NlState::new(&model.mesh);
+        for block in bolt_blocks..state.gp.len() {
+            for point in &mut state.gp[block] { point[6] = 0.01; }
+        }
+        assert_eq!(gauge.yielded_fraction(&state, 0), 0.0);
+        assert!((gauge.yielded_fraction(&state, 1) - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn travel_below_clearance_has_no_contact_result() {
         let inputs = ContactInputs {
             radial_clearance_in: 0.005,
@@ -709,6 +758,24 @@ mod tests {
         }).unwrap();
         assert!(checked.mesh_elements[0] < checked.mesh_elements[1]);
         assert!(checked.mesh_elements[1] < checked.mesh_elements[2]);
+        assert!(checked.mesh_change_fraction < 0.02);
+    }
+
+    #[test]
+    fn initial_parent_yield_is_mesh_checked_without_a_capacity_claim() {
+        let high = Hardening::linear(1.0e12, 0.0, 1.0).unwrap();
+        let soft = Hardening::linear(20_000.0, 1_000.0, 1.0).unwrap();
+        let checked = solve_mesh_checked_plastic(PlasticInputs {
+            contact: ContactInputs { travel_in: 0.056 / 28.0, ..pilot() },
+            bolt_law_psi: high,
+            parent_law_psi: soft,
+            bolt_rupture_ep: 0.1,
+            parent_rupture_ep: 0.1,
+        }).unwrap();
+        assert!(checked.result.parent_yielded_fraction > 0.0);
+        assert!(checked.result.parent_gauge_ep > 0.0);
+        assert_eq!(checked.result.bolt_yielded_fraction, 0.0);
+        assert!(!checked.result.parent_rupture_onset);
         assert!(checked.mesh_change_fraction < 0.02);
     }
 
