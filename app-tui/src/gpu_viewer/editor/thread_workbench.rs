@@ -1084,6 +1084,7 @@ impl ThreadSession {
             .iter()
             .map(|m| DockItem::text(format!("Needs: {m}"), Tone::Warn))
             .collect::<Vec<_>>();
+        limits.extend(changed.warnings.iter().map(|w| DockItem::text(format!("Caution: {w}"), Tone::Warn)));
         if limits.is_empty() {
             limits.push(DockItem::text(
                 "All modeled axial paths have numeric data. Confirm source applicability.",
@@ -1251,6 +1252,9 @@ impl ThreadSession {
         }
         for m in &changed.missing {
             s.push_str(&format!("Missing: {m}\n"));
+        }
+        for w in &changed.warnings {
+            s.push_str(&format!("Caution: {w}\n"));
         }
         if let Some(g) = &base.governing {
             s.push_str(&format!(

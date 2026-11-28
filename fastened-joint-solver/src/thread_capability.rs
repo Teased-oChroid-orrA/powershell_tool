@@ -261,8 +261,15 @@ pub struct Analysis {
     /// None means one or more assembly failure paths lack evidence.
     pub governing: Option<Capacity>,
     pub missing: Vec<&'static str>,
+    /// Applicability limits of the screen for this case. They do not change any capacity.
+    pub warnings: Vec<&'static str>,
     pub axial_load: f64,
 }
+
+/// Engagement (in pitches) below which the handbook stripping screen is outside the public data.
+/// Wu et al. 2021 (Thin-Walled Structures 163:107653, M8x1.25 in 1.5 mm 6082-T6) measured 1.5 and 1.9 pitch.
+pub const SHORT_ENGAGEMENT_PITCHES: f64 = 2.0;
+pub const SHORT_ENGAGEMENT_WARNING: &str = "Parent engagement under 2 pitches: public thin-sheet tests (Wu 2021, 1.5 to 1.9 pitch) failed at 0.56 to 0.75 of handbook shear area x shear strength, so the stripping screen may be unconservative. Screening only; not a knockdown.";
 
 pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
     case.inner.validate()?;
@@ -295,6 +302,7 @@ pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
     let mut rows = Vec::new();
     let mut missing = Vec::new();
     let mut advisory = Vec::new();
+    let mut warnings = Vec::new();
     let pitch = 1.0 / case.tpi;
     let nominal_root = basic_external_minor_diameter(case.nominal_major, pitch);
     let area = unified_tensile_stress_area(case.nominal_major, pitch);
@@ -313,11 +321,16 @@ pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
         });
     }
     match case.family {
-        Family::Tapped => rows.push(Capacity {
-            name: "Parent internal thread stripping",
-            lbf: case.inner.internal_shear_area(case.tpi) * case.parent_shear_strength,
-            basis: "FED-STD-H28/2A internal shear area",
-        }),
+        Family::Tapped => {
+            rows.push(Capacity {
+                name: "Parent internal thread stripping",
+                lbf: case.inner.internal_shear_area(case.tpi) * case.parent_shear_strength,
+                basis: "FED-STD-H28/2A internal shear area",
+            });
+            if case.inner.engagement < SHORT_ENGAGEMENT_PITCHES * pitch {
+                warnings.push(SHORT_ENGAGEMENT_WARNING);
+            }
+        }
         Family::HelicalCoil => {
             // Wire insert load transfer is not a solid 60-degree thread shear plane.
             match (sti_limits(case.nominal_major, case.tpi), case.sti) {
@@ -400,6 +413,7 @@ pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
         rows,
         governing,
         missing,
+        warnings,
         axial_load: case.axial_load,
     })
 }
@@ -505,6 +519,25 @@ mod tests {
                 .abs()
                 < 1e-12
         );
+    }
+    #[test]
+    fn short_parent_engagement_warns_without_changing_capacity() {
+        let long = compute(&direct()).unwrap();
+        assert!(long.warnings.is_empty());
+        let mut at_limit = direct();
+        at_limit.inner.engagement = SHORT_ENGAGEMENT_PITCHES / at_limit.tpi;
+        assert!(compute(&at_limit).unwrap().warnings.is_empty());
+        let mut short = direct();
+        short.inner.engagement = 1.9 / short.tpi;
+        let s = compute(&short).unwrap();
+        assert_eq!(s.warnings, vec![SHORT_ENGAGEMENT_WARNING]);
+        // The warning is applicability only: the area x strength row is the same formula as before.
+        let expected = short.inner.internal_shear_area(short.tpi) * short.parent_shear_strength;
+        assert_eq!(row(&s, "Parent internal thread stripping"), expected);
+        // Inserts are not the Wu configuration (tapped parent), so no warning there.
+        let mut key = short.clone();
+        key.family = Family::Keensert;
+        assert!(compute(&key).unwrap().warnings.is_empty());
     }
     #[test]
     fn inserts_do_not_claim_complete_capacity_without_assembly_evidence() {
