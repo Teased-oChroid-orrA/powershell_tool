@@ -54,6 +54,22 @@ At 0.09 pitch (pilot radial clearance 0.002/28 in), ideal-plastic parent:
 
 The reaction keeps falling with refinement (-8 % then -4.5 %), the signature of strain localisation in an ideal-plastic shear band. There is no asymptote in hand, so the peak load is not a result. The mesh gate refuses it, correctly: 2.5 to 4.2 % response change between 0.07 and 0.05 pitch for travel 0.058 to 0.10. It also refuses 0.058 to 0.066 near contact onset (2.7 to 4.1 %); the new test `near_contact_onset_plastic_response_is_refused_not_masked` pins that. The post-peak 0.12-pitch case passes (1.74 %, meshes 914/1,778/3,392, 8,753 factorisations, several minutes), so the fourth-mesh test now uses that travel and is `#[ignore]`. Nothing was loosened.
 
+### Addendum: finer mesh and the post-peak plateau
+A sixth mesh (edge 0.035, 6,691 elements, 647 s) gave 374.59 lbf at 0.09 pitch, another -3.6 % after the 3,392-element 388.56 lbf. Five consecutive refinements keep lowering the peak; still no asymptote.
+
+The post-peak plateau does converge. At 0.14 pitch (pilot clearance, ideal-plastic parent):
+
+| edge fraction | elements | reaction, lbf |
+|---|---|---|
+| 0.20 | 272 | 505.72 |
+| 0.14 | 485 | no convergence (residual 5.5e-3) |
+| 0.10 | 914 | 401.40 |
+| 0.07 | 1,778 | 395.30 |
+| 0.05 | 3,392 | 399.44 |
+| 0.035 | 6,691 | no convergence (residual 98.3) |
+
+The three meshes that converge agree within 1.5 %. So the residual (post-strip) strength of an ideal-plastic parent, about 397 lbf, is mesh-stable, and the peak is not. This is what the 0.12-pitch gate pass (1.74 %) already hinted. The 0.2-pitch mesh is too coarse to show softening at all. Two meshes (0.14 and 0.035) stopped at 25 Newton iterations at this travel: a robustness gap in the contact solve, not a tolerance to loosen.
+
 ## Public-data comparison (screening, not validation)
 FE inputs matched to Wu S3/S4 as far as the paper allows: M8x1.25 (major 8 mm, external minor 6.466 mm, internal minor 6.647 mm), two turns (2.5 mm engagement against 2.39 and 1.91 mm measured), E = 69 GPa, nu = 0.33, ideal plastic at the 250 MPa minimum proof stress, 5 mm radial wall, 0.003 pitch radial clearance, 0.1-pitch mesh only. Reaction plateau 5.95 to 6.12 kN for travel 0.07 to 0.20 pitch. Hardening to 290 MPa was not run to completion.
 
