@@ -366,6 +366,7 @@ fn solve_scaled(inputs: ContactInputs, laws: Option<(Hardening, Hardening)>, lim
         &NlOptions {
             steps: if laws.is_some() { 8 } else { 1 },
             ep_step: if laws.is_some() { 0.01 } else { 0.0 },
+            drop_stagnant_passes: true,
             failure_monitor,
             ..NlOptions::default()
         },
@@ -798,6 +799,8 @@ mod tests {
         assert!(checked.mesh_elements[0] < checked.mesh_elements[1]);
         assert!(checked.mesh_elements[1] < checked.mesh_elements[2]);
         assert!(checked.mesh_elements[2] > 3000, "a fourth mesh was needed");
+        // Failed multiplier passes end at their stagnation, not at 25 iterations: 814 factorisations before, 617 measured.
+        assert!(checked.result.contact.factorisations < 750, "{} factorisations", checked.result.contact.factorisations);
         assert!(checked.mesh_change_fraction < 0.02);
         assert!(checked.result.parent_gauge_ep > 0.002);
         assert!(!checked.result.parent_rupture_onset);

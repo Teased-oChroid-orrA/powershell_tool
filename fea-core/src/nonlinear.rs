@@ -530,6 +530,11 @@ pub struct NlOptions {
     /// (`STAGNATED`; the load step gets 3 cuts, not `max_cuts`). Off by default: callers that converge slowly
     /// but surely (the lug solver's elastic pin) must not be cut short.
     pub stick_slip_guard: bool,
+    /// An augmented-Lagrangian pass whose Newton solve makes no 3 % gain of its best residual in 8 iterations ends there
+    /// instead of at `max_iter`. A pass that fails is discarded either way (the step keeps the last converged pass), so
+    /// this only spares the iterations a chattering pass would waste. Off by default: it can end a slowly converging pass
+    /// that `max_iter` would have let finish.
+    pub drop_stagnant_passes: bool,
     /// Called after every converged load step.
     pub observer: Option<StepObserver>,
 }
@@ -550,7 +555,7 @@ impl NlOptions {
 
 impl Default for NlOptions {
     fn default() -> Self {
-        Self { control: Control::Load, steps: 10, max_iter: 25, tol: 1e-9, line_search: true, max_cuts: 12, max_cuts_total: DEFAULT_MAX_CUTS_TOTAL, failure_ep: None, failure_monitor: None, chord_iters: 0, max_outer: 12, outer_tol: 1e-4, stop_on_plateau: false, stop_on_fall: 0.0, stop_at_force: 0.0, stall_tol: 0.0, first_step: 1.0, ep_step: 0.0, interrupt: Interrupt::default(), stick_slip_guard: false, observer: None }
+        Self { control: Control::Load, steps: 10, max_iter: 25, tol: 1e-9, line_search: true, max_cuts: 12, max_cuts_total: DEFAULT_MAX_CUTS_TOTAL, failure_ep: None, failure_monitor: None, chord_iters: 0, max_outer: 12, outer_tol: 1e-4, stop_on_plateau: false, stop_on_fall: 0.0, stop_at_force: 0.0, stall_tol: 0.0, first_step: 1.0, ep_step: 0.0, interrupt: Interrupt::default(), stick_slip_guard: false, drop_stagnant_passes: false, observer: None }
     }
 }
 
@@ -705,6 +710,8 @@ struct Ctx<'a> {
     stalled: Cell<usize>,
     /// Newton solves that stagnated and went on with a held active set.
     held: Cell<usize>,
+    /// A multiplier pass of `refine_contact` is running its Newton solve (`NlOptions::drop_stagnant_passes`).
+    in_pass: Cell<bool>,
     /// Decision log (`NlSolution::events`).
     events: RefCell<Vec<SolveEvent>>,
     start: Option<&'a Start>,
@@ -1226,7 +1233,7 @@ impl Model {
                 return Err("arc-length control needs zero prescribed displacements".into());
             }
         }
-        let mut ctx = Ctx { model: self, pat, contacts: contact_set, red, free, fixed, f_ext, displacement_force_scale: Cell::new(0.0), bc, opt: opt.clone(), factorisations: Cell::new(0), stalled: Cell::new(0), held: Cell::new(0), events: RefCell::new(Vec::new()), start, ground: loads.ground.clone(), couplings: loads.couplings.clone(), followers: loads.followers.clone(), timers: Default::default(), last_start: RefCell::new(None) };
+        let mut ctx = Ctx { model: self, pat, contacts: contact_set, red, free, fixed, f_ext, displacement_force_scale: Cell::new(0.0), bc, opt: opt.clone(), factorisations: Cell::new(0), stalled: Cell::new(0), held: Cell::new(0), in_pass: Cell::new(false), events: RefCell::new(Vec::new()), start, ground: loads.ground.clone(), couplings: loads.couplings.clone(), followers: loads.followers.clone(), timers: Default::default(), last_start: RefCell::new(None) };
         let mut sol = match opt.control {
             Control::Load => ctx.run_load_control()?,
             Control::Arc { ds, lambda_max, max_steps } => ctx.run_arc_length(ds, lambda_max, max_steps)?,
@@ -1467,6 +1474,9 @@ impl Ctx<'_> {
                     continue;
                 }
             }
+            if self.opt.drop_stagnant_passes && self.in_pass.get() && since_best >= STAGNATION_ITERATIONS {
+                return Err(format!("pass stagnated (residual {rn:.3e}, best {best_rn:.3e})"));
+            }
             if frictional && since_best >= STAGNATION_ITERATIONS {
                 return Err(format!("{STAGNATED} (residual {rn:.3e}, best {best_rn:.3e})"));
             }
@@ -1680,7 +1690,10 @@ impl Ctx<'_> {
                 ended = true;
                 break;
             }
-            match self.newton(lambda_prev, target, &un, &sn) {
+            self.in_pass.set(true);
+            let solved_pass = self.newton(lambda_prev, target, &un, &sn);
+            self.in_pass.set(false);
+            match solved_pass {
                 Ok((u2, s2, r2)) => {
                     if std::env::var("NL_DEBUG").is_ok() {
                         eprintln!("  AL pass at lambda {target:.4}: multiplier change {chg:.2e}, {} residual evaluations", r2.len());
