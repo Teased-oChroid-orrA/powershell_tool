@@ -66,6 +66,7 @@ pub(super) fn build_workbench(kind: EditorKind, path: &std::path::Path) -> Resul
         EditorKind::Eccentric => model(ed::eccentric::EccentricSession::open(path)?),
         EditorKind::FastenerHole => model(ed::fastener::FastenerSession::open(path)?),
         EditorKind::PlateEdge => model(ed::plate_edge::PlateEdgeSession::open(path)?),
+        EditorKind::Thread => model(ed::thread_workbench::ThreadSession::open(path)?),
         EditorKind::Assembly => model(ed::assembly::AssemblySession::open(path)?),
         EditorKind::Search => {
             // The search and index stages are logged like the terminal toolbox's (no paths or terms, see debug_log).
@@ -106,10 +107,28 @@ pub(super) fn blank_scene(label: &str) -> Scene {
 pub(super) fn fresh_view(project: &ViewerProject, editor: Option<&dyn Authoring>) -> ViewState {
     let mut view = ViewState::new(&project.scenes[project.selected]);
     view.show_mesh = editor.is_some_and(|e| e.default_mesh_lines());
+    if let Some(editor) = editor {
+        apply_initial_display(&mut view, editor);
+    }
     if let Some(v) = editor.and_then(|e| e.initial_view()) {
         (view.yaw, view.pitch) = v.angles();
     }
+    if let Some(zoom) = editor.and_then(|e| e.initial_zoom()) {
+        view.zoom = zoom;
+    }
     view
+}
+
+pub(super) fn apply_initial_display(view: &mut ViewState, editor: &dyn Authoring) {
+    if let Some(style) = editor.initial_style() {
+        view.style = style;
+    }
+    if let Some(colours) = editor.initial_key_colours() {
+        view.key_colours = colours;
+    }
+    if editor.adjustable_shading() {
+        view.panel_pos[0] = None;
+    }
 }
 
 pub(super) fn new_viewer(project: ViewerProject, editor: Option<Box<dyn Authoring>>) -> Viewer {

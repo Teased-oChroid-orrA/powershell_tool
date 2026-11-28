@@ -205,7 +205,9 @@ dependencies = [
  "fastened-joint-solver",
  "fea-core",
  "fea-problem",
+ "fs4",
  "futures-util",
+ "getrandom 0.3.4",
  "lug-solver",
  "mechanics-core",
  "native-search",
@@ -1733,7 +1735,9 @@ checksum = "9afc2bd4d5a73106dd53d10d73d3401c2f32730ba2c0b93ddb888a8983680471"
 name = "fastened-joint-solver"
 version = "0.1.0"
 dependencies = [
+ "fea-core",
  "mechanics-core",
+ "serde",
 ]
 
 [[package]]

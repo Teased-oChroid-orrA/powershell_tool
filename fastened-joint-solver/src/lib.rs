@@ -78,6 +78,7 @@
 //!   `preload_analysis/bolt_picker.rs`'s own doc comment.
 
 pub mod bearing;
+pub mod thread_capability;
 pub mod compliance;
 pub mod fatigue;
 pub mod quadrature;
@@ -87,6 +88,8 @@ pub mod solve;
 pub mod stress;
 pub mod thread;
 pub mod thread_catalog;
+pub mod thread_hybrid;
+pub mod thread_contact;
 pub mod thread_load_distribution;
 pub mod thread_shear;
 pub mod uncertainty;

@@ -40,6 +40,28 @@ struct Parked {
 }
 
 impl Viewer {
+    pub(super) fn shared_display(&self) -> DisplaySettings {
+        let mut display = self.view.display_settings();
+        if let Some(editor) = self.editor.as_deref() {
+            if editor.initial_style().is_some() || editor.initial_key_colours().is_some() || editor.adjustable_shading() {
+                let saved = self
+                    .display_file
+                    .as_ref()
+                    .map(|p| DisplaySettings::load_from(p))
+                    .unwrap_or_default();
+                if editor.initial_style().is_some() {
+                    display.style = saved.style;
+                }
+                if editor.initial_key_colours().is_some() {
+                    display.key_colours = saved.key_colours;
+                }
+                if editor.adjustable_shading() {
+                    display.panel_pos[0] = saved.panel_pos[0];
+                }
+            }
+        }
+        display
+    }
     fn editor_of(&self, id: &str) -> Option<&dyn Authoring> {
         let nav = self.nav.as_ref()?;
         if nav.active == Some(id) {
@@ -164,6 +186,7 @@ impl Viewer {
         self.project = ViewerProject::single(built.scene);
         self.view = fresh_view(&self.project, Some(&*built.editor));
         self.view.set_display(display);
+        launch::apply_initial_display(&mut self.view, &*built.editor);
         self.editor = Some(built.editor);
         if let Some(nav) = &mut self.nav {
             nav.open.push(Open { id: w.id, parked: None, lease: built.lease });
@@ -201,7 +224,11 @@ impl Viewer {
                 self.editor = Some(p.editor);
                 self.project = p.project;
                 self.view = p.view;
+                let local_style = self.editor.as_ref().is_some_and(|e| e.initial_style().is_some()).then_some(self.view.style);
+                let local_colours = self.editor.as_ref().is_some_and(|e| e.initial_key_colours().is_some()).then_some(self.view.key_colours);
                 self.view.set_display(display);
+                if let Some(style) = local_style { self.view.style = style; }
+                if let Some(colours) = local_colours { self.view.key_colours = colours; }
                 page = Some(p.page);
                 nav.active = to;
             }
@@ -220,7 +247,7 @@ impl Viewer {
     fn park_current(&mut self) {
         let blank = ViewerProject::single(blank_scene("dashboard"));
         let mut view = fresh_view(&blank, None);
-        view.set_display(self.view.display_settings());
+        view.set_display(self.shared_display());
         let Some(nav) = &mut self.nav else { return };
         match nav.active.take() {
             None => nav.home = self.dashboard.take(),

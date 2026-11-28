@@ -129,6 +129,7 @@ impl Viewer {
             (self.view.yaw, self.view.pitch) = v.angles();
         }
         self.view.show_mesh = ed.default_mesh_lines();
+        super::launch::apply_initial_display(&mut self.view, &**ed);
         ed.set_status(format!("{} bench: {}", bench.label(), bench.summary()));
         match ed.scene() {
             Ok(scene) => {
@@ -179,6 +180,14 @@ impl Viewer {
         }
     }
     pub(super) fn command(&mut self, command: Command) {
+        if matches!(command, Command::ResetKeyColours) {
+            if let Some(colours) = self.editor.as_ref().and_then(|e| e.initial_key_colours()) {
+                self.view.key_colours = colours;
+                return;
+            }
+        }
+        if matches!(command, Command::SetStyle(style) if !style.paints_surface())
+            && self.editor.as_ref().is_some_and(|e| e.adjustable_shading()) { return; }
         let scene = &self.project.scenes[self.project.selected];
         let before = self.view.display_settings();
         self.view.apply(command, scene);
