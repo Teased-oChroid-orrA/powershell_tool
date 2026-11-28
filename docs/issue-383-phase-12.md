@@ -8,6 +8,7 @@ Commit 745acfa (includes 031b146): hosted `Build app-tui Windows executable` run
 ## Change
 - `fastened-joint-solver/src/thread_capability.rs`: `Analysis::warnings`, `SHORT_ENGAGEMENT_PITCHES = 2.0`, `SHORT_ENGAGEMENT_WARNING`. `compute` adds the warning for `Family::Tapped` when `inner.engagement < 2 / tpi` (strict; exactly 2 pitches does not warn). Capacities are untouched.
 - `app-tui/src/gpu_viewer/editor/thread_workbench.rs`: the limits card shows `Caution: ...` (warn tone) and the text report prints it, next to the `Needs:` / `Missing:` lines. It follows the changed (damaged / entered) case, so ineffective entry turns that shorten the engagement trigger it.
+- App test `short_engagement_caution_follows_the_changed_case_into_the_report`: the default case reports no caution; removing entry turns down to 1 to 2 pitches puts `Caution:` in the report while the baseline stays clean. Full `cargo test --release -p fastened-joint-solver` passed (141, 1 ignored).
 - Test `short_parent_engagement_warns_without_changing_capacity`: 1.9 pitch warns, 2.0 does not, 10.5 pitch (baseline) does not, the stripping row equals area x strength exactly, Keensert does not warn.
 
 ## Basis and limits

@@ -1700,6 +1700,23 @@ mod tests {
         assert_eq!(value, "not supplied");
     }
     #[test]
+    fn short_engagement_caution_follows_the_changed_case_into_the_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = ThreadSession::open(&dir.path().join("short.thread.json")).unwrap();
+        let pitches = s.file.case.tpi * s.file.case.inner.engagement;
+        assert!(pitches >= 3.0, "default case must start above the 2-pitch limit");
+        assert!(s.analyses().1.warnings.is_empty());
+        assert!(!s.report_text().contains("Caution:"));
+        // Remove whole entry turns until 1 to 2 pitches stay engaged.
+        s.set_change(Change::InactiveEntryTurns);
+        s.file.proposed = pitches.floor() - 1.0;
+        assert!(s.file.validate().is_ok());
+        let (base, changed) = s.analyses();
+        assert!(base.warnings.is_empty(), "the baseline engagement is unchanged");
+        assert_eq!(changed.warnings, vec![fastened_joint_solver::thread_capability::SHORT_ENGAGEMENT_WARNING]);
+        assert!(s.report_text().contains("Caution: Parent engagement under 2 pitches"));
+    }
+    #[test]
     fn unchanged_insert_comparison_keeps_qualified_rating() {
         let mut s =
             ThreadSession::open(&std::env::temp_dir().join("thread-rating-not-written.json"))
