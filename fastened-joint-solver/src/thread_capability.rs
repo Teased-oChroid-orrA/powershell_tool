@@ -255,6 +255,23 @@ pub struct Capacity {
     pub basis: &'static str,
 }
 
+/// Every guideline carries this label wherever it is shown: it is an estimate with no physical test data behind it.
+pub const GUIDELINE_LABEL: &str = "Guideline: no physical test data";
+
+/// A guideline estimate. It never replaces the analytical screen and is never a governing capacity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Guideline {
+    pub name: &'static str,
+    /// None for a one-sided (upper-bound) guideline.
+    pub low_lbf: Option<f64>,
+    pub high_lbf: f64,
+    pub basis: &'static str,
+}
+
+/// Wu et al. 2021: measured stripping peak over handbook shear area x shear strength, 1.5 to 1.9 pitch (see `SHORT_ENGAGEMENT_PITCHES`).
+pub const WU_RATIO_LOW: f64 = 0.56;
+pub const WU_RATIO_HIGH: f64 = 0.75;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Analysis {
     pub rows: Vec<Capacity>,
@@ -263,13 +280,15 @@ pub struct Analysis {
     pub missing: Vec<&'static str>,
     /// Applicability limits of the screen for this case. They do not change any capacity.
     pub warnings: Vec<&'static str>,
+    /// Labelled estimates (`GUIDELINE_LABEL`); the screen rows stay the authoritative numbers.
+    pub guidelines: Vec<Guideline>,
     pub axial_load: f64,
 }
 
 /// Engagement (in pitches) below which the handbook stripping screen is outside the public data.
 /// Wu et al. 2021 (Thin-Walled Structures 163:107653, M8x1.25 in 1.5 mm 6082-T6) measured 1.5 and 1.9 pitch.
 pub const SHORT_ENGAGEMENT_PITCHES: f64 = 2.0;
-pub const SHORT_ENGAGEMENT_WARNING: &str = "Parent engagement under 2 pitches: public thin-sheet tests (Wu 2021, 1.5 to 1.9 pitch) failed at 0.56 to 0.75 of handbook shear area x shear strength, so the stripping screen may be unconservative. Screening only; not a knockdown.";
+pub const SHORT_ENGAGEMENT_WARNING: &str = "Parent engagement under 2 pitches: public thin-sheet tests (Wu 2021, 1.5 to 1.9 pitch) failed at 0.56 to 0.75 of handbook shear area x shear strength, so the stripping screen may be unconservative. The screen is unchanged; the Guidelines card shows the range.";
 
 pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
     case.inner.validate()?;
@@ -303,6 +322,7 @@ pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
     let mut missing = Vec::new();
     let mut advisory = Vec::new();
     let mut warnings = Vec::new();
+    let mut guidelines = Vec::new();
     let pitch = 1.0 / case.tpi;
     let nominal_root = basic_external_minor_diameter(case.nominal_major, pitch);
     let area = unified_tensile_stress_area(case.nominal_major, pitch);
@@ -329,6 +349,13 @@ pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
             });
             if case.inner.engagement < SHORT_ENGAGEMENT_PITCHES * pitch {
                 warnings.push(SHORT_ENGAGEMENT_WARNING);
+                let screen = case.inner.internal_shear_area(case.tpi) * case.parent_shear_strength;
+                guidelines.push(Guideline {
+                    name: "Thin-section parent stripping range",
+                    low_lbf: Some(WU_RATIO_LOW * screen),
+                    high_lbf: WU_RATIO_HIGH * screen,
+                    basis: "Parent stripping screen x 0.56 to 0.75: Wu 2021 measured ratio at 1.5 to 1.9 pitch (M8x1.25, 1.5 mm 6082-T6, minimum properties; one series)",
+                });
             }
         }
         Family::HelicalCoil => {
@@ -409,11 +436,22 @@ pub fn compute(case: &Case) -> Result<Analysis, &'static str> {
         None
     };
     rows.extend(advisory);
+    if governing.is_none() {
+        if let Some(least) = rows.iter().min_by(|a, b| a.lbf.total_cmp(&b.lbf)) {
+            guidelines.push(Guideline {
+                name: "Incomplete-assembly upper bound",
+                low_lbf: None,
+                high_lbf: least.lbf,
+                basis: "Lowest numeric path above (advisory gross bounds included). Paths still missing can only lower it; not a capacity",
+            });
+        }
+    }
     Ok(Analysis {
         rows,
         governing,
         missing,
         warnings,
+        guidelines,
         axial_load: case.axial_load,
     })
 }
@@ -534,10 +572,32 @@ mod tests {
         // The warning is applicability only: the area x strength row is the same formula as before.
         let expected = short.inner.internal_shear_area(short.tpi) * short.parent_shear_strength;
         assert_eq!(row(&s, "Parent internal thread stripping"), expected);
+        assert_eq!(s.guidelines.len(), 1);
+        let g = &s.guidelines[0];
+        assert_eq!(g.low_lbf, Some(WU_RATIO_LOW * expected));
+        assert_eq!(g.high_lbf, WU_RATIO_HIGH * expected);
+        assert!(long.guidelines.is_empty());
         // Inserts are not the Wu configuration (tapped parent), so no warning there.
         let mut key = short.clone();
         key.family = Family::Keensert;
         assert!(compute(&key).unwrap().warnings.is_empty());
+    }
+    #[test]
+    fn incomplete_assembly_gets_a_labelled_upper_bound_never_a_governing_capacity() {
+        let mut c = direct();
+        c.family = Family::Keensert;
+        c.insert_shear_strength = Some(60_000.0);
+        c.outer = Some((16.0, Interface::basic(0.375, 16.0, 0.37)));
+        let a = compute(&c).unwrap();
+        assert!(a.governing.is_none(), "key and body ratings are still missing");
+        let g = a.guidelines.iter().find(|g| g.name == "Incomplete-assembly upper bound").unwrap();
+        assert_eq!(g.low_lbf, None);
+        let least = a.rows.iter().map(|r| r.lbf).fold(f64::INFINITY, f64::min);
+        assert_eq!(g.high_lbf, least);
+        // Complete cases and plain tapped holes carry no such bound.
+        assert!(compute(&direct()).unwrap().guidelines.is_empty());
+        c.assembly_rating = Some((9000.0, "manufacturer".into()));
+        assert!(compute(&c).unwrap().guidelines.is_empty());
     }
     #[test]
     fn inserts_do_not_claim_complete_capacity_without_assembly_evidence() {
