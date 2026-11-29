@@ -1238,11 +1238,20 @@ impl Model {
                 return Err("arc-length control needs zero prescribed displacements".into());
             }
         }
+        let overlap_note = contact_set.as_ref().and_then(|cs| cs.initial_overlap_note(&self.mesh, &start.map_or_else(|| vec![0.0; n], |s| s.u.clone())));
         let mut ctx = Ctx { model: self, pat, contacts: contact_set, red, free, fixed, f_ext, displacement_force_scale: Cell::new(0.0), bc, opt: opt.clone(), factorisations: Cell::new(0), stalled: Cell::new(0), held: Cell::new(0), in_pass: Cell::new(false), events: RefCell::new(Vec::new()), start, ground: loads.ground.clone(), couplings: loads.couplings.clone(), followers: loads.followers.clone(), timers: Default::default(), last_start: RefCell::new(None) };
+        if let Some(note) = &overlap_note {
+            ctx.note(EventKind::Warning, start.map_or(0.0, |s| s.lambda), f64::NAN, note.clone());
+        }
+        // A solve that fails from such a start names the start as the likely cause.
+        let with_note = |e: String| overlap_note.as_ref().map_or(e.clone(), |note| format!("{e}; {note}"));
         let mut sol = match opt.control {
-            Control::Load => ctx.run_load_control()?,
-            Control::Arc { ds, lambda_max, max_steps } => ctx.run_arc_length(ds, lambda_max, max_steps)?,
+            Control::Load => ctx.run_load_control().map_err(with_note)?,
+            Control::Arc { ds, lambda_max, max_steps } => ctx.run_arc_length(ds, lambda_max, max_steps).map_err(with_note)?,
         };
+        if let Stop::NoConvergence(why) = &mut sol.stop {
+            *why = with_note(std::mem::take(why));
+        }
         sol.factorisations = ctx.factorisations.get();
         sol.stalled_solves = ctx.stalled.get();
         sol.held_solves = ctx.held.get();

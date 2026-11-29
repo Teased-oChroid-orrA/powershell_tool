@@ -207,6 +207,29 @@ fn a_large_interference_converges_on_meshes_that_broke_the_unramped_fit() {
     }
 }
 
+/// The old setup of `a_large_interference_approaches_the_fully_plastic_limit`: the interference built into the geometry, the shaft
+/// half an element (0.05 of `h` 0.1) inside the hub. From there the closest-point projection is not unique and the solve sits on a
+/// cliff (pitfall 6), so the solver must say so at the start instead of failing (or passing) silently: a `Warning` event that names
+/// the cause (geometric penetration) and the remedy (`with_overlap` on nominal geometry), and the same text in the error when the
+/// solve fails. The same fit modelled as contact overlap on nominal geometry carries no such warning.
+#[test]
+fn geometric_overlap_of_half_an_element_is_reported_with_cause_and_remedy() {
+    let sy = 1.0e4;
+    let specs = |f: &Fit| -> Vec<ContactSpec> { ContactSpec::two_pass("fit", f.shaft_face.clone(), f.hub_face.clone(), 1.0e9).into_iter().map(|s| s.with_margin(0.1)).collect() };
+    let opt = NlOptions { steps: 8, ..NlOptions::default() };
+    let f = fit_with_size(NU, 0.05, Some(sy), None, 0.1, true, [0; 3]);
+    let text = match f.model.solve_nonlinear_contact(&Loads::default(), &f.bc, specs(&f), &opt) {
+        Ok(sol) => sol.events.iter().filter(|e| e.kind == EventKind::Warning).map(|e| e.detail.clone()).collect::<Vec<_>>().join("; "),
+        Err(e) => e,
+    };
+    assert!(text.contains("initial penetration") && text.contains("with_overlap"), "no diagnostic: {text:?}");
+
+    let nominal = fit_with_size(NU, 0.05, Some(sy), None, 0.1, false, [0; 3]);
+    let set = fea_core::fit::interference_contacts("fit", nominal.shaft_face.clone(), nominal.hub_face.clone(), 1.0e9, 0.0, 0.05, 0.1).map(ContactSpec::with_overlap_ramp).to_vec();
+    let sol = nominal.model.solve_nonlinear_contact(&Loads::default(), &nominal.bc, set, &opt).unwrap();
+    assert!(sol.events.iter().all(|e| e.kind != EventKind::Warning), "{:?}", sol.events);
+}
+
 /// Both bodies plastic with different yield stresses: the weaker one yields first (the right law goes to the right body).
 #[test]
 fn per_body_yield_stress_selects_the_body_that_yields() {
