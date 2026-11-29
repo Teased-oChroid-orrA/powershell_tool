@@ -153,6 +153,17 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   4146 lbf in plane strain (fit 244 / 19616 / 64449 psi), 2694 / 2693 / 2685 in plane stress: collapse barely moves with the
   fit. Tests: `lug-solver/tests/bracket_interference.rs`. 3D with interference is refused: the pin stage did not finish in 25
   minutes at 24420 dof (the fit stage took 5.1 s).
+  **3D profile (2026-11-28, release, loaded machine, 2 layers, 36 around, 0.0008 in, penalty 10, 420 s deadline,
+  `NL_PROFILE=1 BRACKET_TRACE=1 NL_TRACE=1`).** Fit stage 13.4 s, 9 factorisations (evaluation 4.2 s, 3.3 s of it element
+  assembly; factorisation 8.0 s). Pin stage: the first 9 load steps converge in about 5 Newton iterations each; the 10th stalls
+  with the residual fixed at 1.756e-6, `|dx|` about 9e-6, 3 to 5 fit-interface points "off their face" (fit contact falls from 126
+  to about 64 points while the pin is pushed), 3 step cuts; no step finished again before the deadline. Whole run 406.9 s:
+  evaluation 276.2 s (element assembly 242.5 s, contact 33.1 s), factorisation 109.2 s (248 of them), solves 18.9 s, 257 Newton
+  iterations: about 1.6 s per iteration (assembly 1.0 s, factorisation 0.44 s). So the time is neither a slow factorisation nor
+  a long step count: it is a Newton stall that burns 25-iteration attempts, and element assembly (plastic return map on Hex27)
+  is the largest per-iteration cost. The stall has the signature of the master-face ownership flip of `fea-core/src/contact.rs`
+  (hypothesis, not verified): repro and probe in the shared notes as `plate-edge-3d-stall-repro.md`. Not changed here; rerun
+  against the contact fix and lift the refusal only if the pin stage then finishes.
 * **The penalty ladder and its budget.** Plane stress with a yielded wall is nearly a mechanism: Newton converges or stalls with
   the contact penalty, not with the physics. A stalled rung used to burn the solver's whole step-cut budget (200 cuts of 25
   iterations, about 300 s) before the next rung ran, and with the old unscaled units 0.0008 in took 312 s in total (penalty 10
@@ -210,6 +221,14 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   lbf at 0.0008 / 0.003 in. A hold of the active set on a detected two-cycle (last four iterations before a step fails) also
   converged it (4.8 to 12 s, 2691.7 / 2685.5 lbf) but moved a thread case that only passed by step cuts by 0.013 %, so it was
   not kept. The ladder stays until the `contact.rs` fix lands; then re-measure and simplify it.
+* **Evidence tables (2026-11-28).** The window's File menu opens "Evidence tables" in the browser: the NACA TN 1503 pin-bearing
+  tests (R. L. Moore, Alcoa, 1948; six rolled bars, Ftu, Fty and Fbru at e/D 1.5 and 2.0, psi) as editable working copies
+  beside the published values, with a plot and CSV export, served by the same loopback server as the Thread Workbench evidence
+  (`thread_evidence.rs`, route `plate-edge`, data `naca-bearing.json`; saved edits share its store). They are reference data:
+  nothing feeds the solver, and the validation tests keep their own transcription;
+  `lug-solver/tests/validation_naca_tn1503.rs::the_evidence_page_data_equals_the_transcription` fails if the two differ. The
+  handbook allowables are already offline (`mechanics-core/src/handbook.rs`, generated from MIL-HDBK-5J), so this is the only
+  external table Plate Edge cites that was not in the Evidence tables.
 
 ## Limits
 
