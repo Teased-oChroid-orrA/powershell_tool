@@ -483,11 +483,11 @@ impl PlateEdgeInputs {
         pressure.is_some_and(|p| p > 0.0).then(|| "the 2D/3D bracket FE imposes a diametral interference, and a custom contact pressure has none: choose Press-fit or Interference to model the pin pressed in".to_string())
     }
 
-    /// Why the 3D solid is not run, if it is not: an elastic pin pressed into the hole by contact did not converge in 3D within
-    /// 25 minutes (24 420 dof, `docs/plate-edge-workbench.md`), so only a rigid pin in a clearance or line-to-line hole runs there.
+    /// Why the 3D solid is not run, if it is not: an elastic pin pressed into the hole by contact takes 4 to 10 minutes in 3D
+    /// and did not converge with a third layer (`docs/plate-edge-workbench.md`), so only a rigid pin in a clearance or line-to-line hole runs there.
     pub fn solid_refusal(&self) -> Option<String> {
         let (delta, _) = self.delta_and_pressure();
-        (delta > 0.0).then(|| "the 3D solid is not run for an interference fit: the elastic pin pressed into the hole did not converge in 3D within 25 minutes in the trial (24 420 dof); the 2D lines stand".to_string())
+        (delta > 0.0).then(|| "the 3D solid is not run for an interference fit: the elastic pin pressed into the hole takes minutes in 3D and did not converge with a finer layer count in the trials; the 2D lines stand".to_string())
     }
 
     /// The FE bracket's case, or why there is none.
