@@ -107,7 +107,7 @@ Two wider versions failed and are recorded as negative results. (1) An inside fa
 | hardening 250-290 MPa, bolt E 30.46 Msi | NoConvergence (residual 2.9e-5, lambda about 0.287) | 1523.879 lbf, 4,299 factorisations |
 | hardening 250-290 MPa, bolt E 29 Msi | 1523.3 lbf, 4,695 factorisations | 1523.488 lbf, 4,314 |
 | ideal 250 MPa | 1320.5 lbf, 4,144 | 1320.510 lbf, 4,159 |
-| dependents' tests (fea-core, lug-solver, eccentric-bushing, bushing-solver, edge-check, fea-problem, fastened-joint-solver; release, `--no-fail-fast`) | | 150 suites, 1,423 passed, 0 failed, 95 ignored |
+| dependents' tests (fea-core, lug-solver, eccentric-bushing, bushing-solver, edge-check, fea-problem, fastened-joint-solver; release, `--no-fail-fast`) | | 150 suites, 1,423 passed, 0 failed, 95 ignored (release, before #388); re-landed on main after #388, debug profile as CI runs it, with pressure-vessel-solver added: 157 suites, 1,582 passed, 0 failed, 96 ignored; Wu stall case 1523.879 lbf again |
 
 3D Plate Edge interference fit with an elastic pin (second stall, `lug-solver` bracket driver, 7075 plate, pin 0.25 in, edge 0.5 in, diametral interference 0.0008 in, 2 Hex27 layers, 36 around, 24,420 dof; repro from the Plate Edge session): before, the 10th pin-stage step stalled at residual 1.756e-6 with 3 to 5 fit-interface points "off their face" and the run did not finish in 25 min; with this fix it finishes (`OK`, 313 s, collapse 3,176.7 lbf, fit stage 4.8 s / 9 factorisations). The trace still shows a residual hovering near 1.3e-6 with 1 to 4 points off their face on the way, so not every step is clean; the solve now completes through step cuts instead of stalling.
 
