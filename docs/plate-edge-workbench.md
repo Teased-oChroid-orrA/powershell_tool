@@ -164,6 +164,15 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   is the largest per-iteration cost. The stall has the signature of the master-face ownership flip of `fea-core/src/contact.rs`
   (hypothesis, not verified): repro and probe in the shared notes as `plate-edge-3d-stall-repro.md`. Not changed here; rerun
   against the contact fix and lift the refusal only if the pin stage then finishes.
+  **3D elastic-pin study with the corner-ownership fix (2026-11-28; guideline study: the fix is NOT on main, it was reverted
+  after `contact_plastic` went red on ubuntu CI, so the refusal stays and nothing in the app changed).** Same case, 0.0008 in,
+  penalty 10, release, 2400 s deadline, a throwaway driver built on the fix: 2 layers / 36 around (24420 dof) finishes in
+  256 s with 3 cuts, collapse 3176.73 lbf, fit pressure 18580 psi; 2 layers / 48 around (33810 dof) finishes in 887 s with
+  4 cuts, 3171.57 lbf (-0.16 %), fit 18579; 3 layers / 36 around (34188 dof) did **not** finish in 2400 s (10 cuts, interrupted).
+  The line-to-line rigid 3D pin gives 3176 lbf on the same mesh, so the fit moves the collapse by 0.02 %, as in 2D. So with
+  the fix the result is consistent in the around direction and with the rigid pin, but it was not shown converged in layers
+  and takes 4 to 15 minutes: a Plate Edge run that long is not offered, and the refusal can only be reconsidered once the
+  fix is on main with green CI, a layers check finishes and the time is acceptable (advisory label if ever offered).
 * **The penalty ladder and its budget.** Plane stress with a yielded wall is nearly a mechanism: Newton converges or stalls with
   the contact penalty, not with the physics. A stalled rung used to burn the solver's whole step-cut budget (200 cuts of 25
   iterations, about 300 s) before the next rung ran, and with the old unscaled units 0.0008 in took 312 s in total (penalty 10
@@ -221,6 +230,17 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   lbf at 0.0008 / 0.003 in. A hold of the active set on a detected two-cycle (last four iterations before a step fails) also
   converged it (4.8 to 12 s, 2691.7 / 2685.5 lbf) but moved a thread case that only passed by step cuts by 0.013 %, so it was
   not kept. The ladder stays until the `contact.rs` fix lands; then re-measure and simplify it.
+* **Ladder re-measured with the corner-ownership fix (2026-11-28; guideline study, the fix is NOT on main: it was
+  reverted there after `contact_plastic` went red on ubuntu CI and will be re-landed by its own PR).** Release, six cases of the
+  ladder study (7075, pin 0.25 in, e 0.5, t 0.125, friction 0.12, 36 around), a throwaway driver, main without
+  and with the fix, same machine (load differs, so seconds are indicative): plane strain no fit / 0.0008 / 0.003 in: 4128.4 /
+  4131.8 / 4145.7 lbf at penalty 10, 0 cuts, 1.2 / 3.2 / 3.9 s before and 4128.4 / 4131.8 / 4145.8 lbf, 0.6 / 2.1 / 2.6 s with
+  the fix; plane stress no fit 2690.5 lbf both. Plane stress with fit: **0.0008 in still stalls at penalty 10 with the fix**
+  (residual 3.1e-5 after 6 cuts, 14.1 s) and converges at penalty 5 (2693.0 lbf, 20.0 s, against 2692.9 lbf, 18.3 s without it);
+  **0.003 in now converges at penalty 10** (6 cuts, 2686.0 lbf, 8.2 s, against stall at 10 and convergence at 5 with 2685.4 lbf in
+  74.2 s without it). So the fix helps one case and leaves another: the ladder is not simplified (a single rung would fail
+  0.0008 in), and loads agree to 0.1 lbf wherever both converge. Re-measure once the fix is on main; simplify only if every case
+  converges on the first rung.
 * **Evidence tables (2026-11-28).** The window's File menu opens "Evidence tables" in the browser: the NACA TN 1503 pin-bearing
   tests (R. L. Moore, Alcoa, 1948; six rolled bars, Ftu, Fty and Fbru at e/D 1.5 and 2.0, psi) as editable working copies
   beside the published values, with a plot and CSV export, served by the same loopback server as the Thread Workbench evidence
