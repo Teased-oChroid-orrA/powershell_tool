@@ -460,7 +460,7 @@ impl PlateEdgeSession {
                 Err(why) => rows.push(CompareRow { title, detail: format!("no path: {why}"), values: vec!["-".into(), "-".into()], dim: true, ..CompareRow::default() }),
             }
         }
-        let footer = "Angles: where the plane leaves the hole wall, from the load line at the hole centre / its inclination to the load line (+ opens toward the edge). Load: pin load, lb, at which the mean shear along the plane reaches Fsu. The elastic figure is a full-redistribution criterion (lowest over the planes); the FE path is read from the solve and its stress state at every step; its mean shear moved up to 10 % between 36 and 54 elements around in the measured cases, its angles about 3 deg (docs/plate-edge-workbench.md). Advisory.";
+        let footer = "Angles: where the plane leaves the hole wall, from the load line at the hole centre / its inclination to the load line (+ opens toward the edge). Load: pin load, lb, at which the mean shear along the plane reaches Fsu. The elastic figure is a full-redistribution criterion (lowest over the planes); the FE path is read from the solve and its stress state at every step; its mean shear moved up to 10 % between 36 and 54 elements around and, at the end of the travel, up to 16 % with the number of load steps (the collapse load moves under 0.1 % for both), its angles about 3 deg (docs/plate-edge-workbench.md). Advisory.";
         Card::new("plate-edge-shear", "Shear-out plane", Relevance::Info, vec![DockItem::Compare(Box::new(Compare { heads: vec!["Plane".into(), "Angle".into(), "Load".into()], rows, footer: footer.into() }))])
     }
 

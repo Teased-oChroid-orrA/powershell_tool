@@ -186,6 +186,17 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   (growth 1.25); the sweep above shows collapse moving 0.55 to 0.7 % and the path angles about 3 deg from 36 to 126 elements around,
   so a ligament-targeted refinement has no measurable collapse benefit to buy. The shear reading is the one that moves (see
   above); the window states the sensitivity on the Shear-out plane card.
+* **Load-step convergence (Thread Workbench finding "plastic contact needs at least 16 steps"): collapse is converged, the FE
+  shear reading is not.** The bracket takes `ceil(0.1 D / (0.015 a))` = 14 steps for the 0.1 D travel. Re-run at 2x to 16x the
+  steps (release, 36 elements around, 7075, 0.25 in pin, 0.125 in plate): collapse plane strain e 0.5 in 4098.7 / 4099.2 / 4099.5
+  (14 / 28 / 56 steps; 4099.6 at 112, 4099.9 at 224), e 0.375 in 3307.3 / 3307.8 / 3308.0, plane strain with fit 4131.0 / 4131.8 /
+  4132.2, plane stress 2657.8 / 2659.8 / 2660.2, plane stress with fit 2690.5 / 2692.2 (14 / 28): at most 0.06 % from 14 to 28 and
+  0.02 % from 14 to 56 in the first case, no stall and no jump to another path. The load at 0.05 D moves 0.07 %. The mean shear on
+  the FE path at the end of the travel does move (plane strain e 0.5 in: 28.9 / 27.7 / 26.5 / 25.7 / 25.3 ksi at 14 / 28 / 56 /
+  112 / 224 steps, +16 % at 14 against a limit near 24.9; 0.02 D and 0.05 D values within 2.5 %; with fit 28.96 / 26.33 / 23.72
+  at 14 / 28 / 56, e 0.375 in 38.1 / 37.7 / 37.1). It converges slowly while the plate flows at constant load, and the load at
+  which it reaches Fsu is read there. Not changed: 28 steps would double the time (plane strain with fit 1.7 s to 5.0 s, 25 s at
+  56) and still leave about 11 % on that reading. The card footer states the sensitivity.
 
 ## Limits
 
