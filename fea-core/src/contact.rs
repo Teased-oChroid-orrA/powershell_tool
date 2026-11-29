@@ -657,6 +657,27 @@ const CORNER_TOL: f64 = 0.02;
 /// penalty load enough to make the tangent indefinite.
 const TIE_TOL: f64 = 1e-5;
 
+/// A solve whose slave points start deeper inside the master than this fraction of a master face is reported
+/// ([`ContactSet::initial_overlap_note`]). Measured (`fea-core/AGENTS.md` pitfall 8): every case of the dependents' suites starts at
+/// 0.081 or less; the old geometric fit of `contact_plastic` (hub yield, h 0.1) converged on all four meshes at 0.1, failed one of
+/// four at 0.25 ("pairs outside the matrix pattern") and two of four at 1.0. 0.15 is about twice the largest working start and
+/// below the first failure.
+pub const OVERLAP_WARN_RATIO: f64 = 0.15;
+
+/// The deepest geometric penetration of one interface at the start of a solve.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InitialOverlap {
+    /// Index of the interface in the `ContactSpec` list.
+    pub spec: usize,
+    pub name: String,
+    /// Penetration depth (length), 0 when no slave point starts inside the master.
+    pub depth: f64,
+    /// Size of the master face that holds the deepest point (its largest node distance).
+    pub size: f64,
+    /// `depth / size`.
+    pub ratio: f64,
+}
+
 /// The master face a slave point is paired with: the smallest |gap| among the faces that reach it, except at a corner. When the
 /// closest face reaches the point only through the 10 % extension of its end, and that extension is within `CORNER_TOL` of the
 /// end (the point is at the shared vertex), a face that holds the projection, shares a node with it and is within `TIE_TOL` of the
@@ -914,6 +935,83 @@ impl ContactSet {
             extra.push(e);
         }
         Ok(Self { specs, dim, extra, extra_load, pts, faces, margins, stabilise: std::sync::atomic::AtomicBool::new(true), hold: std::sync::RwLock::new(None) })
+    }
+
+    /// The deepest geometric penetration of the slave points of each deformable interface at displacements `u` (the state a solve
+    /// starts from), as a fraction of the size of the master face that holds the point. Geometric means the projected gap of the
+    /// mesh itself: `ContactSpec::overlap` (an interference modelled as contact overlap on nominal geometry) is not counted. The
+    /// closest-point projection of a point that is that deep inside the master is not unique, and the first Newton steps cross
+    /// several faces ([`OVERLAP_WARN_RATIO`]). One entry per interface with a deformable master.
+    pub fn initial_overlap(&self, mesh: &Mesh, u: &[f64]) -> Vec<InitialOverlap> {
+        let d = self.dim;
+        let cur = |n: usize| -> V3 { std::array::from_fn(|i| if i < d { mesh.nodes[n][i] + u.get(n * d + i).copied().unwrap_or(0.0) } else { 0.0 }) };
+        let mut out = Vec::new();
+        for (si, spec) in self.specs.iter().enumerate() {
+            if !matches!(spec.master, Master::Faces(_)) {
+                continue;
+            }
+            let margin = self.margins[si];
+            let face_x: Vec<Vec<V3>> = self.faces[si].iter().map(|(_, mn)| mn.iter().map(|&n| cur(n)).collect()).collect();
+            let boxes: Vec<(V3, V3)> = face_x
+                .iter()
+                .map(|x| {
+                    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                    for p in x {
+                        for i in 0..3 {
+                            lo[i] = lo[i].min(p[i] - margin);
+                            hi[i] = hi[i].max(p[i] + margin);
+                        }
+                    }
+                    (lo, hi)
+                })
+                .collect();
+            let bvh = Bvh::build(&boxes);
+            let mut worst = InitialOverlap { spec: si, name: spec.name.clone(), depth: 0.0, size: 0.0, ratio: 0.0 };
+            let mut cand = Vec::new();
+            for sp in &self.pts[si] {
+                let mut y = [0.0; 3];
+                for (a, &nd) in sp.nodes.iter().enumerate() {
+                    let c = cur(nd);
+                    for i in 0..3 {
+                        y[i] += sp.n[a] * c[i];
+                    }
+                }
+                cand.clear();
+                bvh.query(&y, &mut cand);
+                // The closest face, as the evaluation picks it (minimum |gap|), and its size.
+                let mut best: Option<(f64, f64)> = None;
+                for &fi in &cand {
+                    let (geom, _) = &self.faces[si][fi as usize];
+                    let x = &face_x[fi as usize];
+                    if let Some(pr) = project(geom, x, &y, geom.centre()) {
+                        if geom.contains(pr.xi, 0.1) && pr.g.abs() < margin && best.is_none_or(|b| pr.g.abs() < b.0.abs()) {
+                            let size = x.iter().flat_map(|a| x.iter().map(move |b| norm(&sub(a, b)))).fold(0.0f64, f64::max);
+                            best = Some((pr.g, size));
+                        }
+                    }
+                }
+                if let Some((g, size)) = best {
+                    if g < 0.0 && size > 0.0 && -g / size > worst.ratio {
+                        worst = InitialOverlap { spec: si, name: spec.name.clone(), depth: -g, size, ratio: -g / size };
+                    }
+                }
+            }
+            out.push(worst);
+        }
+        out
+    }
+
+    /// The diagnostic for a solve that starts with a slave point deeper inside its master than [`OVERLAP_WARN_RATIO`] of a master face:
+    /// the cause and the remedy, `None` when no interface does.
+    pub fn initial_overlap_note(&self, mesh: &Mesh, u: &[f64]) -> Option<String> {
+        let o = self.initial_overlap(mesh, u).into_iter().filter(|o| o.ratio > OVERLAP_WARN_RATIO).max_by(|a, b| a.ratio.total_cmp(&b.ratio))?;
+        Some(format!(
+            "initial penetration: contact '{}' starts {:.4e} inside its master, {:.0} % of a master face ({:.4e}); the closest-point projection of a point that deep is not unique, the first Newton steps are violent and the solve can hang on a mesh-dependent cliff. Model the interference as ContactSpec::with_overlap (fit::interference_contacts) on nominal geometry, with with_overlap_ramp when the body is driven to its plastic limit, or mesh the bodies touching",
+            o.name,
+            o.depth,
+            100.0 * o.ratio,
+            o.size
+        ))
     }
 
     /// Gap below which a point counts as touching for the slip history and the stabilising stiffness.
