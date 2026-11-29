@@ -299,11 +299,22 @@ fn the_allowables_card_compares_the_modes_by_method_and_marks_the_governing_one(
     wait(&mut s);
     let cards = s.result_cards();
     let DockItem::Compare(c) = &cards[0].items[0] else { panic!("a comparison") };
-    assert_eq!(c.heads, ["Mode", "Allowable", "2D FE", "3D FE"]);
+    assert_eq!(c.heads, ["Mode", "Capability", "2D FE", "3D FE"]);
     assert_eq!(c.rows.len(), 9);
     let gov: Vec<_> = c.rows.iter().filter(|r| r.governing).collect();
     assert_eq!(gov.len(), 1);
     assert!(gov[0].bar.is_some_and(|b| b > 0.0 && b <= 1.0) && cards[0].tag == format!("governing: {}", gov[0].title) && cards[0].tag_tone == Tone::On);
+    // The capability loads lead, lowest first, the governing one on top and labelled; each other one carries its bar and its
+    // margin over the governing load; the reference rows come last and say so.
+    assert_eq!(c.rows[0].title, gov[0].title, "the governing load is the first row");
+    assert_eq!(c.rows[0].chip, Some(("GOVERNING".to_string(), Tone::On)));
+    let caps: Vec<_> = c.rows.iter().filter(|r| !r.dim).collect();
+    assert!(caps.len() >= 5 && caps.iter().all(|r| r.bar.is_some() || r.values[0] == "-"), "every capability row has a bar");
+    let nums: Vec<f64> = caps.iter().filter_map(|r| r.values[0].replace(',', "").parse().ok()).collect();
+    assert!(nums.windows(2).all(|w| w[0] <= w[1]), "lowest first: {nums:?}");
+    assert!(caps[1..].iter().filter(|r| r.values[0] != "-").all(|r| r.chip.as_ref().is_some_and(|(t, _)| t.starts_with('+') && t.ends_with('%'))));
+    let first_reference = c.rows.iter().position(|r| r.dim).expect("reference rows");
+    assert!(c.rows[first_reference..].iter().all(|r| r.dim && r.chip.as_ref().is_some_and(|(t, _)| t == "reference")), "reference rows are last");
     // No FE has run: no FE figure. The informational rows are dimmed and never govern.
     assert!(c.rows.iter().all(|r| r.values[1] == "-" && r.values[2] == "-"));
     assert!(c.rows.iter().filter(|r| r.title == "First yield" || r.title.starts_with("Collapse")).all(|r| r.dim && !r.governing));
@@ -683,7 +694,7 @@ fn the_allowables_heads_sit_over_the_right_edge_of_their_figures() {
     let (mut s, _) = after_a_2d_run();
     let (texts, _) = paint_window(&mut s);
     let is_figure = |t: &str| t.chars().next().is_some_and(|c| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '.');
-    for head in ["ALLOWABLE", "2D FE"] {
+    for head in ["CAPABILITY", "2D FE"] {
         let (_, right, y) = texts.iter().find(|(t, _, _)| t == head).unwrap_or_else(|| panic!("no head {head}"));
         let under: Vec<_> = texts.iter().filter(|(t, r, ty)| is_figure(t) && (r - right).abs() < 0.6 && ty > y).collect();
         assert!(!under.is_empty(), "no figure ends where {head} ends ({right}): {:?}", texts.iter().filter(|(t, _, _)| is_figure(t)).collect::<Vec<_>>());

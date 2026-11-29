@@ -328,12 +328,12 @@ impl PlateEdgeSession {
 
     pub(super) fn result_cards(&self) -> Vec<Card> {
         let Some(o) = &self.outcome else {
-            return vec![Card::new("plate-edge-allowables", "Allowable loads", Relevance::Info, vec![line("Not computed yet: enter a valid case.", Tone::Dim)])];
+            return vec![Card::new("plate-edge-allowables", "Capability loads", Relevance::Info, vec![line("Not computed yet: enter a valid case.", Tone::Dim)])];
         };
         let mut cards = Vec::new();
         let stale = !self.current();
         match &o.modes {
-            Err(why) => cards.push(Card::new("plate-edge-allowables", "Allowable loads", Relevance::Info, vec![line(format!("Not computed: {why}."), Tone::Warn)])),
+            Err(why) => cards.push(Card::new("plate-edge-allowables", "Capability loads", Relevance::Info, vec![line(format!("Not computed: {why}."), Tone::Warn)])),
             Ok(m) => {
                 cards.push(self.allowables_card(o, m, stale));
                 cards.push(self.shear_card(o, m));
@@ -364,7 +364,8 @@ impl PlateEdgeSession {
         };
         let eligible: Vec<f64> = m.rows.iter().filter(|r| r.governs).filter_map(|r| r.lowest()).filter(|v| v.is_finite()).collect();
         let most = eligible.iter().copied().fold(0.0, f64::max);
-        let rows = m
+        let least = m.governing.and_then(|g| m.rows[g].lowest()).filter(|v| *v > 0.0);
+        let mut rows: Vec<(usize, CompareRow)> = m
             .rows
             .iter()
             .enumerate()
@@ -372,18 +373,39 @@ impl PlateEdgeSession {
                 let names = if r.id == "shear_out" { ["handbook 40\u{b0} planes", "elastic field, derived plane", "contact FE"] } else { ["handbook", "elastic field", "contact FE"] };
                 let methods: Vec<String> = [(names[0], r.handbook), (names[1], r.elastic), (names[2], r.contact)].into_iter().filter_map(|(n, v)| v.map(|v| format!("{n} {}", grp(v)))).collect();
                 let governing = m.governing == Some(k);
-                CompareRow {
+                let load = r.lowest().filter(|v| v.is_finite());
+                // Every capability load carries its bar (its share of the largest) and its margin over the governing one; the
+                // governing load says so. A reference row (first yield, collapse) is not a failure mode and says that.
+                let chip = if governing {
+                    Some(("GOVERNING".to_string(), Tone::On))
+                } else if !r.governs {
+                    Some(("reference".to_string(), Tone::Dim))
+                } else {
+                    load.zip(least).map(|(v, l)| (format!("+{:.0} %", 100.0 * (v / l - 1.0)), Tone::Dim))
+                };
+                let row = CompareRow {
                     title: r.label.to_string(),
                     detail: r.why.clone().unwrap_or_else(|| methods.join(" \u{b7} ")),
                     values: if r.id == "shear_out" { vec![cell(r.lowest()), shear_fe_cell(o, "2D plane strain"), shear_fe_cell(o, "3D solid")] } else { vec![cell(r.lowest()), cell(fe("2D plane strain", r.id)), cell(fe("3D solid", r.id))] },
                     governing,
-                    bar: r.lowest().filter(|v| governing && v.is_finite() && most > 0.0).map(|v| (v / most) as f32),
-                    chip: None,
+                    bar: load.filter(|_| r.governs && most > 0.0).map(|v| (v / most) as f32),
+                    chip,
                     dim: !r.governs,
-                }
+                };
+                (k, row)
             })
             .collect();
-        let mut footer = "lb. Allowable is the lowest of the handbook, the elastic field and the contact FE. 2D FE is plane strain.".to_string();
+        // Capability loads first, lowest at the top (the governing one leads); modes without a number next; reference rows last.
+        rows.sort_by(|(i, _), (j, _)| {
+            let key = |k: usize| {
+                let r = &m.rows[k];
+                (!r.governs, r.lowest().filter(|v| v.is_finite()).is_none(), r.lowest().filter(|v| v.is_finite()).unwrap_or(0.0))
+            };
+            let (a, b) = (key(*i), key(*j));
+            (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2))
+        });
+        let rows: Vec<CompareRow> = rows.into_iter().map(|(_, r)| r).collect();
+        let mut footer = "lb. Each capability load is the lowest of the handbook, the elastic field and the contact FE, lowest first; the GOVERNING one sets the joint's capability and the others show their margin over it. Reference rows are not failure modes. 2D FE is plane strain.".to_string();
         if !o.lines.is_empty() {
             footer.push_str(" FE loads: bearing yield at 2 % D offset, collapse at 0.1 D travel.");
         }
@@ -391,7 +413,7 @@ impl PlateEdgeSession {
         if stale {
             items.push(line("Inputs changed since this result; it is being recomputed.", Tone::Warn));
         }
-        items.push(DockItem::Compare(Box::new(Compare { heads: vec!["Mode".into(), "Allowable".into(), "2D FE".into(), "3D FE".into()], rows, footer })));
+        items.push(DockItem::Compare(Box::new(Compare { heads: vec!["Mode".into(), "Capability".into(), "2D FE".into(), "3D FE".into()], rows, footer })));
         for n in &m.notes {
             items.push(line(n.clone(), Tone::Dim));
         }
@@ -399,7 +421,7 @@ impl PlateEdgeSession {
             Some(r) => (format!("governing: {}", r.label), Tone::On),
             None => ("incomplete".to_string(), Tone::Warn),
         };
-        Card::new("plate-edge-allowables", "Allowable loads", Relevance::Info, items).tag(tag).tag_tone(tone)
+        Card::new("plate-edge-allowables", "Capability loads", Relevance::Info, items).tag(tag).tag_tone(tone)
     }
 
     /// The shear-out plane three ways: the handbook's assumed 40 degree planes, the plane of least capacity found on the elastic
@@ -593,8 +615,9 @@ impl PlateEdgeSession {
                     Err(why) => t += &format!("Allowables not computed: {why}.\n"),
                     Ok(m) => {
                         t += "Allowable loads (lbf, the load at which each mode is reached)\n";
-                        for r in &m.rows {
-                            t += &format!("  {:<30} lowest {:>12}  handbook {:>12}  elastic {:>12}  contact FE {:>12}", r.label, opt(r.lowest()), opt(r.handbook), opt(r.elastic), opt(r.contact));
+                        for (k, r) in m.rows.iter().enumerate() {
+                            let tag = if m.governing == Some(k) { "GOVERNING " } else if r.governs { "          " } else { "reference  " };
+                            t += &format!("  {tag}{:<30} lowest {:>12}  handbook {:>12}  elastic {:>12}  contact FE {:>12}", r.label, opt(r.lowest()), opt(r.handbook), opt(r.elastic), opt(r.contact));
                             if let Some(why) = &r.why {
                                 t += &format!("  [{why}]");
                             }

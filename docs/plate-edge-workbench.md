@@ -202,6 +202,14 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   limit, reached by refining or by Richardson from two runs (28 and 56 steps: 2 x 26.54 - 27.69 = 25.38 ksi, +2 % against the
   limit; 14 and 28: 26.44, +6 %), at about 6x the time. Not adopted. Not changed: 28 steps would double the time (plane strain with fit 1.7 s to 5.0 s, 25 s at
   56) and still leave about 11 % on that reading. The card footer states the sensitivity.
+* **Penalty-ladder root cause (measured 2026-11-28).** The plane-stress + interference-fit stall at penalty 10 is a Newton
+  two-cycle (the residual returns to the same value every second iteration, the other phase creeps down, so the kernel's
+  "no 3 % gain in 8 iterations" test never starts), present with friction off too (mu 0 / 0.12 on both interfaces). It is the
+  slave-point master-face ownership flip the thread session traced in `fea-core/src/contact.rs` (not yet on main when
+  measured): with that fix alone (`nonlinear.rs` unmodified) penalty 10 converges with 0 cuts in 5.6 s / 5.4 s, 2693.5 / 2685.8
+  lbf at 0.0008 / 0.003 in. A hold of the active set on a detected two-cycle (last four iterations before a step fails) also
+  converged it (4.8 to 12 s, 2691.7 / 2685.5 lbf) but moved a thread case that only passed by step cuts by 0.013 %, so it was
+  not kept. The ladder stays until the `contact.rs` fix lands; then re-measure and simplify it.
 
 ## Limits
 
