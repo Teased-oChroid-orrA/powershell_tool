@@ -79,7 +79,11 @@ fn solve(f: &Fit, steps: usize) -> Result {
 }
 
 fn solve_specs(f: &Fit, specs: Vec<ContactSpec>, steps: usize) -> Result {
-    let sol = f.model.solve_nonlinear_contact(&Loads::default(), &f.bc, specs, &NlOptions { steps, ..NlOptions::default() }).unwrap();
+    try_solve_specs(f, specs, steps).unwrap()
+}
+
+fn try_solve_specs(f: &Fit, specs: Vec<ContactSpec>, steps: usize) -> core::result::Result<Result, String> {
+    let sol = f.model.solve_nonlinear_contact(&Loads::default(), &f.bc, specs, &NlOptions { steps, ..NlOptions::default() })?;
     assert!(sol.complete(), "{:?}", sol.stop);
     // The physical interface force is the sum of the two passes' (each pass carries a share); the quarter arc of radius A
     // transmits `p A` in x and in y. The unweighted mean of the Gauss-point pressures is not that force once the pressure is
@@ -88,14 +92,18 @@ fn solve_specs(f: &Fit, specs: Vec<ContactSpec>, steps: usize) -> Result {
     let pressure = ((mf[0][0].abs() + mf[1][0].abs()) + (mf[0][1].abs() + mf[1][1].abs())) / (2.0 * A);
     let plastic_radius = sol.state.gauss_ep(&f.model.mesh).iter().filter(|(_, ep)| *ep > 1e-12).map(|(x, _)| x[0].hypot(x[1])).fold(0.0, f64::max);
     let min_gap = sol.contact.as_ref().unwrap().min_gap;
-    Result { pressure, plastic_radius, min_gap, sol }
+    Ok(Result { pressure, plastic_radius, min_gap, sol })
 }
 
 /// [`solve`] for a fit whose interference is the contact overlap `overlap` (nominal geometry): the surfaces touch at the start and
 /// the penalty pushes them through `overlap`, so no Newton iterate sees a penetration of the size of an element.
 fn solve_with_overlap(f: &Fit, steps: usize, overlap: f64) -> Result {
+    try_solve_with_overlap(f, steps, overlap).unwrap()
+}
+
+fn try_solve_with_overlap(f: &Fit, steps: usize, overlap: f64) -> core::result::Result<Result, String> {
     let specs: Vec<ContactSpec> = fea_core::fit::interference_contacts("fit", f.shaft_face.clone(), f.hub_face.clone(), 1.0e9, 0.0, overlap, 0.1).into();
-    solve_specs(f, specs, steps)
+    try_solve_specs(f, specs, steps)
 }
 
 /// Plane-strain Lame pressure of the elastic fit.
@@ -160,11 +168,19 @@ fn a_large_interference_approaches_the_fully_plastic_limit() {
 fn a_large_interference_does_not_depend_on_the_mesh_size_cliff() {
     let sy = 1.0e4;
     let limit = 2.0 * sy / 3.0f64.sqrt() * (B / A).ln();
+    let mut report = Vec::new();
     for eps in [-1e-2, -1e-6, -1e-12, 0.0, 1e-6, 1e-2] {
-        let r = solve_with_overlap(&fit_with_size(NU, 0.05, Some(sy), None, 0.1 * (1.0 + eps), false), 8, 0.05);
-        eprintln!("eps {eps:e}: p {:.1} (limit {limit:.1})", r.pressure);
-        assert!(r.pressure < 1.03 * limit && r.pressure > 0.93 * limit, "eps {eps:e}: {} vs {limit}", r.pressure);
+        let f = fit_with_size(NU, 0.05, Some(sy), None, 0.1 * (1.0 + eps), false);
+        let nodes = f.model.mesh.nodes.len();
+        match try_solve_with_overlap(&f, 8, 0.05) {
+            Ok(r) => {
+                report.push(format!("eps {eps:e}: {nodes} nodes, p {:.1} (limit {limit:.1})", r.pressure));
+                assert!(r.pressure < 1.03 * limit && r.pressure > 0.93 * limit, "{}", report.join("; "));
+            }
+            Err(e) => panic!("{}; eps {eps:e}: {nodes} nodes: {e}", report.join("; ")),
+        }
     }
+    eprintln!("{}", report.join("\n"));
 }
 
 /// Both bodies plastic with different yield stresses: the weaker one yields first (the right law goes to the right body).
