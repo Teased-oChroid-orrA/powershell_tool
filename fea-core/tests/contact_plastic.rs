@@ -84,7 +84,9 @@ fn solve_specs(f: &Fit, specs: Vec<ContactSpec>, steps: usize) -> Result {
 
 fn try_solve_specs(f: &Fit, specs: Vec<ContactSpec>, steps: usize) -> core::result::Result<Result, String> {
     let sol = f.model.solve_nonlinear_contact(&Loads::default(), &f.bc, specs, &NlOptions { steps, ..NlOptions::default() })?;
-    assert!(sol.complete(), "{:?}", sol.stop);
+    if !sol.complete() {
+        return Err(format!("{:?} after {} steps, {} elements", sol.stop, sol.steps.len(), f.model.mesh.blocks.iter().map(|b| b.n_elems()).sum::<usize>()));
+    }
     // The physical interface force is the sum of the two passes' (each pass carries a share); the quarter arc of radius A
     // transmits `p A` in x and in y. The unweighted mean of the Gauss-point pressures is not that force once the pressure is
     // not uniform (it read 12 % high in a yielded fit while the stress field matched Hill's).
