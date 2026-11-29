@@ -663,7 +663,7 @@ impl PlateEdgeSession {
         let never = |what: &str| Err(format!("nothing to {what}"));
         let run = |label: &str, k: Kind| entry(label, "", PlateEdgeAct::Run(k)).when(if busy { Err("a run is going; cancel it first".to_string()) } else { Ok(()) });
         vec![
-            Menu { title: "File".into(), items: vec![Item::Entry(entry("Save case", "Ctrl/Cmd+S", PlateEdgeAct::Save)), Item::Entry(entry("Export report", "", PlateEdgeAct::Export))] },
+            Menu { title: "File".into(), items: vec![Item::Entry(entry("Save case", "Ctrl/Cmd+S", PlateEdgeAct::Save)), Item::Entry(entry("Export report", "", PlateEdgeAct::Export)), Item::Entry(entry("Evidence tables", "", PlateEdgeAct::Evidence))] },
             Menu {
                 title: "Edit".into(),
                 items: vec![

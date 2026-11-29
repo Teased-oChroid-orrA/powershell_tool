@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plate Edge · pin-bearing test evidence</title>
+<style>
+:root{font:15px Inter,"Segoe UI",system-ui,sans-serif;color:#e9eef4;background:#101820;--panel:#192630;--line:#354752;--muted:#a5b6c0;--teal:#69d4c1;--gold:#f6bc72;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body{margin:0}.shell{max-width:1100px;margin:auto;padding:32px clamp(16px,3vw,42px) 64px}a{color:#a9e8dc}
+h1{font-size:clamp(1.8rem,3.2vw,2.6rem);letter-spacing:-.04em;margin:10px 0}h2{font-size:1.1rem;margin:0 0 7px}p{color:var(--muted);line-height:1.5;margin:6px 0}
+.eyebrow{color:var(--teal);font-size:.75rem;font-weight:750;letter-spacing:.15em;text-transform:uppercase}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:19px;margin-top:14px}
+.notice{border-color:#5b4f3c;background:#2b2925;color:#efcca0}.notice p{color:#efcca0;margin:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.btn{border:1px solid var(--line);border-radius:9px;background:#20313d;color:#e9eef4;padding:9px 14px;font:inherit;font-weight:650;cursor:pointer}.btn:hover,.btn:focus-visible{border-color:var(--teal);outline:none}
+.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;font-size:.86rem}
+th,td{padding:9px 10px;border-bottom:1px solid #2d3c46;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:#b9cad3;background:#14232c;position:sticky;top:0}
+.cell{width:9ch;font:inherit;background:#111e27;color:#fff;border:1px solid #48616c;border-radius:6px;padding:5px 6px;text-align:right}.cell:focus{outline:2px solid var(--teal);outline-offset:1px}.cell.edited{border-color:var(--gold);background:#2b2519}
+td small{display:block;color:var(--muted);font-size:.72rem;margin-top:3px}
+.plot{width:100%;height:310px;display:block}.plot text{fill:#aabac3;font:12px Inter,"Segoe UI",sans-serif}.plot .grid{stroke:#344650;stroke-dasharray:3 5}
+.legend{display:flex;gap:14px;color:var(--muted);font-size:.8rem;flex-wrap:wrap}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.status{color:var(--muted);font-size:.82rem;margin-left:6px;align-self:center}
+</style>
+</head>
+<body><main class="shell">
+<header><div class="eyebrow">Plate Edge / evidence explorer</div><h1>NACA TN 1503 pin-bearing tests</h1>
+<p>Six rolled aluminium bars, a plain 0.500 in steel pin in a reamed hole, 0.250 in thick, 2 in wide, hole centred, edge distance e/D 1.5 and 2.0. Edit working values; the published values stay visible beside them. Working values are reference data only: they do not feed the Plate Edge solver, and the validation tests keep their own copy.</p></header>
+<section class="panel notice"><p><strong>Validation boundary:</strong> these are the twelve test points the contact FE and the kernel are validated against (<code>docs/edge-distance-crosscheck.md</code>, "NACA TN 1503, all 12 points"). The kernel's rigid-pin plane strain reads 14.9 % low on average, plane stress 40.5 % low, 3D 31.0 % low. Plate Edge's FE rows are advisory and nothing here promotes them.</p></section>
+<section class="panel"><h2>Ultimate bearing stress against edge distance</h2>
+<div class="legend"><span id="legend"></span></div><svg id="plot" class="plot" role="img" aria-label="Ultimate bearing stress at e/D 1.5 and 2.0 for six bars"></svg></section>
+<section class="panel"><h2>Bar properties and ultimate bearing stress, psi</h2>
+<p>Ultimate bearing stress is peak load / (D t). Strengths as transcribed from the report.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Bar</th><th scope="col">Ftu</th><th scope="col">Fty</th><th scope="col">Fbru, e/D 1.5</th><th scope="col">Fbru, e/D 2.0</th><th scope="col">e/D 2.0 over 1.5</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="actions"><button class="btn" id="export">Export CSV</button><button class="btn" id="reset">Reset working values</button><span class="status"><span id="count">0</span> edited · <span id="status">Loading…</span></span></div></section>
+<p class="source">Source: R. L. Moore (Alcoa), NACA TN 1503, 1948, pin-bearing tests on rolled bar; values as transcribed in <code>edge-check/tests/validation_naca_tn1503.rs</code> and <code>lug-solver/tests/validation_naca_tn1503.rs</code>.</p>
+</main><script>
+const fields=[['ftu','ftu_psi'],['fty','fty_psi'],['fbru15','fbru15_psi'],['fbru20','fbru20_psi']];
+let rows=[],edits={},revision=null,pending=Promise.resolve();
+const el=id=>document.getElementById(id),key=(kind,id)=>`naca_${kind}:${id}:0`,own=k=>k.startsWith('naca_');
+const val=(r,kind,f)=>Object.hasOwn(edits,key(kind,r.id))?edits[key(kind,r.id)]:r[f];
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const count=()=>Object.keys(edits).filter(own).length;
+function save(){const snapshot={...edits};el('count').textContent=count();pending=pending.then(async()=>{el('status').textContent='Saving…';const r=await fetch('state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,edits:snapshot})});if(!r.ok)throw new Error(r.status===409?'Another window changed the evidence. Export this copy, then reload.':`Save failed (${r.status}). Export this copy before closing.`);revision=(await r.json()).revision;el('status').textContent='Saved';}).catch(e=>{el('status').textContent=e.message;});}
+function draw(){
+  const body=el('rows');body.replaceChildren();
+  for(const r of rows){
+    const tr=document.createElement('tr'),name=document.createElement('td');name.textContent=r.bar;tr.append(name);
+    for(const [kind,f] of fields){
+      const td=document.createElement('td'),input=document.createElement('input'),src=document.createElement('small'),k=key(kind,r.id);
+      input.type='number';input.min='0';input.max='1000000000';input.step='any';input.className='cell'+(Object.hasOwn(edits,k)?' edited':'');input.value=val(r,kind,f);
+      input.setAttribute('aria-label',`${r.bar} ${f}; source ${r[f]}`);src.textContent=`source ${fmt(r[f])}`;
+      input.addEventListener('change',()=>{const n=Number(input.value);if(input.value.trim()===''||!Number.isFinite(n)||n<0||n>1e9){input.value=val(r,kind,f);return;}if(n===r[f])delete edits[k];else edits[k]=n;save();draw();});
+      td.append(input,src);tr.append(td);
+    }
+    const g=document.createElement('td');g.textContent=`+${(100*(val(r,'fbru20','fbru20_psi')/val(r,'fbru15','fbru15_psi')-1)).toFixed(1)} %`;tr.append(g);body.append(tr);
+  }
+  el('count').textContent=count();plot();
+}
+function plot(){
+  const svg=el('plot'),ns='http://www.w3.org/2000/svg',W=900,H=310,L=70,R=20,T=18,B=46,ymax=Math.max(160000,...rows.map(r=>val(r,'fbru20','fbru20_psi')))*1.05;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.replaceChildren();el('legend').replaceChildren();
+  const add=(tag,a,t)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(a))n.setAttribute(k,String(v));if(t!==undefined)n.textContent=t;svg.append(n);};
+  const x=v=>L+(v-1.4)/0.7*(W-L-R),y=v=>H-B-v/ymax*(H-T-B),colors=['#69d4c1','#f6bc72','#8daef1','#d3a2ef','#ef8f8f','#9bd47a'];
+  for(let i=0;i<=4;i++){const v=ymax*i/4;add('line',{x1:L,y1:y(v),x2:W-R,y2:y(v),class:'grid'});add('text',{x:L-8,y:y(v)+4,'text-anchor':'end'},fmt(v));}
+  for(const v of [1.5,2.0])add('text',{x:x(v),y:H-B+20,'text-anchor':'middle'},`e/D ${v.toFixed(1)}`);
+  rows.forEach((r,i)=>{const a=val(r,'fbru15','fbru15_psi'),b=val(r,'fbru20','fbru20_psi'),c=colors[i%colors.length];
+    add('polyline',{points:`${x(1.5)},${y(a)} ${x(2)},${y(b)}`,fill:'none',stroke:c,'stroke-width':2.5});add('circle',{cx:x(1.5),cy:y(a),r:5,fill:c});add('circle',{cx:x(2),cy:y(b),r:5,fill:c});
+    const s=document.createElement('span'),sw=document.createElement('i');sw.style.background=c;s.append(sw,r.bar,' ');el('legend').append(s);});
+}
+el('reset').addEventListener('click',()=>{if(!confirm('Reset Plate Edge working values to published values?'))return;for(const k of Object.keys(edits))if(own(k))delete edits[k];save();draw();});
+el('export').addEventListener('click',()=>{const q=x=>'"'+String(x).replaceAll('"','""')+'"',lines=['bar,'+fields.flatMap(([,f])=>[`working_${f}`,`published_${f}`]).join(',')];for(const r of rows)lines.push([q(r.bar),...fields.flatMap(([kind,f])=>[val(r,kind,f),r[f]])].join(','));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.download='plate-edge-naca-tn1503.csv';a.click();URL.revokeObjectURL(a.href);});
+Promise.all([fetch('naca/data'),fetch('state')]).then(async([data,state])=>{if(!data.ok||!state.ok)throw new Error('Could not load the evidence data.');rows=await data.json();const s=await state.json();revision=s.revision;edits=s.edits||{};el('status').textContent='Ready';draw();}).catch(e=>{el('status').textContent=e.message;});
+</script></body></html>
