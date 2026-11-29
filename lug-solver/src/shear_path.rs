@@ -39,6 +39,18 @@ pub struct ShearPath {
 }
 
 impl ShearPath {
+    /// A path solved in units of a length `len` and a stress `stress` (loads in `stress len^2`), in inches, psi and lbf.
+    pub(crate) fn dimensional(mut self, len: f64, stress: f64) -> Self {
+        self.length *= len;
+        for p in self.wall.iter_mut().chain(self.edge_pt.iter_mut()) {
+            *p *= len;
+        }
+        for c in &mut self.curve {
+            *c = (c.0 * stress * len * len, c.1 * stress);
+        }
+        self
+    }
+
     /// The mean shear at the end of the pin's travel.
     pub fn mean_at_end(&self) -> f64 {
         self.curve.last().map_or(0.0, |p| p.1)
@@ -212,6 +224,59 @@ mod tests {
     fn the_gauss_rule_integrates_a_cubic_exactly() {
         let s: f64 = gauss_unit(4).iter().map(|&(x, w)| w * (x * x * x + 2.0 * x)).sum();
         assert!((s - (0.25 + 1.0)).abs() < 1e-14);
+    }
+
+    /// A lattice of nodes over the half plate left of the hole centre (`x <= 0`, `y >= 0`, hole radius 0.5, edge at `x = -2`),
+    /// with the plastic strain `f(u, y)` at each (`u = -x`). Only the nodes matter to `ridge`.
+    fn plate(f: impl Fn(f64, f64) -> f64) -> (Mesh, Vec<f64>) {
+        let mut mesh = Mesh::new(fea_core::Physics::PlaneStrain { thickness: 1.0 });
+        let mut ep = Vec::new();
+        for i in 0..=100 {
+            for j in 0..=50 {
+                let (u, y) = (0.02 * i as f64, 0.02 * j as f64);
+                mesh.nodes.push([-u, y, 0.0]);
+                ep.push(f(u, y));
+            }
+        }
+        (mesh, ep)
+    }
+
+    /// A band of strain along a known line from the wall at 50 degrees, inclined 10 degrees, is found: start angle and
+    /// inclination within the strip resolution.
+    #[test]
+    fn the_ridge_finds_a_band_at_a_known_angle_and_inclination() {
+        let a = 0.5;
+        let (psi, phi): (f64, f64) = (10.0f64.to_radians(), 50.0f64.to_radians());
+        let wall = (a * phi.cos(), a * phi.sin());
+        let (mesh, ep) = plate(|u, y| {
+            let line_y = wall.1 + (u - wall.0) * psi.tan();
+            if u < wall.0 { 0.0 } else { 0.1 * (-((y - line_y) / 0.05).powi(2)).exp() }
+        });
+        let r = ridge(&mesh, &ep, a, 2.0).unwrap();
+        assert!((r.start_deg - 50.0).abs() < 3.0, "start {}", r.start_deg);
+        assert!((r.incline_deg - 10.0).abs() < 2.0, "incline {}", r.incline_deg);
+        assert!((r.edge_pt[0] + 2.0).abs() < 1e-12 && (r.edge_pt[1] - (wall.1 + (2.0 - wall.0) * psi.tan())).abs() < 0.1);
+    }
+
+    /// The bearing crush ahead of the pin (the largest strain of the plate, on the load line) is not a shear path: it is not
+    /// searched, and the band beyond it is still found.
+    #[test]
+    fn a_crush_on_the_load_line_is_ignored() {
+        let a = 0.5;
+        let band = |u: f64, y: f64| if u >= 0.4 { 0.05 * (-((y - (0.4 + 0.3 * (u - 0.4))) / 0.05).powi(2)).exp() } else { 0.0 };
+        let (mesh, ep) = plate(|u, y| band(u, y) + 1.0 * (-((u - 0.5) / 0.1).powi(2) - (y / 0.05).powi(2)).exp());
+        let r = ridge(&mesh, &ep, a, 2.0).unwrap();
+        assert!(r.start_deg > 30.0 && r.peak < 0.5, "the crush set the ridge: start {} peak {}", r.start_deg, r.peak);
+    }
+
+    /// A plastic zone that stops short of the free edge has no path to read, and the refusal says so.
+    #[test]
+    fn a_zone_that_has_not_reached_the_free_edge_is_refused() {
+        let (mesh, ep) = plate(|u, y| if (0.5..0.9).contains(&u) { 0.05 * (-((y - 0.4) / 0.05).powi(2)).exp() } else { 0.0 });
+        let err = ridge(&mesh, &ep, 0.5, 2.0).unwrap_err();
+        assert!(err.contains("has not reached the free edge"), "{err}");
+        let (mesh, ep) = plate(|_, _| 0.0);
+        assert!(ridge(&mesh, &ep, 0.5, 2.0).unwrap_err().contains("no plastic strain"));
     }
 
     #[test]

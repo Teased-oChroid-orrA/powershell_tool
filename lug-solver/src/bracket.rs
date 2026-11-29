@@ -11,10 +11,16 @@
 //!   is made to fit the post-fit bore, as `edge-check`'s contact FE does;
 //! * the load is read at a pin travel of [`D_OVER_D`] of the bore diameter, `edge-check`'s collapse rule.
 //!
+//! The solve is dimensionless: [`try_run_with`] measures length in hole diameters and stress in the housing's modulus, so
+//! the kernel sees a hole of diameter 1 in a plate of modulus 1, and the loads, pressures, lengths and displacements are
+//! converted to inches, psi and lbf only on the way out ([`Scale`]). Scaling every length of a case by `s` therefore scales
+//! each load by `s^2` and scaling the moduli and strengths by `s` scales each load by `s` (`tests/edge_scaling.rs`).
+//!
 //! A solid pin pressed into a bare hole is not modelled in 3D (only a bushing's interference is; the bushed 3D pin stage did
 //! not converge in trials, `docs/edge-distance-crosscheck.md`).
 
 use crate::fea::FeaLug;
+pub use edge_check::scale::Scale;
 use crate::{BushingSpec, Hardening, LugGeometry, Material, MeshSpec, PlaneMode};
 use fea_core::contact::{ContactRule, ContactSpec, RigidMaster, RigidShape};
 use fea_core::fit::{interference_contacts, start_after_fit, Tuning};
@@ -26,8 +32,16 @@ use crate::shear_path::{self, ShearPath, Step};
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::time::Instant;
 
-/// Penalties (in `E / bore radius`) the pin stage tries in turn when Newton stalls.
-const PENALTY_LADDER: [f64; 3] = [10.0, 3.0, 30.0];
+/// Penalties (in `E / bore radius`) the pin stage tries in turn when Newton stalls. Plane stress with an interference fit is
+/// nearly a mechanism once the wall yields: which penalty converges is not monotone (measured: 0.0008 in stalls at 10 and
+/// converges at 5 and 3; 0.003 in stalls at 10 and 3 and converges at 5; unscaled, in psi and inches, it was the other way
+/// round at 0.003 in), so the ladder holds neighbours on both sides of 10 and ends on the stiffest.
+const PENALTY_LADDER: [f64; 4] = [10.0, 5.0, 3.0, 30.0];
+
+/// Step cuts a rung other than the last may spend before it is declared stalled. Measured (`docs/plate-edge-workbench.md`):
+/// the converging rungs of six cases needed at most 5 cuts (most 0), a stalled one burned 200 cuts of 25 Newton iterations
+/// (~300 s) before giving up. The last rung keeps the solver default, so a hard case still gets its full budget once.
+const RUNG_CUTS: usize = 10;
 
 /// The collapse load is read at this pin travel from first touch, in hole diameters.
 pub const D_OVER_D: f64 = edge_check::contact::COLLAPSE_D_OVER_D;
@@ -97,6 +111,18 @@ impl Case {
     }
 }
 
+impl Case {
+    /// The same case in units of its hole diameter and its housing modulus (hole diameter 1, housing modulus 1), with the
+    /// scales to convert a result back. Ratios (`ed`, `td`, Poisson ratios, friction) are untouched.
+    pub fn nondimensional(&self) -> Result<(Case, Scale), String> {
+        let sc = Scale::new(self.dia, self.housing.e).map_err(|_| "the hole diameter and the housing modulus must be finite and positive".to_string())?;
+        let housing = Housing { e: 1.0, flow: self.housing.flow / sc.stress, law: self.housing.law.map(|l| l.per_stress(sc.stress)).transpose()?, ..self.housing };
+        let bush = self.bush.map(|b| Bush { inner_dia: b.inner_dia / sc.len, e: b.e / sc.stress, interference_dia: b.interference_dia / sc.len, ..b });
+        let unit = Case { dia: 1.0, pin_clearance: self.pin_clearance / sc.len, width: self.width / sc.len, length: self.length / sc.len, housing, bush, ..*self };
+        Ok((unit, sc))
+    }
+}
+
 /// Result of one run.
 pub struct Out {
     /// `(travel / D, load lbf)` after every step.
@@ -110,6 +136,34 @@ pub struct Out {
     /// The shear path read from the solved field and its mean shear at every step, or why there is none
     /// (`crate::shear_path`).
     pub shear: Result<ShearPath, String>,
+    /// How well the final state balances and respects the contact (`Accounting`).
+    pub accounting: Accounting,
+}
+
+/// What a finished run owes to its own equations, as ratios (the same on every unit system): the force the pin applies
+/// against the force the clamped far end reacts, and how far the pin has sunk into the wall against the hole diameter. A mesh
+/// whose accounting is off is not a result, whatever its load.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Accounting {
+    /// `| |sum of the clamp's x reactions| / |pin force| - 1 |` at the end of the travel.
+    pub balance: f64,
+    /// Deepest penetration of the pin into the wall over the hole diameter (zero if the contact never penetrates).
+    pub penetration: f64,
+}
+
+/// The largest accounting error a mesh may have and still be read: measured over 36 to 90 elements around, plane strain,
+/// plane stress and an elastic-pin fit, the balance is at most 5e-5 and the penetration 3.6e-5 D (`docs/plate-edge-workbench.md`),
+/// so these leave a margin of 20 and 28. A mesh beyond them is refused, not averaged in.
+pub const BALANCE_LIMIT: f64 = 1e-3;
+pub const PENETRATION_LIMIT: f64 = 1e-3;
+
+impl Accounting {
+    /// Why this mesh's result is not to be trusted, if it is not.
+    pub fn refusal(&self) -> Option<String> {
+        (self.balance.is_nan() || self.balance > BALANCE_LIMIT || self.penetration.is_nan() || self.penetration > PENETRATION_LIMIT).then(|| {
+            format!("the solution fails its own accounting (clamp reaction differs from the pin force by {:.2e}, pin sunk {:.2e} D into the wall; limits {BALANCE_LIMIT:.0e} and {PENETRATION_LIMIT:.0e})", self.balance, self.penetration)
+        })
+    }
 }
 
 /// The deformed model of a finished run: the mesh, the displacement of every node and the equivalent plastic strain
@@ -139,6 +193,24 @@ fn nodal_plastic_strain(mesh: &Mesh, state: &fea_core::nonlinear::NlState) -> Ve
 }
 
 impl Out {
+    /// A dimensionless result in inches, psi and lbf.
+    fn dimensional(mut self, sc: Scale) -> Out {
+        for p in &mut self.pts {
+            p.1 *= sc.force();
+        }
+        self.fit_pressure = self.fit_pressure.map(|p| p * sc.stress);
+        if let Some(f) = &mut self.fields {
+            for n in &mut f.mesh.nodes {
+                *n = n.map(|x| x * sc.len);
+            }
+            for u in &mut f.u {
+                *u *= sc.len;
+            }
+        }
+        self.shear = self.shear.map(|s| s.dimensional(sc.len, sc.stress));
+        self
+    }
+
     /// Load at the collapse travel (the run ends there).
     pub fn at_limit(&self) -> f64 {
         let (t, p) = *self.pts.last().unwrap();
@@ -213,6 +285,8 @@ pub struct Refinement {
     pub curve: Vec<(f64, f64)>,
     /// The shear path of this mesh (`Out::shear`).
     pub shear: Result<ShearPath, String>,
+    /// Force balance and penetration of this mesh (`Out::accounting`); a mesh over the limits is refused, never listed.
+    pub accounting: Accounting,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -257,10 +331,13 @@ pub fn converge_with(case: Case, ideal: Idealisation, tol: f64, max_meshes: usiz
             other => other,
         };
         let mut out = try_run(Case { around, ..case }, ideal_k, cancel.clone())?;
+        if let Some(why) = out.accounting.refusal() {
+            return Err(format!("{around} elements around: {why}"));
+        }
         let (collapse, onset) = (out.at_limit(), out.offset_load(OFFSET_FRACTION));
         let rel = |a: f64, b: f64| ((a - b) / b).abs();
         let prev = steps.last();
-        let r = Refinement { around, layers, collapse, onset, departure: out.departure_load(DEPARTURE_DROP), secs: out.secs, dofs: out.dofs, collapse_change: prev.map(|p| rel(collapse, p.collapse)), onset_change: prev.and_then(|p| Some(rel(onset?, p.onset?))), curve: std::mem::take(&mut out.pts), shear: std::mem::replace(&mut out.shear, Err(String::new())) };
+        let r = Refinement { around, layers, collapse, onset, departure: out.departure_load(DEPARTURE_DROP), secs: out.secs, dofs: out.dofs, collapse_change: prev.map(|p| rel(collapse, p.collapse)), onset_change: prev.and_then(|p| Some(rel(onset?, p.onset?))), curve: std::mem::take(&mut out.pts), shear: std::mem::replace(&mut out.shear, Err(String::new())), accounting: out.accounting };
         progress(&r, out.fields.take());
         let done = r.collapse_change.is_some_and(|c| c < tol) && r.onset_change.is_none_or(|c| c < tol);
         steps.push(r);
@@ -284,6 +361,19 @@ pub fn try_run(case: Case, ideal: Idealisation, cancel: Option<Arc<AtomicBool>>)
 /// [`try_run`] with a cost cap: `interrupt.deadline` ends the run with an error at the next step once it has passed (a case
 /// whose cost is not known, such as an interference fit in 3D, is probed this way).
 pub fn try_run_with(case: Case, ideal: Idealisation, interrupt: Interrupt) -> Result<Out, String> {
+    let (unit, sc) = case.nondimensional()?;
+    solve_unit(unit, ideal, interrupt).map(|out| out.dimensional(sc))
+}
+
+/// The solve of [`try_run_with`] on a dimensionless case ([`Case::nondimensional`]): every number in and out is in units of
+/// the hole diameter and the housing modulus.
+fn solve_unit(case: Case, ideal: Idealisation, interrupt: Interrupt) -> Result<Out, String> {
+    solve_unit_along(case, ideal, interrupt, None)
+}
+
+/// [`solve_unit`] that measures the shear along `path` instead of the plastic ridge when one is given (the proof of
+/// `shear_path::trace` against equilibrium reads a plane it chooses).
+fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path: Option<shear_path::Ridge>) -> Result<Out, String> {
     let t0 = Instant::now();
     let fe = case.lug(if matches!(ideal, Idealisation::Stress) { PlaneMode::Stress } else { PlaneMode::Strain });
     let mut mesh2 = fe.model.mesh.clone();
@@ -375,7 +465,7 @@ pub fn try_run_with(case: Case, ideal: Idealisation, interrupt: Interrupt) -> Re
             pf / wt
         }).sum());
         if trace {
-            eprintln!("[{:.1}s] fit done: pressure {:.0} psi, {} factorisations", t0.elapsed().as_secs_f64(), fit_pressure.unwrap(), nl.factorisations);
+            eprintln!("[{:.1}s] fit done: pressure {:.4e} E, {} factorisations", t0.elapsed().as_secs_f64(), fit_pressure.unwrap(), nl.factorisations);
         }
         fit_nl = Some(nl);
     }
@@ -407,7 +497,8 @@ pub fn try_run_with(case: Case, ideal: Idealisation, interrupt: Interrupt) -> Re
     // penalty of the ladder, and only a stall on all of them is an error. An interruption is never retried.
     let mut stalls = Vec::new();
     let mut solved = None;
-    for factor in PENALTY_LADDER {
+    for (rung, factor) in PENALTY_LADDER.into_iter().enumerate() {
+        let last = rung + 1 == PENALTY_LADDER.len();
         let mut tune = Tuning::collapse();
         tune.penalty_factor = factor;
         let eps_n = tune.eps_n(case.housing.e, a_contact);
@@ -422,7 +513,8 @@ pub fn try_run_with(case: Case, ideal: Idealisation, interrupt: Interrupt) -> Re
         let history: Arc<Mutex<Vec<(Vec<f64>, NlState)>>> = Arc::default();
         let sink = history.clone();
         let observer = StepObserver(Arc::new(move |e| sink.lock().expect("the step history is only pushed to").push((e.u.to_vec(), e.before.clone()))));
-        let nl = model.solve_nonlinear_contact_from(&loads, &bc, specs, &NlOptions { interrupt: interrupt.clone(), observer: Some(observer), ..tune.options(steps) }, start.as_ref()).map_err(|e| e.to_string())?;
+        let nl = model.solve_nonlinear_contact_from(&loads, &bc, specs, &NlOptions { interrupt: interrupt.clone(), observer: Some(observer), max_cuts_total: if last { NlOptions::default().max_cuts_total } else { RUNG_CUTS }, ..tune.options(steps) }, start.as_ref()).map_err(|e| e.to_string())?;
+        if trace { eprintln!("[{:.1}s] penalty {factor}: stop {:?}, cuts {}", t0.elapsed().as_secs_f64(), nl.stop, nl.steps.iter().map(|s| s.cuts).sum::<usize>()); }
         if nl.complete() {
             solved = Some((nl, std::mem::take(&mut *history.lock().expect("the step history is only pushed to"))));
             break;
@@ -442,12 +534,65 @@ pub fn try_run_with(case: Case, ideal: Idealisation, interrupt: Interrupt) -> Re
     let pts: Vec<(f64, f64)> = nl.steps.iter().map(|s| (s.lambda * cap / case.dia, share * s.master_force[0][0])).collect();
     let plastic = nodal_plastic_strain(&model.mesh, &nl.state);
     let shear = if hist.len() == pts.len() {
-        shear_path::ridge(&model.mesh, &plastic, 0.5 * case.dia, case.ed * case.dia).and_then(|r| {
+        path.map_or_else(|| shear_path::ridge(&model.mesh, &plastic, 0.5 * case.dia, case.ed * case.dia), Ok).and_then(|r| {
             let steps: Vec<Step> = hist.into_iter().zip(&pts).map(|((u, before), p)| Step { u, before, load: p.1 }).collect();
             shear_path::trace(&model, &steps, &r, solid.then(|| 0.5 * case.thickness()))
         })
     } else {
         Err(format!("the solver reported {} steps for {} load points", hist.len(), pts.len()))
     };
-    Ok(Out { pts, fit_pressure, secs: t0.elapsed().as_secs_f64(), dofs: model.mesh.n_dofs(), fields: Some(Fields { u: nl.u.clone(), plastic, mesh: model.mesh.clone() }), shear })
+    let pin_force = nl.steps.last().map_or(0.0, |s| s.master_force[0][0]);
+    let clamp_force: f64 = nl.reactions.iter().enumerate().filter(|(i, _)| i % dim == 0).map(|(_, r)| r).sum();
+    let accounting = Accounting {
+        balance: if pin_force != 0.0 { (clamp_force.abs() / pin_force.abs() - 1.0).abs() } else { 0.0 },
+        penetration: nl.contact.as_ref().map_or(0.0, |c| (-c.min_gap).max(0.0)) / case.dia,
+    };
+    Ok(Out { pts, fit_pressure, secs: t0.elapsed().as_secs_f64(), dofs: model.mesh.n_dofs(), fields: Some(Fields { u: nl.u.clone(), plastic, mesh: model.mesh.clone() }), shear, accounting })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use edge_check::models::contact_model::flow_stress;
+    use edge_check::types::Strengths;
+
+    /// 7075 plate, 0.25 in pin in a line-to-line hole, edge 0.5 in, friction 0.12 (the Plate Edge default).
+    fn plate_edge_case() -> Case {
+        let s = Strengths::from_material(mechanics_core::materials::get_material("al7075"));
+        let (d, edge): (f64, f64) = (0.25, 0.5);
+        let reach = (3.0 * edge).max(5.0 * d);
+        Case { dia: d, pin_clearance: 0.0, pin_mu: 0.12, ed: edge / d, td: 0.125 / d, width: 2.0 * reach, length: reach, around: 36, housing: Housing { e: s.e, nu: s.nu, flow: flow_stress(&s), law: None }, bush: None }
+    }
+
+    /// Equilibrium of the part of the half plate under the tangent plane `y = a` (hole wall at the top of the hole to the free
+    /// edge): the pin's whole x force on it, the half of the pin load, is carried across that plane as shear, because the load
+    /// line (symmetry) carries none and the free edge is free. So the mean shear `trace` reads along it must be
+    /// `P / (2 e t)` at every step. Measured: within 0.04 % while the plate is elastic (travel to 0.01 D), then the deviation
+    /// grows with the plastic zone to 4.8 % at 0.1 D (the stress is read at the reference position by the return map from the
+    /// nearest Gauss point, the plane does not move with the plate): the read-off is good to about 5 % at the collapse travel.
+    #[test]
+    fn the_measured_shear_along_the_tangent_plane_carries_half_the_pin_load() {
+        let (unit, _) = plate_edge_case().nondimensional().unwrap();
+        let (a, edge) = (0.5, unit.ed);
+        let path = shear_path::Ridge { start_deg: 90.0, incline_deg: 0.0, wall: [0.0, a], edge_pt: [-edge, a], peak: 0.0 };
+        let out = solve_unit_along(unit, Idealisation::Strain, Interrupt::default(), Some(path)).unwrap();
+        let p = out.shear.unwrap();
+        assert_eq!(p.curve.len(), out.pts.len());
+        let dev = |c: &(f64, f64), l: &(f64, f64)| (c.1 * edge * unit.td / (0.5 * l.1) - 1.0).abs();
+        let elastic = p.curve.iter().zip(&out.pts).filter(|(_, l)| l.0 <= 0.01 && l.1 > 0.0).map(|(c, l)| dev(c, l)).fold(0.0f64, f64::max);
+        let worst = p.curve.iter().zip(&out.pts).filter(|(_, l)| l.1 > 0.0).map(|(c, l)| dev(c, l)).fold(0.0f64, f64::max);
+        eprintln!("traced mean shear against P / (2 e t): elastic steps {:.3} %, worst {:.2} %", 100.0 * elastic, 100.0 * worst);
+        assert!(elastic < 0.001, "elastic {elastic}");
+        assert!(worst < 0.06, "worst {worst}");
+    }
+
+    /// A mesh whose clamp does not carry the pin's force, or whose pin sinks into the wall, is refused (the limits are ~20 times
+    /// the worst measured value, so a healthy mesh never trips them).
+    #[test]
+    fn a_mesh_that_fails_its_accounting_is_refused() {
+        assert!(Accounting { balance: 5e-5, penetration: 3.6e-5 }.refusal().is_none());
+        assert!(Accounting { balance: 2e-3, penetration: 0.0 }.refusal().is_some_and(|w| w.contains("accounting")));
+        assert!(Accounting { balance: 0.0, penetration: 2e-3 }.refusal().is_some());
+        assert!(Accounting { balance: f64::NAN, penetration: 0.0 }.refusal().is_some());
+    }
 }
