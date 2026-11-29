@@ -317,7 +317,9 @@ fn mesh(inputs: ContactInputs, laws: Option<(Hardening, Hardening)>) -> Result<(
     }
     let bolt_face = model.mesh.surfaces["bolt_thread"].clone();
     let parent_face = model.mesh.surfaces["parent_parent_thread"].clone();
-    let penalty = 20.0 * inputs.parent_e_psi.min(inputs.bolt_e_psi) / h;
+    // The plastic path takes 3 times the elastic penalty: the augmented-Lagrangian passes remove the penalty error and a stiffer
+    // flank needs fewer of them (16 % fewer factorisations, reactions within 0.03 %; 200 gains nothing more, phase 13).
+    let penalty = if laws.is_some() { 60.0 } else { 20.0 } * inputs.parent_e_psi.min(inputs.bolt_e_psi) / h;
     let contact = ContactSpec::deformable("tapped flanks", bolt_face, parent_face, penalty)
         .with_margin(2.0 * pitch);
     Ok((model, bc, vec![contact], bolt_top, bolt_blocks))
@@ -374,7 +376,10 @@ fn solve_scaled(inputs: ContactInputs, laws: Option<(Hardening, Hardening)>, lim
             // stalls at a residual jump (1/4-28 at 0.14 pitch travel, 0.14 edge: NoConvergence 5.5e-3) or converges to another
             // path (0.12 pitch, 0.1 edge: 398.0 lbf against 414.6 at 16 and 32 steps). 16 and 32 agree to 0.01 % (phase 12).
             steps: if laws.is_some() { 16 } else { 1 },
-            ep_step: if laws.is_some() { 0.01 } else { 0.0 },
+            // Peak plastic strain per step; the localising root element drives it (0.3 to 1.2 at the finest meshes), so the step
+            // count grew with refinement. 0.02 against 0.01 saves 33-45 % of the factorisations and moves the reactions by 0.19 % at
+            // most; 0.04 moved one by 0.5 % (phase 13).
+            ep_step: if laws.is_some() { 0.02 } else { 0.0 },
             drop_stagnant_passes: true,
             failure_monitor,
             ..NlOptions::default()
@@ -795,9 +800,9 @@ mod tests {
         assert!(checked.mesh_elements[2] < 3000, "converged without the fourth mesh");
     }
 
-    /// Post-peak travel is the only checked case that needs the fourth mesh (measured 1,990 s in release at 16 load steps, 2026-11-28; the earlier 8-step count of about 8,750 factorisations is obsolete).
+    /// Post-peak travel is the only checked case that needs the fourth mesh (measured 317 s in release with `ep_step` 0.02 and the plastic penalty of 60 E/h, 2026-11-29; 1,990 s before, `docs/issue-383-phase-13.md`).
     #[test]
-    #[ignore = "slow: about 33 minutes in release"]
+    #[ignore = "slow: about 5 minutes in release"]
     fn growing_parent_yield_uses_a_fourth_mesh_only_when_needed() {
         let high = Hardening::linear(1.0e12, 0.0, 1.0).unwrap();
         let soft = Hardening::linear(20_000.0, 1_000.0, 1.0).unwrap();
