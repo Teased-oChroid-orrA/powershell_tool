@@ -186,6 +186,30 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   (growth 1.25); the sweep above shows collapse moving 0.55 to 0.7 % and the path angles about 3 deg from 36 to 126 elements around,
   so a ligament-targeted refinement has no measurable collapse benefit to buy. The shear reading is the one that moves (see
   above); the window states the sensitivity on the Shear-out plane card.
+* **Load-step convergence (Thread Workbench finding "plastic contact needs at least 16 steps"): collapse is converged, the FE
+  shear reading is not.** The bracket takes `ceil(0.1 D / (0.015 a))` = 14 steps for the 0.1 D travel. Re-run at 2x to 16x the
+  steps (release, 36 elements around, 7075, 0.25 in pin, 0.125 in plate): collapse plane strain e 0.5 in 4098.7 / 4099.2 / 4099.5
+  (14 / 28 / 56 steps; 4099.6 at 112, 4099.9 at 224), e 0.375 in 3307.3 / 3307.8 / 3308.0, plane strain with fit 4131.0 / 4131.8 /
+  4132.2, plane stress 2657.8 / 2659.8 / 2660.2, plane stress with fit 2690.5 / 2692.2 (14 / 28): at most 0.06 % from 14 to 28 and
+  0.02 % from 14 to 56 in the first case, no stall and no jump to another path. The load at 0.05 D moves 0.07 %. The mean shear on
+  the FE path at the end of the travel does move (plane strain e 0.5 in: 28.9 / 27.7 / 26.5 / 25.7 / 25.3 ksi at 14 / 28 / 56 /
+  112 / 224 steps, +16 % at 14 against a limit near 24.9; 0.02 D and 0.05 D values within 2.5 %; with fit 28.96 / 26.33 / 23.72
+  at 14 / 28 / 56, e 0.375 in 38.1 / 37.7 / 37.1). It is first order in the step: 224 / 448 / 896 steps give 25.27 / 25.06 / 24.96 ksi (differences
+  halve; limit about 24.86 ksi). It is the one-step return map of the plastic update (the trace re-evaluates each point from the
+  start-of-step state), whose error grows with the plastic travel: against the limit the 14-step value is +3.8 % at 0.02 D, +3.6 %
+  at 0.05 D and +16 % at 0.1 D (0.02 D 21.76 to 20.99 ksi, 0.05 D 27.87 to 26.96). So there is no step-size-independent point to
+  sample (a fixed load fraction or travel drifts too) and no tuning of the sampling helps; the only converged definition is the
+  limit, reached by refining or by Richardson from two runs (28 and 56 steps: 2 x 26.54 - 27.69 = 25.38 ksi, +2 % against the
+  limit; 14 and 28: 26.44, +6 %), at about 6x the time. Not adopted. Not changed: 28 steps would double the time (plane strain with fit 1.7 s to 5.0 s, 25 s at
+  56) and still leave about 11 % on that reading. The card footer states the sensitivity.
+* **Penalty-ladder root cause (measured 2026-11-28).** The plane-stress + interference-fit stall at penalty 10 is a Newton
+  two-cycle (the residual returns to the same value every second iteration, the other phase creeps down, so the kernel's
+  "no 3 % gain in 8 iterations" test never starts), present with friction off too (mu 0 / 0.12 on both interfaces). It is the
+  slave-point master-face ownership flip the thread session traced in `fea-core/src/contact.rs` (not yet on main when
+  measured): with that fix alone (`nonlinear.rs` unmodified) penalty 10 converges with 0 cuts in 5.6 s / 5.4 s, 2693.5 / 2685.8
+  lbf at 0.0008 / 0.003 in. A hold of the active set on a detected two-cycle (last four iterations before a step fails) also
+  converged it (4.8 to 12 s, 2691.7 / 2685.5 lbf) but moved a thread case that only passed by step cuts by 0.013 %, so it was
+  not kept. The ladder stays until the `contact.rs` fix lands; then re-measure and simplify it.
 
 ## Limits
 
