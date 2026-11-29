@@ -53,6 +53,8 @@ pub enum PlateEdgeAct {
     Redo,
     Save,
     Export,
+    /// Open the offline NACA TN 1503 evidence tables in the browser.
+    Evidence,
 }
 
 /// A choice row that steps through many values.
@@ -394,6 +396,12 @@ impl PlateEdgeSession {
             PlateEdgeAct::Redo => self.redo(),
             PlateEdgeAct::Save => self.save(),
             PlateEdgeAct::Export => self.export(),
+            PlateEdgeAct::Evidence => {
+                self.status = match super::thread_evidence::open_plate_edge() {
+                    Ok(()) => "Evidence tables opened in the browser.".into(),
+                    Err(e) => format!("Could not open evidence tables: {e}"),
+                };
+            }
         }
     }
 }

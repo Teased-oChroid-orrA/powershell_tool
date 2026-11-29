@@ -23,6 +23,8 @@ const ZHANG_DATA: &str = include_str!("thread_evidence/zhang-tapped.json");
 const ZHANG_CURVES: &str = include_str!("thread_evidence/zhang-figure5.json");
 const KRAUS_DATA: &str = include_str!("thread_evidence/kraus-blind.json");
 const WU_DATA: &str = include_str!("thread_evidence/wu-sheet.json");
+const PLATE_EDGE_PAGE: &str = include_str!("thread_evidence/plate-edge.html");
+const NACA_DATA: &str = include_str!("thread_evidence/naca-bearing.json");
 const MAX_HEAD: usize = 8192;
 const MAX_BODY: usize = 16384;
 
@@ -95,6 +97,20 @@ struct WuRow {
     tau_psi: f64,
 }
 
+#[derive(Deserialize)]
+struct NacaRow {
+    id: String,
+    ftu_psi: f64,
+    fty_psi: f64,
+    fbru15_psi: f64,
+    fbru20_psi: f64,
+}
+
+fn naca_rows() -> &'static [NacaRow] {
+    static ROWS: OnceLock<Vec<NacaRow>> = OnceLock::new();
+    ROWS.get_or_init(|| serde_json::from_str(NACA_DATA).expect("bundled NACA TN 1503 evidence data"))
+}
+
 fn wu_rows() -> &'static [WuRow] {
     static ROWS: OnceLock<Vec<WuRow>> = OnceLock::new();
     ROWS.get_or_init(|| serde_json::from_str(WU_DATA).expect("bundled Wu evidence data"))
@@ -138,7 +154,7 @@ struct Update {
 }
 
 fn valid_edits(edits: &BTreeMap<String, f64>) -> bool {
-    if edits.len() > source_rows().len() * 10 + tapped_rows().len() * 2 + tulsa_rows().len() * 2 + zhang_rows().len() * 8 + zhang_curves().iter().map(|c| c.points.len() * 2).sum::<usize>() + kraus_rows().len() * 3 + wu_rows().len() * 5 {
+    if edits.len() > source_rows().len() * 10 + tapped_rows().len() * 2 + tulsa_rows().len() * 2 + zhang_rows().len() * 8 + zhang_curves().iter().map(|c| c.points.len() * 2).sum::<usize>() + kraus_rows().len() * 3 + wu_rows().len() * 5 + naca_rows().len() * 4 {
         return false;
     }
     edits.iter().all(|(key, value)| {
@@ -220,6 +236,16 @@ fn valid_edits(edits: &BTreeMap<String, f64>) -> bool {
                 };
                 published > 0.0 && (0.0..=max).contains(value)
             }
+            "naca_ftu" | "naca_fty" | "naca_fbru15" | "naca_fbru20" => {
+                let Some(row) = naca_rows().iter().find(|row| row.id == series) else { return false; };
+                let published = match kind {
+                    "naca_ftu" => row.ftu_psi,
+                    "naca_fty" => row.fty_psi,
+                    "naca_fbru15" => row.fbru15_psi,
+                    _ => row.fbru20_psi,
+                };
+                index == 0 && published > 0.0 && (0.0..=1_000_000_000.0).contains(value)
+            }
             _ => false,
         }
     })
@@ -299,6 +325,15 @@ impl Drop for Server {
 }
 
 pub fn open() -> Result<(), String> {
+    open_page("")
+}
+
+/// The Plate Edge evidence page: NACA TN 1503 pin-bearing tests.
+pub fn open_plate_edge() -> Result<(), String> {
+    open_page("plate-edge")
+}
+
+fn open_page(route: &str) -> Result<(), String> {
     static SERVER: OnceLock<Mutex<Option<Server>>> = OnceLock::new();
     let mut server = SERVER
         .get_or_init(|| Mutex::new(None))
@@ -308,7 +343,7 @@ pub fn open() -> Result<(), String> {
         let dir = crate::paths::app_data_dir().ok_or("App-data folder is unavailable")?;
         *server = Some(Server::start(dir.join("thread-evidence.json")).map_err(|e| e.to_string())?);
     }
-    open::that(server.as_ref().unwrap().url()).map_err(|e| e.to_string())
+    open::that(format!("{}{route}", server.as_ref().unwrap().url())).map_err(|e| e.to_string())
 }
 
 fn response(stream: &mut TcpStream, code: &str, mime: &str, body: &[u8]) -> io::Result<()> {
@@ -417,6 +452,8 @@ fn handle(mut stream: TcpStream, port: u16, token: &str, store: &Path) -> io::Re
         ("GET", "zhang/curves") => response(&mut stream, "200 OK", "application/json; charset=utf-8", ZHANG_CURVES.as_bytes()),
         ("GET", "kraus/data") => response(&mut stream, "200 OK", "application/json; charset=utf-8", KRAUS_DATA.as_bytes()),
         ("GET", "wu/data") => response(&mut stream, "200 OK", "application/json; charset=utf-8", WU_DATA.as_bytes()),
+        ("GET", "plate-edge") => response(&mut stream, "200 OK", "text/html; charset=utf-8", PLATE_EDGE_PAGE.as_bytes()),
+        ("GET", "naca/data") => response(&mut stream, "200 OK", "application/json; charset=utf-8", NACA_DATA.as_bytes()),
         ("GET", "state") => {
             let data = locked(store, || {
                 let saved = read_saved(store)?;
@@ -531,6 +568,8 @@ mod tests {
         assert_eq!(http(&server, "GET", "zhang/curves", "", &origin).0, 200);
         assert_eq!(http(&server, "GET", "kraus/data", "", &origin).0, 200);
         assert_eq!(http(&server, "GET", "wu/data", "", &origin).0, 200);
+        assert_eq!(http(&server, "GET", "plate-edge", "", &origin).0, 200);
+        assert_eq!(http(&server, "GET", "naca/data", "", &origin).0, 200);
         let (_, state) = http(&server, "GET", "state", "", &origin);
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&state).unwrap()["revision"],
@@ -551,9 +590,9 @@ mod tests {
         assert_eq!(http(&server, "PUT", "state", &tulsa, &origin).0, 200);
         let (_, latest) = http(&server, "GET", "state", "", &origin);
         let latest: serde_json::Value = serde_json::from_str(&latest).unwrap();
-        let zhang = serde_json::json!({"revision": latest["revision"], "edits": {"load:B1:0": 52000.0, "zhang_fu:MS-D5P0.8:0": 1450.0, "zhang_curve_y:MS-D5P1.1:10": 1500.0, "kraus_mean:M20-S355-17.5:0": 57400.0, "wu_load:S3:0": 980.0}}).to_string();
+        let zhang = serde_json::json!({"revision": latest["revision"], "edits": {"load:B1:0": 52000.0, "zhang_fu:MS-D5P0.8:0": 1450.0, "zhang_curve_y:MS-D5P1.1:10": 1500.0, "kraus_mean:M20-S355-17.5:0": 57400.0, "wu_load:S3:0": 980.0, "naca_fbru15:75S-T-1x2:0": 116000.0}}).to_string();
         assert_eq!(http(&server, "PUT", "state", &zhang, &origin).0, 200);
-        for key in ["load:P:0", "other:B1:0", "load:B1:9", "zhang_curve_y:MS-D5P0.8:999", "zhang_curve_x:unknown:0", "kraus_mean:M20-S355-17.5:1", "kraus_mean:unknown:0", "wu_load:S3:1", "wu_load:S9:0", "wu_tau:S3:0:"] {
+        for key in ["load:P:0", "other:B1:0", "load:B1:9", "zhang_curve_y:MS-D5P0.8:999", "zhang_curve_x:unknown:0", "kraus_mean:M20-S355-17.5:1", "kraus_mean:unknown:0", "wu_load:S3:1", "wu_load:S9:0", "wu_tau:S3:0:", "naca_fbru15:75S-T-1x2:1", "naca_ftu:unknown:0", "naca_fbru20:75S-T-1x2:0:"] {
             let body = serde_json::json!({"revision": updated["revision"], "edits": {(key): 1.0}})
                 .to_string();
             assert_eq!(http(&server, "PUT", "state", &body, &origin).0, 400);
@@ -581,6 +620,10 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&saved).unwrap()["edits"]["wu_load:S3:0"],
             980.0
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&saved).unwrap()["edits"]["naca_fbru15:75S-T-1x2:0"],
+            116000.0
         );
     }
 }

@@ -41,6 +41,7 @@ Does not own: any mechanics (`edge-check/AGENTS.md`, `lug-solver/AGENTS.md`), th
 - **The 2D | 3D and Geometry | Plastic strain switches are the only view state** (`Dim`, `Layer`); `shows_result()` = layer Strain, a current result, and a line for `dim`. A finished run sets both.
 - **Folding**: no card starts folded; every boxed card has a chevron and folds on a click.
 - **Not offered, because the engine does not compute it**: von Mises, shear and bearing-pressure fields (`lug_solver::bracket::Fields` has the mesh, displacement and plastic strain), plate width and an inclined load (not inputs of `modes_input` / `bracket_case`: "Load direction" is a read-only row), FE numbers for any row but bearing yield and collapse. The pin source stays Class | Material | Custom (the engine distinguishes them), not the mockup's Library | Custom.
+- Evidence tables: File > "Evidence tables" (`PlateEdgeAct::Evidence`) opens the NACA TN 1503 page of `thread_evidence.rs` (`thread_evidence/plate-edge.html`, `naca-bearing.json`); reference data only, kept equal to the `lug-solver` transcription by a test.
 - Visual evidence: `plate_edge_snapshot` writes inputs, 2D result and 2D + 3D result shots in both themes (`docs/plate-edge-workbench.md`).
 
 ## Pitfalls

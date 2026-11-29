@@ -1,0 +1,8 @@
+[
+  {"id":"75S-T-1x2","bar":"75S-T 1x2 bar","ftu_psi":87900.0,"fty_psi":79800.0,"fbru15_psi":115500.0,"fbru20_psi":151900.0},
+  {"id":"75S-T-2x2","bar":"75S-T 2x2 bar","ftu_psi":86300.0,"fty_psi":69000.0,"fbru15_psi":109500.0,"fbru20_psi":140400.0},
+  {"id":"24S-T-1x2","bar":"24S-T 1x2 bar","ftu_psi":67800.0,"fty_psi":48400.0,"fbru15_psi":98500.0,"fbru20_psi":123000.0},
+  {"id":"24S-T-2x2","bar":"24S-T 2x2 bar","ftu_psi":65400.0,"fty_psi":46500.0,"fbru15_psi":98400.0,"fbru20_psi":123400.0},
+  {"id":"14S-T-1x2","bar":"14S-T 1x2 bar","ftu_psi":69300.0,"fty_psi":63200.0,"fbru15_psi":102800.0,"fbru20_psi":129500.0},
+  {"id":"14S-T-2x2","bar":"14S-T 2x2 bar","ftu_psi":68700.0,"fty_psi":61100.0,"fbru15_psi":99400.0,"fbru20_psi":124200.0}
+]

@@ -73,6 +73,20 @@ fn all(mesh: MeshSpec) -> Vec<(usize, f64, f64, f64, bool)> {
     })
 }
 
+/// The Plate Edge Evidence page (`app-tui` `thread_evidence/naca-bearing.json`, offline editable working copies) carries the same
+/// twelve test points and strengths as `CASES`: a changed transcription here must change there.
+#[test]
+fn the_evidence_page_data_equals_the_transcription() {
+    let json = include_str!("../../app-tui/src/gpu_viewer/editor/thread_evidence/naca-bearing.json");
+    for c in &CASES {
+        let row = json.lines().find(|l| l.contains(&format!("\"bar\":\"{}\"", c.alloy))).unwrap_or_else(|| panic!("{} missing from naca-bearing.json", c.alloy));
+        for (name, v) in [("ftu_psi", c.ftu), ("fty_psi", c.fty), ("fbru15_psi", c.fbru_15), ("fbru20_psi", c.fbru_20)] {
+            assert!(row.contains(&format!("\"{name}\":{v:?}")), "{}: {name} differs from {v:?} in {row}", c.alloy);
+        }
+    }
+    assert_eq!(json.lines().filter(|l| l.contains("\"bar\"")).count(), CASES.len());
+}
+
 #[test]
 fn the_lug_fe_reproduces_the_pin_bearing_tests() {
     let p = all(MeshSpec::default());
