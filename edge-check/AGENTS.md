@@ -22,6 +22,8 @@ Does not own: the legacy `Fbru + 0.8 p` check (stays in `bushing-solver/src/solv
 | The shared estimate every workbench calls (`EstimateInput` -> `EdgeEstimate`; bare pin / bushing; advisory or governing) | `src/estimate.rs` (`tests/estimate.rs`) |
 | Plate with a hole near an edge under an axial load (finite strip, net-section and first-yield criteria; other models unavailable with reasons) | `src/plate.rs` |
 | Model-by-target matrix with roles (best estimate / governing / comparison) for a UI | `src/matrix.rs` (`tests/matrix.rs`) |
+| Dimensionless scale (`Scale{len, stress}`, `force() = stress len^2`; the modes solve in units of the hole diameter and the plate modulus and convert at the end) | `src/scale.rs` |
+| Shear-out plane of least capacity from the elastic field (start angle 10..90 deg, inclination -20..+40 deg up to the planes meeting at the load line; `ShearScan{best, classical 40 deg, tangent}`) | `src/shear.rs` |
 | Load allowables by failure mode for a pin near a free edge (bearing onset / ultimate, shear-out, tear-out, pin shear / bearing / bending, solid-pin fit pressure) for the Plate Edge workbench; per-mode capacities from `runner::mode_capacities` | `src/modes.rs` (`tests/modes.rs`) |
 | Proof the models are right | `tests/verification.rs`, unit tests in `analytic.rs`/`fem.rs` |
 
@@ -29,6 +31,8 @@ Does not own: the legacy `Fbru + 0.8 p` check (stays in `bushing-solver/src/solv
 - Free edge is `x = 0`, bore centre `(edge, 0)`, load acts along `-x`; stresses in psi, lengths in inches, per-unit-thickness loads divide by `thickness`.
 - `FieldResponse` caches unit-load stress tensors at fixed probe points; `margins(loads, strength_scale)` must stay a cheap linear recombination (Monte Carlo calls it thousands of times).
 - Every model must charge the fit pressure at 100% against the edge-failure modes (allowables: `P + p D t` in shear-out; bearing is deliberately not reduced). `TargetResult::capacity_lbf` (bisection on pin load, model-agnostic) is the load a check can carry; keep it consistent with `margin` (`margin >= 0` iff `capacity >= load`). Audit table in `docs/edge-distance-crosscheck.md`.
+- **`modes::analyse` is dimensionless** (`scale.rs`): validate, `Scale::new(bore dia, plate E)`, solve in `analyse_unit` (reference load `1e-3 E D^2`), convert with `dimensional`. Scaling tests at 1e-9 in `tests/modes.rs` (lengths x2 -> forces x4; moduli and strengths x2 -> forces x2; in -> mm/MPa). The load search in `runner::capacity` floors relative to the start load, not at an inch-valued 1e-6. The contact FE always uses the case's own pin `E`, `nu` as a ring around the rigid core `PIN_CORE` (it once took the validation steel in a line-to-line hole).
+- The shear-out row's elastic column is the best plane of `shear::scan` (parallel or converging, minimum on the family boundary: reported), not the tangent planes (`FieldResponse`'s ShearOut stays for the legacy Bushing-window check). The handbook column keeps the 40 deg closed form.
 - Shear-out is the mean tangent-plane shear (a limit load assuming full redistribution), not an elastic peak. Do not add an elastic-peak bound at the bearing-limit load: it is dominated by the bearing stress and fails at every edge distance (tried).
 - A model that cannot evaluate a case returns `Err`; the runner reports it and the rest still run. Never silently drop a model.
 

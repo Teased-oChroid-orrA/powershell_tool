@@ -14,4 +14,6 @@ pub mod plate;
 pub mod models;
 pub mod modes;
 pub mod runner;
+pub mod scale;
+pub mod shear;
 pub mod types;
