@@ -486,68 +486,6 @@ impl PlateEdgeSession {
         Card::new("plate-edge-shear", "Shear-out plane", Relevance::Info, vec![DockItem::Compare(Box::new(Compare { heads: vec!["Plane".into(), "Angle".into(), "Load".into()], rows, footer: footer.into() }))])
     }
 
-    /// The shear-out plane three ways: the handbook's assumed 40 degree planes, the plane of least capacity found on the elastic
-    /// field, and the ridge of plastic strain of each FE line with the load at which the mean shear along it reaches `Fsu`.
-    fn shear_card(&self, o: &Outcome, m: &ModesResult) -> Card {
-        let fsu = o.inputs.plate_strengths().0.fsu;
-        let angles = |start: f64, incline: f64| format!("{start:.0} / {incline:+.0}\u{b0}");
-        let mut rows = Vec::new();
-        if let Some(h) = m.rows.iter().find(|r| r.id == "shear_out").and_then(|r| r.handbook) {
-            rows.push(CompareRow {
-                title: "Handbook (assumed)".into(),
-                detail: "two planes parallel to the load, leaving the hole at 40\u{b0}: 2 Fsu t (e - a cos 40\u{b0}) less the fit's p D t. An assumption, kept as the handbook column.".into(),
-                values: vec![angles(40.0, 0.0), grp(h)],
-                dim: true,
-                ..CompareRow::default()
-            });
-        }
-        match &m.shear_scan {
-            Ok(s) => {
-                let a = 0.5 * o.inputs.hole_diameter();
-                let pinned = s.best.edge_y < 0.05 * a;
-                rows.push(CompareRow {
-                    title: "Derived from elastic field".into(),
-                    detail: format!(
-                        "plane of least capacity over where it leaves the wall and its inclination, mean shear along it = Fsu; {:.3} in long, ends {:.3} in from the load line at the free edge{}. Same field on the 40\u{b0} parallel planes: {}; on the tangent planes: {}.",
-                        s.best.length,
-                        s.best.edge_y,
-                        if pinned { " (the planes of both halves meet there: the family's limit, a plate cannot shear out along planes that cross)" } else { "" },
-                        grp(s.classical.capacity),
-                        grp(s.tangent.capacity)
-                    ),
-                    values: vec![angles(s.best.start_deg, s.best.incline_deg), grp(s.best.capacity)],
-                    governing: true,
-                    ..CompareRow::default()
-                });
-            }
-            Err(why) => rows.push(CompareRow { title: "Derived from elastic field".into(), detail: format!("not derived: {why}"), values: vec!["-".into(), "-".into()], dim: true, ..CompareRow::default() }),
-        }
-        for l in &o.lines {
-            let title = format!("Derived from FE, {}", short_title(l.label));
-            match &l.last().shear {
-                Ok(p) => {
-                    let reached = p.load_at(fsu);
-                    rows.push(CompareRow {
-                        title,
-                        detail: format!(
-                            "ridge of equivalent plastic strain (peak {:.3}), {:.3} in long; mean shear along it {:.0} psi = {:.0} % of Fsu at 0.1 D travel{}",
-                            p.peak_plastic,
-                            p.length,
-                            p.mean_at_end(),
-                            100.0 * p.mean_at_end() / fsu,
-                            if reached.is_some() { "" } else { ": not reached, bearing governs the FE" }
-                        ),
-                        values: vec![angles(p.start_deg, p.incline_deg), reached.map_or_else(|| "not reached".into(), grp)],
-                        ..CompareRow::default()
-                    });
-                }
-                Err(why) => rows.push(CompareRow { title, detail: format!("no path: {why}"), values: vec!["-".into(), "-".into()], dim: true, ..CompareRow::default() }),
-            }
-        }
-        let footer = "Angles: where the plane leaves the hole wall, from the load line at the hole centre / its inclination to the load line (+ opens toward the edge). Load: pin load, lb, at which the mean shear along the plane reaches Fsu. The elastic figure is a full-redistribution criterion (lowest over the planes); the FE path is read from the solve and its stress state at every step; its mean shear moved up to 10 % between 36 and 54 elements around in the measured cases, its angles about 3 deg (docs/plate-edge-workbench.md). Advisory.";
-        Card::new("plate-edge-shear", "Shear-out plane", Relevance::Info, vec![DockItem::Compare(Box::new(Compare { heads: vec!["Plane".into(), "Angle".into(), "Load".into()], rows, footer: footer.into() }))])
-    }
-
     /// The legacy handbook figure beside what the FE says: advisory, nothing promoted to the governing check.
     fn check_card(&self, o: &Outcome, m: &ModesResult) -> Card {
         let ultimate = m.rows.iter().find(|r| r.id == "bearing_ultimate").and_then(|r| r.handbook);
