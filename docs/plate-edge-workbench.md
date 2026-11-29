@@ -194,8 +194,13 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   0.02 % from 14 to 56 in the first case, no stall and no jump to another path. The load at 0.05 D moves 0.07 %. The mean shear on
   the FE path at the end of the travel does move (plane strain e 0.5 in: 28.9 / 27.7 / 26.5 / 25.7 / 25.3 ksi at 14 / 28 / 56 /
   112 / 224 steps, +16 % at 14 against a limit near 24.9; 0.02 D and 0.05 D values within 2.5 %; with fit 28.96 / 26.33 / 23.72
-  at 14 / 28 / 56, e 0.375 in 38.1 / 37.7 / 37.1). It converges slowly while the plate flows at constant load, and the load at
-  which it reaches Fsu is read there. Not changed: 28 steps would double the time (plane strain with fit 1.7 s to 5.0 s, 25 s at
+  at 14 / 28 / 56, e 0.375 in 38.1 / 37.7 / 37.1). It is first order in the step: 224 / 448 / 896 steps give 25.27 / 25.06 / 24.96 ksi (differences
+  halve; limit about 24.86 ksi). It is the one-step return map of the plastic update (the trace re-evaluates each point from the
+  start-of-step state), whose error grows with the plastic travel: against the limit the 14-step value is +3.8 % at 0.02 D, +3.6 %
+  at 0.05 D and +16 % at 0.1 D (0.02 D 21.76 to 20.99 ksi, 0.05 D 27.87 to 26.96). So there is no step-size-independent point to
+  sample (a fixed load fraction or travel drifts too) and no tuning of the sampling helps; the only converged definition is the
+  limit, reached by refining or by Richardson from two runs (28 and 56 steps: 2 x 26.54 - 27.69 = 25.38 ksi, +2 % against the
+  limit; 14 and 28: 26.44, +6 %), at about 6x the time. Not adopted. Not changed: 28 steps would double the time (plane strain with fit 1.7 s to 5.0 s, 25 s at
   56) and still leave about 11 % on that reading. The card footer states the sensitivity.
 
 ## Limits
