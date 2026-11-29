@@ -637,75 +637,6 @@ type HeldPoints = Vec<Vec<(bool, u32)>>;
 /// Parametric tolerance within which a slave point still counts as lying over its committed master face.
 const STICKY_TOL: f64 = 1e-6;
 
-/// How far past its end (parametric, a face spans 2) a neighbour's extension may reach the point and still count as the same corner:
-/// 1 % of a face. Farther out the point is plainly beside the face's line, not at its vertex, and the nearest line wins as before.
-const CORNER_TOL: f64 = 0.02;
-
-/// The widest gap difference, as a fraction of the search margin, that still counts as a tie between the closest face and the face
-/// that holds the point. Flips seen at the Wu corner differ by 1e-9..3e-6 of a margin of 2; a point whose holding face is 4e-4 farther
-/// (a loaded thread flank in `plastic_response_requires_three_meshes`) is a different surface, and moving its owner shifts the
-/// penalty load enough to make the tangent indefinite.
-const TIE_TOL: f64 = 1e-5;
-
-/// The master face a slave point is paired with: the smallest |gap| among the faces that reach it, except at a corner. When the
-/// closest face reaches the point only through the 10 % extension of its end, and that extension is within `CORNER_TOL` of the
-/// end (the point is at the shared vertex), a face that holds the projection, shares a node with it and is within `TIE_TOL` of the
-/// search margin as far (`inside`) wins instead.
-/// There the two surfaces differ by a hair (a deformed flank), so the extension's gap is the smaller by round-off; minimum |gap|
-/// alone then hands the point to the neighbour, which sees it open, and back again as the iterate moves by 1e-6: a Newton
-/// two-cycle (thread-contact Wu M8 case, phase 12). Everywhere else the nearest line wins as before: a wider rule re-picked the
-/// owner of ordinary points 4-7 % past a vertex and sent a Newton step of `contact_plastic` far outside the matrix pattern.
-#[derive(Default)]
-struct FacePick {
-    best: Option<PickCand>,
-    inside: Vec<PickCand>,
-}
-
-#[derive(Clone, Copy)]
-struct PickCand {
-    gap: f64,
-    pos: usize,
-    face: usize,
-    xi: [f64; 2],
-    /// The projection lies within `CORNER_TOL` of the face domain: the point is at a vertex rather than merely near the face's line.
-    corner: bool,
-}
-
-impl FacePick {
-    /// Offer a face that already passed the extended-domain and margin tests.
-    fn offer(&mut self, face: usize, pos: usize, xi: [f64; 2], gap: f64, geom: &FaceGeom) {
-        let inside = geom.contains(xi, STICKY_TOL);
-        let c = PickCand { gap, pos, face, xi, corner: inside || geom.contains(xi, CORNER_TOL) };
-        if self.best.is_none_or(|b| gap < b.gap || (gap == b.gap && pos < b.pos)) {
-            self.best = Some(c);
-        }
-        if inside {
-            self.inside.push(c);
-        }
-    }
-
-    /// Smallest gap seen: a face whose box is farther than this cannot be the closest.
-    fn best_gap(&self) -> f64 {
-        self.best.map_or(f64::INFINITY, |c| c.gap)
-    }
-
-    /// The paired face. `adjacent(a, b)`: whether faces `a` and `b` share a node; `tie`: the gap difference that counts as a tie.
-    fn chosen(&self, adjacent: impl Fn(usize, usize) -> bool, tie: f64) -> Option<(usize, [f64; 2])> {
-        let best = self.best?;
-        let holds = |c: &PickCand| self.inside.iter().any(|i| i.face == c.face);
-        if holds(&best) || !best.corner {
-            return Some((best.face, best.xi));
-        }
-        let c = self
-            .inside
-            .iter()
-            .filter(|i| adjacent(i.face, best.face) && i.gap <= best.gap + tie)
-            .min_by(|a, b| a.gap.total_cmp(&b.gap).then(a.pos.cmp(&b.pos)))
-            .unwrap_or(&best);
-        Some((c.face, c.xi))
-    }
-}
-
 struct SlavePoint {
     nodes: Vec<usize>,
     n: [f64; 9],
@@ -1393,6 +1324,7 @@ impl ContactSet {
                     }
                     let mut chosen: Option<(usize, [f64; 2])> = None;
                     if rigid.is_none() {
+                        let mut best = f64::INFINITY;
                         let mut cand = Vec::new();
                         // A held point stays on its face while the projection still lands on it.
                         let held_face = held_flags.and_then(|h| h.get(pi)).filter(|h| h.0).map(|h| h.1 as usize).filter(|&fi| fi < faces.len());
@@ -1424,28 +1356,26 @@ impl ContactSet {
                             })
                             .collect();
                         order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-                        let mut pick = FacePick::default();
+                        let mut best_pos = usize::MAX;
                         for &(lb, pos, fi) in &order {
                             let (geom, _) = &faces[fi];
                             let x = &face_x[fi];
                             let committed = os.has_hist && os.face as usize == fi;
-                            if !committed && lb > pick.best_gap() {
+                            if !committed && lb > best {
                                 continue;
                             }
                             let xi0 = if committed { [os.hist[0], os.hist[1]] } else { geom.centre() };
                             if let Some(pr) = project(geom, x, &y, xi0) {
                                 let gap = pr.g.abs();
-                                if geom.contains(pr.xi, 0.1) && gap < margin {
-                                    pick.offer(fi, pos, pr.xi, gap, geom);
+                                if geom.contains(pr.xi, 0.1) && gap < margin && (gap < best || (gap == best && pos < best_pos)) {
+                                    best = gap;
+                                    best_pos = pos;
+                                    chosen = Some((fi, pr.xi));
                                 }
                                 if committed && geom.contains(pr.xi, STICKY_TOL) && gap < margin {
                                     sticky = Some((fi, pr.xi));
                                 }
                             }
-                        }
-                        let share = |a: usize, b: usize| faces[a].1.iter().any(|n| faces[b].1.contains(n));
-                        if let Some(c) = pick.chosen(share, TIE_TOL * margin) {
-                            chosen = Some(c);
                         }
                         // A slave point on (or within round-off of) an element edge of the master surface is on two faces at once,
                         // whose normals differ (C0 surface): which one the minimum-gap rule picks then depends on round-off and
@@ -1813,96 +1743,6 @@ mod tests {
             assert_eq!(got, want);
         }
         assert!(Bvh::build(&[]).nodes.is_empty());
-    }
-
-    #[test]
-    fn a_face_that_holds_the_point_beats_a_neighbours_extension_with_a_smaller_gap() {
-        // Two edges meeting at (1, 0) with a hair of kink. The point lies 0.5 % of an edge length before the vertex, in
-        // edge A, and penetrates it by 5e-8. B's line extended backwards passes within 5e-9 of the point (|gap| smaller), but
-        // the projection onto B falls outside B's domain: only A may own the point (the ownership flip behind the Wu M8
-        // two-cycle). Moving the point along the edge by 1e-6 must not change the owner.
-        let geom = FaceGeom::new(2, 2).unwrap();
-        let a = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
-        let b = vec![[1.0, 0.0, 0.0], [2.0, -1.1e-5, 0.0]];
-        for dx in [-1e-6, 0.0, 1e-6] {
-            let y = [0.995 + dx, 5e-8, 0.0];
-            let mut pick = FacePick::default();
-            for (pos, (fi, x)) in [(0usize, &a), (1usize, &b)].into_iter().enumerate() {
-                let pr = project(&geom, x, &y, geom.centre()).unwrap();
-                assert!(geom.contains(pr.xi, 0.1));
-                pick.offer(fi, pos, pr.xi, pr.g.abs(), &geom);
-            }
-            let (face, xi) = pick.chosen(|_, _| true, 1e-6).unwrap();
-            assert_eq!(face, 0, "the point is inside A (xi {:?})", xi);
-            // A holding face that is farther than the tie width is a different surface: the nearest line wins.
-            assert_eq!(pick.chosen(|_, _| true, 1e-9).unwrap().0, 1);
-            // Faces that do not touch each other compete by distance alone.
-            assert_eq!(pick.chosen(|_, _| false, 1e-6).unwrap().0, 1);
-        }
-        // Past the vertex only B holds the point; before A's start only the extension of A does, and it still pairs.
-        let mut pick = FacePick::default();
-        for (pos, (fi, x)) in [(0usize, &a), (1usize, &b)].into_iter().enumerate() {
-            let y = [1.5, 0.0, 0.0];
-            let pr = project(&geom, x, &y, geom.centre()).unwrap();
-            if geom.contains(pr.xi, 0.1) {
-                pick.offer(fi, pos, pr.xi, pr.g.abs(), &geom);
-            }
-        }
-        assert_eq!(pick.chosen(|_, _| true, 1e-6).unwrap().0, 1);
-        // Only a corner is settled in favour of the face that holds the point: 4 % of an edge before the vertex, B's extension is
-        // a legitimate competitor that wins on distance (the round-off-sized tie is gone), so ordinary points keep the old pick.
-        let mut pick = FacePick::default();
-        let y = [0.96, 3e-7, 0.0];
-        for (pos, (fi, x)) in [(0usize, &a), (1usize, &b)].into_iter().enumerate() {
-            let pr = project(&geom, x, &y, geom.centre()).unwrap();
-            assert!(geom.contains(pr.xi, 0.1));
-            pick.offer(fi, pos, pr.xi, pr.g.abs(), &geom);
-        }
-        assert!(pick.best.unwrap().face != 0 && !pick.best.unwrap().corner);
-        assert_eq!(pick.chosen(|_, _| true, 1e-6).unwrap().0, 1);
-        let mut pick = FacePick::default();
-        let pr = project(&geom, &a, &[-0.04, 1e-3, 0.0], geom.centre()).unwrap();
-        pick.offer(0, 0, pr.xi, pr.g.abs(), &geom);
-        assert!(pick.chosen(|_, _| true, 1e-6).is_some() && pick.inside.is_empty(), "an extension-only match is still taken when nothing holds the point");
-    }
-
-    #[test]
-    fn face_pick_keeps_the_nearest_line_away_from_a_corner_and_at_ties_and_ends() {
-        let geom = FaceGeom::new(2, 2).unwrap();
-        let a = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
-        let b = vec![[1.0, 0.0, 0.0], [2.0, -0.01, 0.0]];
-        let offer = |pick: &mut FacePick, y: [f64; 3]| {
-            for (pos, x) in [&a, &b].into_iter().enumerate() {
-                let pr = project(&geom, x, &y, geom.centre()).unwrap();
-                if geom.contains(pr.xi, 0.1) {
-                    pick.offer(pos, pos, pr.xi, pr.g.abs(), &geom);
-                }
-            }
-        };
-        // A point exactly on the shared vertex is held by both faces: the smaller gap decides, never the offer order.
-        let mut pick = FacePick::default();
-        offer(&mut pick, [1.0, 2e-9, 0.0]);
-        assert_eq!(pick.inside.len(), 2);
-        assert_eq!(pick.chosen(|_, _| true, 1e-6).unwrap().0, pick.best.unwrap().face);
-        // Concave corner (B bends towards the point's side): both faces hold the point, the nearer line wins.
-        let b_up = vec![[1.0, 0.0, 0.0], [2.0, 0.3, 0.0]];
-        let y = [1.02, -0.05, 0.0];
-        let mut pick = FacePick::default();
-        let mut gaps = [0.0; 2];
-        for (pos, x) in [&a, &b_up].into_iter().enumerate() {
-            let pr = project(&geom, x, &y, geom.centre()).unwrap();
-            gaps[pos] = pr.g.abs();
-            pick.offer(pos, pos, pr.xi, pr.g.abs(), &geom);
-        }
-        assert_eq!(pick.chosen(|_, _| true, 1e-6).unwrap().0, usize::from(gaps[1] < gaps[0]));
-        // Beyond a free surface end nothing holds the point: the extension within 10 % still pairs, 15 % does not reach.
-        let near = project(&geom, &a, &[1.05, 1e-3, 0.0], geom.centre()).unwrap();
-        assert!(geom.contains(near.xi, 0.1) && !geom.contains(near.xi, STICKY_TOL));
-        let mut pick = FacePick::default();
-        pick.offer(0, 0, near.xi, near.g.abs(), &geom);
-        assert_eq!(pick.chosen(|_, _| true, 1e-6).unwrap().0, 0);
-        let far = project(&geom, &a, &[1.2, 1e-3, 0.0], geom.centre()).unwrap();
-        assert!(!geom.contains(far.xi, 0.1));
     }
 
     #[test]
