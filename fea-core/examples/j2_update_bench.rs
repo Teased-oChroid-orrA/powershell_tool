@@ -7,17 +7,20 @@ use fea_core::material::{finite_strain_update, Moduli};
 use mechanics_core::hardening::Hardening;
 use std::hint::black_box;
 
+#[cfg(all(unix, target_pointer_width = "64"))]
 #[repr(C)]
 struct Timespec {
     sec: i64,
     nsec: i64,
 }
 
+#[cfg(all(unix, target_pointer_width = "64"))]
 extern "C" {
     fn clock_gettime(clk: u32, tp: *mut Timespec) -> i32;
 }
 
 /// CPU time of this thread in seconds: unlike wall time it does not grow when other processes share the machine.
+#[cfg(all(unix, target_pointer_width = "64"))]
 fn thread_cpu_seconds() -> f64 {
     #[cfg(target_os = "macos")]
     const CLOCK_THREAD_CPUTIME_ID: u32 = 16;
@@ -27,6 +30,15 @@ fn thread_cpu_seconds() -> f64 {
     // SAFETY: `t` is a valid out-pointer for the C `timespec` of 64-bit Darwin and Linux.
     unsafe { clock_gettime(CLOCK_THREAD_CPUTIME_ID, &mut t) };
     t.sec as f64 + t.nsec as f64 * 1e-9
+}
+
+/// Other platforms (Windows): wall time since the first call. Only a shared machine makes it noisier than thread CPU time.
+#[cfg(not(all(unix, target_pointer_width = "64")))]
+fn thread_cpu_seconds() -> f64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
 fn main() {
