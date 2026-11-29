@@ -186,21 +186,32 @@ fn a_two_d_run_adds_the_fe_and_goes_stale_when_an_input_changes() {
 }
 
 /// The default press fit runs in the 2D bracket as an elastic pin pressed into the hole (it used to be refused): both
-/// idealisations return, the fit pressure is the FE's own, and a pin that is only line to line is within a few percent of it.
+/// idealisations return, the 3D solid is not run for it (with the measured reason), and the plane strain collapse is within 5 %
+/// of the same plate with a line-to-line rigid pin (measured 4132 against 4128 lbf: collapse barely moves with interference).
 #[test]
 fn an_interference_case_runs_in_the_bracket_as_an_elastic_pin() {
-    let mut s = session();
-    assert_eq!(s.inputs.fit, inputs::FitKind::PressFit);
-    s.act(EditorAction::PlateEdge(PlateEdgeAct::Run(run::Kind::TwoD)));
-    wait(&mut s);
-    let o = s.outcome.as_ref().unwrap();
+    let run = |fit: Option<f64>| {
+        let mut s = session();
+        s.inputs.mesh = inputs::MeshMode::Graded;
+        if let Some(v) = fit {
+            s.act(EditorAction::PlateEdge(PlateEdgeAct::Set(Setting::Fit(inputs::FitKind::Clearance))));
+            s.inputs.fit_value = v;
+            s.changed();
+        }
+        assert!(fit.is_some() || s.inputs.fit == inputs::FitKind::PressFit);
+        s.act(EditorAction::PlateEdge(PlateEdgeAct::Run(run::Kind::TwoD)));
+        wait_up_to(&mut s, 300);
+        s.outcome.take().unwrap()
+    };
+    let o = run(None);
     assert!(o.fe_note.is_none(), "{:?}", o.fe_note);
     assert_eq!(o.lines.len(), 2, "plane strain and plane stress");
     let m = o.modes.as_ref().unwrap();
     assert!(m.rows.iter().any(|r| r.id == "collapse" && r.contact.is_some()), "the contact FE ran for the pin with interference");
-    // The bracket's fit pressure is the Lame pressure of a solid pin to within the ring idealisation and the housing's yield.
-    let fit = o.lines[0].last().collapse;
-    assert!(fit > 0.0);
+    let line_to_line = run(Some(0.0));
+    let (fit, rigid) = (o.lines[0].last().collapse, line_to_line.lines[0].last().collapse);
+    assert!((fit / rigid - 1.0).abs() < 0.05, "elastic pin with interference {fit} vs line-to-line rigid pin {rigid}");
+    assert!((o.lines[1].last().collapse / line_to_line.lines[1].last().collapse - 1.0).abs() < 0.05, "plane stress too");
 }
 
 #[test]
@@ -212,7 +223,7 @@ fn a_custom_pressure_is_not_modelled_by_the_bracket_and_the_run_says_why() {
     s.act(EditorAction::PlateEdge(PlateEdgeAct::Run(run::Kind::TwoD)));
     wait(&mut s);
     let o = s.outcome.as_ref().unwrap();
-    assert!(o.lines.is_empty() && o.fe_note.as_deref().is_some_and(|n| n.contains("contact pressure")), "{:?}", o.fe_note);
+    assert!(o.lines.is_empty() && o.fe_note.as_deref().is_some_and(|n| n.contains("contact pressure")), "{:?} kind {:?} status {:?}", o.fe_note, o.kind, s.status);
     assert!(o.modes.as_ref().unwrap().rows.iter().any(|r| r.id == "collapse" && r.contact.is_some()));
 }
 
@@ -268,7 +279,7 @@ fn the_window_is_a_boxed_workbench_with_inputs_results_and_menus() {
     assert_eq!(wb.look, crate::gpu_viewer::ui::Look::Boxed);
     let ids = |cards: &[crate::gpu_viewer::editor::authoring::Card]| cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&wb.inputs), ["plate-edge-plate", "plate-edge-pin", "plate-edge-fit", "plate-edge-geometry", "plate-edge-mesh"]);
-    assert_eq!(ids(&wb.results), ["plate-edge-allowables", "plate-edge-check", "plate-edge-notes"]);
+    assert_eq!(ids(&wb.results), ["plate-edge-allowables", "plate-edge-shear", "plate-edge-check", "plate-edge-notes"]);
     // Each switched card opens with its segmented control; the chosen segment is the input's value.
     for c in wb.inputs.iter().filter(|c| c.id != "plate-edge-geometry") {
         let DockItem::Segmented(seg) = &c.items[0] else { panic!("{} starts with a switch", c.id) };
@@ -505,11 +516,21 @@ fn the_results_name_each_collapse_number_by_its_model_and_show_plot_and_tables()
             "Bearing onset (yield)" => strain.onset.map_or_else(|| "-".into(), super::cards::grp),
             _ => "-".into(),
         };
+        if r.title == "Shear-out" {
+            // The FE cell is the load at which the mean shear on the FE's path reaches Fsu, or its share of Fsu at the end of the
+            // travel; "-" only when the solve found no path.
+            let cell = r.values[1].as_str();
+            assert_eq!(cell == "-", strain.shear.is_err(), "{cell} with {:?}", strain.shear.as_ref().map(|p| p.start_deg));
+            assert!(cell == "-" || cell.ends_with("% Fsu") || cell.parse::<f64>().is_ok() || cell.contains(char::is_numeric), "{cell}");
+            assert_eq!(r.values[2], "-", "no 3D run");
+            continue;
+        }
         assert_eq!((r.values[1].as_str(), r.values[2].as_str()), (want.as_str(), "-"), "{}", r.title);
     }
     // The handbook check card: the legacy bearing figure and no invented margin.
-    let DockItem::Compare(check) = &cards[1].items[0] else { panic!("a comparison") };
-    assert!(check.rows[0].title == "Handbook bearing ultimate" && check.rows[0].detail.contains("legacy Fbru + 0.8 p check stays governing"));
+    let check_card = cards.iter().find(|c| c.id == "plate-edge-check").expect("the handbook check card");
+    let DockItem::Compare(check) = &check_card.items[0] else { panic!("a comparison") };
+    assert!(check.rows[0].title == "Handbook bearing ultimate" && check.rows[0].detail.contains("legacy Fbru + 0.8 p check stays governing"), "{:?} / {:?}", check.rows[0].title, check.rows[0].detail);
     assert!(check.footer.contains("Advisory"));
     // The convergence card exists for one mesh too, and says there is no convergence check.
     let conv = cards.iter().find(|c| c.id == "plate-edge-convergence").expect("a convergence card after any FE run");

@@ -22,7 +22,7 @@ promoted to it (owner rule, `docs/edge-distance-crosscheck.md`).
 |---|---|
 | Bearing onset (yield) | `Fbry(e/D) D t` from the material table, the 2 % D offset definition (`edge_check::modes`) |
 | Bearing ultimate | `Fbru(e/D) D t` (`mechanics_core::materials::fbru_at_edge_ratio`) |
-| Shear-out | handbook two-plane rule `2 Fsu t (e - a cos 40 deg)` less the fit's `p D t`, and the elastic stress field's mean tangent-plane shear (the `analytic` model) |
+| Shear-out | handbook two-plane rule `2 Fsu t (e - a cos 40 deg)` less the fit's `p D t` (the 40 deg is the handbook's angular start of two parallel planes), and the elastic stress field's mean shear on the *derived* plane of least capacity (`edge_check::shear::scan`: start angle, inclination, up to planes of the two halves meeting at the load line); the tangent planes `y = +-a` stay as a labelled comparison |
 | Tear-out | mean hoop tension across the ligament = `Ftu` (elastic field, mode `Splitting`) |
 | First yield, collapse | elastic field; the 2D contact FE (plane strain, advisory) when run |
 | Pin shear / bearing / bending | closed forms (planes x Fsu x pi D^2/4; Fbru of the pin x D t; Fty pi D^3/32 against `M = P L/8` double shear or `P L/2` single) |
@@ -33,7 +33,7 @@ governing ones is shown as "Governing". Each failure mode is asked of the shared
 (`edge_check::runner::mode_capacities`, the same bisection `capacity()` the report uses).
 
 FE bearing response (`lug_solver::bracket`, the driver of the 3D bracket study moved out of the test): a rigid pin driven toward
-the edge in a clearance or line-to-line hole, as 2D plane strain, 2D plane stress and a 3D Hex27 solid (quarter model), the
+the edge in a clearance or line-to-line hole, or an elastic pin (a ring of the pin's `E`, `nu` around a rigid core of 0.4 of the hole radius) pressed in by interference in 2D, as 2D plane strain, 2D plane stress and a 3D Hex27 solid (quarter model), the
 housing elastic-perfectly-plastic at `contact_model::flow_stress`. Each gives three loads from its load-travel curve: the
 onset of yielding (secant stiffness 5 % below its initial value), the 2 % D offset load, and the collapse load at 0.1 D of
 travel, plus the deformed model coloured by equivalent plastic strain. The Results step shows them as a load against pin
@@ -76,7 +76,7 @@ shared, so the seam draws no line), so the hole and the pin are whole circles an
 caption "half model, mirrored about the load line" says so. The viewport is framed on the hole, the ligament and the free
 edge (about two hole diameters past the hole, two above and two below the load line), and the solved model is mapped onto the
 same frame (`scene::Frame`), so the view does not jump when a result replaces the picture. Before a run the plate carries the
-pin, the free edge, both dashed shear-out planes (tangents to the hole toward the edge), the edge dimension `e` under the hole
+pin, the free edge, both dashed shear-out planes (at the derived geometry, mirrored; the caption names the source: elastic field, FE ridge, or the tangents when nothing is derived), the edge dimension `e` under the hole
 and labels for `e`, `D`, the planes and the free edge; the load arrow `P` (pin toward the free edge) runs along the middle
 before and after. In a result the pin is drawn as a filled disc in the key's pin colour at its travelled position (`OverlayKind::Disc`: the contour's colours have no neutral one), with the caption "pin travel 0.1 D: the hole elongates toward the edge", so the deformed hole reads as the pin plus the open crescent behind it and not as a second hole. The result is drawn with the deformation to scale (the automatic gain exaggerated it about five times, which
 made the hole look larger than in the picture); the gain keys still scale it. The frame is fitted to the viewport height, so a
@@ -126,12 +126,77 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   `Fbry` and `Fbru` do, which is why the bearing-onset row is the handbook number and the FE shows onset, yield and collapse
   of the load-travel curve.
 
+* **The derived shear-out plane (2026-11-24, `edge_check::shear`).** The elastic column of the shear-out row is the plane of
+  least capacity found by scanning where the plane leaves the wall (10 to 90 deg from the load line) and its inclination (-20
+  to +40 deg, up to the two halves meeting at the load line), not the 40 deg of the handbook and not the tangent planes
+  `y = +-a` (**correction:** earlier text said the elastic column used 40 deg; it integrated the tangent planes, and 40 deg
+  only enters the handbook closed form). 7075, t 0.125, a 0.125: e/D 2 best start 57.5 deg, inclination -13.4 deg, 5128 lbf
+  against 6400 (handbook 40 deg parallel planes on the same field) and 6000 (tangent); e/D 1.5: 49.4 / -17.8 deg, 3606 against
+  4421 / 4500; e/D 3: 63.8 / -9.1 deg, 8126 against 10358 / 9001. The minimum sits on the boundary of the family (the planes of
+  the two halves just meet at the load line): reported, not hidden. At inclination 0 the scan equals
+  `2 Fsu t (e - a cos phi) / ((2 phi + sin 2 phi) / pi)` within 1 % (tests in `edge-check`).
+* **The FE shear path (`lug_solver::shear_path`).** A ridge of equivalent plastic strain across the ligament, fitted by a line
+  and intersected with the wall, then the mean shear along it at every step. Plane strain, e 0.5 in: leaves the wall at 42.8 deg,
+  inclined +7.8 deg, mean shear 28.9 ksi of Fsu 48 ksi at 0.1 D; e 0.375 in: 61.4 / -2.4 deg, 38.1 ksi. Plane stress and the
+  3D unbushed default give no path (the plastic zone off the load line spans 22 and 30 % of the ligament): the window says so.
+  Validation: the mean shear along the plane tangent to the hole equals `P / (2 e t)` (elastic steps within 0.04 %, worst step
+  4.8 % at 0.1 D; the test asserts < 0.1 % elastic, < 6 % worst). Mesh sensitivity, plane strain, 36 / 54 / 72 / 90 / 126
+  elements around: e 0.5 in start 45.2 / 47.3 / 47.6 / 46.9 / 47.5 deg, inclination +7.5 / +7.3 / +6.8 / +7.4 / +6.6, mean shear
+  29.0 / 31.7 / 32.2 / 31.4 / 31.2 ksi (the 36-element default reads 7 to 10 % low), collapse 4128 / 4114 / 4110 / 4107 / 4106
+  lbf; e 0.375 in: 61.6-64.9 deg, -2.2 to -4.4, 37.2 to 38.6 ksi, collapse 3330 to 3304 lbf. The peak equivalent plastic strain keeps
+  rising with refinement (0.16 to 0.22 at e 0.5), so it is shown but is not a result.
+* **Elastic pin pressed in by interference (2D).** A ring of the pin's `E`, `nu` around a rigid core of 0.4 of the hole radius,
+  installed by two-pass frictional contact, then pushed toward the edge (7075 plate, 0.25 in pin, e 0.5 in, t 0.125, friction
+  0.12, 36 around). Fit pressure 19616 psi against Lame's solid pin 21041 (-6.8 %: the ring is more compliant) and against
+  `edge-check`'s contact FE 19561 (+0.28 %). Zero-interference limit (1e-5 in) against the rigid line-to-line pin: plane strain
+  4127 against 4128 lbf (-0.03 %), plane stress 2694 against 2690 (+0.14 %). Collapse at 1e-5 / 0.0008 / 0.003 in: 4127 / 4132 /
+  4146 lbf in plane strain (fit 244 / 19616 / 64449 psi), 2694 / 2693 / 2685 in plane stress: collapse barely moves with the
+  fit. Tests: `lug-solver/tests/bracket_interference.rs`. 3D with interference is refused: the pin stage did not finish in 25
+  minutes at 24420 dof (the fit stage took 5.1 s).
+* **The penalty ladder and its budget.** Plane stress with a yielded wall is nearly a mechanism: Newton converges or stalls with
+  the contact penalty, not with the physics. A stalled rung used to burn the solver's whole step-cut budget (200 cuts of 25
+  iterations, about 300 s) before the next rung ran, and with the old unscaled units 0.0008 in took 312 s in total (penalty 10
+  stalled after 298 s, penalty 3 converged in 14 s). The ladder is now 10 / 5 / 3 / 30 `E / a` and a rung other than the last may
+  spend 10 step cuts (`RUNG_CUTS`; tolerances untouched; the converging rungs of six cases needed 0 to 5 cuts). Measured, release:
+  plane strain 0.6 s, plane stress 0.9 s, plane strain with fit 2.1 s (0.0008) and 2.5 s (0.003) at penalty 10 with 0 cuts; plane
+  stress with fit 0.0008 in: rung 10 stalls at about 10 s, rung 5 converges, 12.7 s total, 2693 lbf; 0.003 in: rung 10 stalls, rung 5
+  converges, 15.7 s, 2685 lbf (the unscaled units converged at rung 10 in 7.2 s with 2685.7: which penalty converges is not
+  monotone and not unit-independent; rungs 3 and 5 stalled / converged differently at the two interferences). Opt-in
+  `drop_stagnant_passes` (Thread Workbench) measured on the same four cases: identical loads and times on or off (0.6 / 0.8 / 2.0 /
+  13.2 s against 0.6 / 0.8 / 2.1 / 13.6 s): not adopted, and it did not help a stalled rung (still on rung 1 at 420 s).
+* **Dimensionless solve.** `edge_check::modes::analyse` and `lug_solver::bracket::try_run_with` scale length by the hole diameter
+  and stress by the plate (housing) modulus, solve, and convert on the way out (`edge_check::scale::Scale`, `Out::dimensional`,
+  the modes' `dimensional`); the modes' reference load is `1e-3 E D^2`. Proofs at 1e-9 relative: every length times 2 gives
+  forces times 4 (`edge-check/tests/modes.rs`, `lug-solver/tests/edge_scaling.rs`: plane strain, plane stress, bushed with fit and
+  friction), every modulus and strength times 2 gives forces times 2 (with a hardening law and friction), inches/psi to
+  mm/MPa converts exactly, a non-positive or non-finite scale is refused, and the mesh gate decides the same in other units.
+  Side fix: the contact FE used the validation steel (`PIN_E`) in a line-to-line hole and ignored the chosen pin material; it now
+  always uses the case's own pin `E`, `nu` (`the_contact_fe_uses_the_chosen_pin_in_a_line_to_line_hole`).
+* **Mesh accounting gate (Thread Workbench item, adopted).** Every mesh of a convergence run is refused unless its force balance
+  (clamp reaction against pin force) and its penetration are under `1e-3` (of the force and of `D`); the numbers are ratios, so
+  the gate is scale invariant. Measured over 36 / 54 / 72 / 90 around: balance <= 5.0e-5, penetration <= 3.6e-5 D. Collapse by
+  mesh, plane strain 4128.4 / 4113.8 / 4109.9 / 4106.5 lbf, plane stress 2690.5 / 2662.0 / 2650.3 / 2641.5, plane strain with fit
+  4131.8 / 4117.1 / 4112.6 / 4111.7. The stop rule stays "two consecutive meshes within the tolerance": already adaptive and
+  cheaper than the thread's fixed three levels with a conditional fourth.
+* **Limit-analysis bound (Thread Workbench item, adopted as a test).** `lug-solver/tests/limit_bound.rs`: with a frictionless pin
+  the FE collapse at 0.1 D stays below the rigid-plastic shear-out bound `2 (flow / sqrt 3) t e` (two planes tangent to the hole,
+  the only mechanism admissible for a pin that advances without friction). Plane strain 79 / 73 / 60 % of the bound at e 0.375 /
+  0.5 / 0.75 in, plane stress 58 / 43 / 29 %: bearing crush, not the ligament, governs, as the window reports.
+* **Graded meshing toward the free edge (Thread Workbench item): not adopted.** The bracket mesh already grades from the bore
+  (growth 1.25); the sweep above shows collapse moving 0.55 to 0.7 % and the path angles about 3 deg from 36 to 126 elements around,
+  so a ligament-targeted refinement has no measurable collapse benefit to buy. The shear reading is the one that moves (see
+  above); the window states the sensitivity on the Shear-out plane card.
+
 ## Limits
 
-* The FE and 3D model a rigid pin in a clearance or line-to-line hole. A press-fit or interference pin is in the 2D contact FE of
-  the allowables (the pin as a thick cylinder with interference); the 3D contact stage with interference did not converge in
-  trials (`docs/edge-distance-crosscheck.md`), so it is refused with the reason, never faked.
+* The FE models a rigid pin in a clearance or line-to-line hole, or (2D only) an elastic pin pressed in by interference. 3D with
+  interference is refused with the measured reason: the elastic-pin pin stage did not finish in 25 minutes at 24420 dof (the
+  fit stage took 5.1 s), so it is never faked. A custom contact pressure has no diametral interference to impose and is not
+  modelled by the FE (converting it by Lame would give a pressure 7 % off what was typed).
 * Plane strain runs 12 to 36 % above the 3D model at e/D 1.5 to 2.0 and plane stress below it: read the 2D numbers as a bracket.
 * The fastener classes are specification ratings (tension and double shear), not allowables of any program; verify them. Pin
   bending and bearing need a pin material or typed strengths.
 * The custom contact pressure is charged against the elastic modes; the contact FE has no interference in that case.
+* The FE reports a shear path only where the plastic zone reaches the free edge (a ridge spanning at least half the ligament);
+  plane stress and the 3D unbushed default give none, and say so. It reads equivalent plastic strain only (no plastic strain
+  tensor), at mesh-node resolution.

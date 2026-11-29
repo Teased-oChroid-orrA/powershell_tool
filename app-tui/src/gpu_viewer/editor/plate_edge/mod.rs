@@ -312,7 +312,12 @@ impl PlateEdgeSession {
             self.job = None;
         }
         match run::start(&self.inputs, kind) {
-            Ok(job) => self.job = Some(job),
+            Ok(job) => {
+                // The longer run answers for the live inputs: a quick run still due for them would overwrite its outcome
+                // (and drop its FE results) the moment it finishes. An edit during the run makes one due again.
+                self.quick_due = false;
+                self.job = Some(job);
+            }
             Err(why) => self.status = format!("Not run: {why}."),
         }
     }

@@ -145,7 +145,10 @@ fn work(inp: &PlateEdgeInputs, kind: Kind, cancel: &Arc<AtomicBool>, tx: &std::s
                 // Each idealisation stands alone: one that stalls (plane stress of a yielded wall can) does not stop the others.
                 let mut notes: Vec<String> = [run("2D plane strain", Idealisation::Strain), run("2D plane stress", Idealisation::Stress)].into_iter().flatten().collect();
                 if kind == Kind::ThreeD && !cancel.load(Ordering::Relaxed) {
-                    notes.extend(run("3D solid", inp.solid()));
+                    match inp.solid_refusal() {
+                        Some(why) => notes.push(why),
+                        None => notes.extend(run("3D solid", inp.solid())),
+                    }
                 }
                 fe_note = (!notes.is_empty()).then(|| notes.join("; "));
             }
