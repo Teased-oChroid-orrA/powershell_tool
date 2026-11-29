@@ -180,3 +180,95 @@ fn bad_inputs_are_refused() {
     i.thickness = f64::NAN;
     assert!(analyse(&i).is_err());
 }
+
+// ---- dimensionless solve: the units of a case do not matter ----------------------------------------------------------------
+
+/// Every length of the case times `s` (the pressure, strengths and moduli are untouched).
+fn lengths(i: &ModesInput, s: f64) -> ModesInput {
+    ModesInput { bore_dia: i.bore_dia * s, edge: i.edge * s, thickness: i.thickness * s, pin: PinSpec { dia: i.pin.dia * s, span: i.pin.span * s, ..i.pin }, delta: i.delta * s, ..i.clone() }
+}
+
+/// Every modulus, strength and pressure of the case times `s` (the lengths are untouched).
+fn stiffness(i: &ModesInput, s: f64) -> ModesInput {
+    let p = i.plate;
+    let plate = Strengths { e: p.e * s, sy: p.sy * s, fsu: p.fsu * s, ftu: p.ftu * s, fbru: p.fbru * s, fbru_e15: p.fbru_e15 * s, ..p };
+    let pin = PinSpec { e: i.pin.e * s, ftu: i.pin.ftu * s, fsu: i.pin.fsu * s, fty: i.pin.fty.map(|v| v * s), fbru: i.pin.fbru.map(|v| v * s), ..i.pin };
+    ModesInput { plate, fbry: i.fbry * s, fbry_e15: i.fbry_e15 * s, pin, custom_pressure: i.custom_pressure.map(|v| v * s), ..i.clone() }
+}
+
+/// Rows of `b` against `a`: loads times `load`, pressures times `pressure`, planes' lengths times `len`, angles unchanged.
+fn compare(a: &ModesResult, b: &ModesResult, load: f64, pressure: f64, len: f64) {
+    assert_eq!(a.rows.len(), b.rows.len());
+    assert_eq!(a.governing, b.governing);
+    for (x, y) in a.rows.iter().zip(&b.rows) {
+        assert_eq!((x.id, x.why.is_some()), (y.id, y.why.is_some()));
+        for (u, v, col) in [(x.handbook, y.handbook, "handbook"), (x.elastic, y.elastic, "elastic"), (x.contact, y.contact, "contact")] {
+            match (u, v) {
+                (Some(u), Some(v)) => assert!((v / (load * u) - 1.0).abs() < 1e-9, "{} {col}: {u} x {load} should be {v}", x.id),
+                (None, None) => {}
+                other => panic!("{} {col}: {other:?}", x.id),
+            }
+        }
+    }
+    if a.fit_pressure == 0.0 {
+        assert_eq!(b.fit_pressure, 0.0);
+    } else {
+        close(b.fit_pressure, pressure * a.fit_pressure);
+    }
+    let (sa, sb) = (a.shear_scan.as_ref().unwrap(), b.shear_scan.as_ref().unwrap());
+    for (p, q) in [(&sa.best, &sb.best), (&sa.classical, &sb.classical), (&sa.tangent, &sb.tangent)] {
+        assert!((p.start_deg - q.start_deg).abs() < 1e-9 && (p.incline_deg - q.incline_deg).abs() < 1e-9, "{p:?} vs {q:?}");
+        close(q.length, len * p.length);
+        close(q.capacity, load * p.capacity);
+    }
+}
+
+/// A case with a fit, friction, a bearing table and a pin: every column of every row.
+fn scaled_case() -> ModesInput {
+    ModesInput { friction: 0.12, ..input(1.75, 0.0008) }
+}
+
+#[test]
+fn all_lengths_times_two_give_every_load_times_four() {
+    let i = scaled_case();
+    let (a, b) = (analyse(&i).unwrap(), analyse(&lengths(&i, 2.0)).unwrap());
+    compare(&a, &b, 4.0, 1.0, 2.0);
+}
+
+#[test]
+fn all_moduli_and_strengths_times_two_give_every_load_and_the_pressure_times_two() {
+    let i = scaled_case();
+    let (a, b) = (analyse(&i).unwrap(), analyse(&stiffness(&i, 2.0)).unwrap());
+    compare(&a, &b, 2.0, 2.0, 1.0);
+}
+
+#[test]
+fn a_custom_pressure_scales_with_the_stresses_and_a_line_to_line_fit_with_both() {
+    let i = ModesInput { custom_pressure: Some(6000.0), pin: pin(0.0), delta: 0.0, ..input(2.0, 0.0) };
+    let (a, b) = (analyse(&i).unwrap(), analyse(&stiffness(&i, 3.0)).unwrap());
+    compare(&a, &b, 3.0, 3.0, 1.0);
+    let j = input(2.0, 0.0);
+    let (a, b) = (analyse(&j).unwrap(), analyse(&stiffness(&lengths(&j, 25.4), 6.894757e-3)).unwrap());
+    compare(&a, &b, 25.4 * 25.4 * 6.894757e-3, 6.894757e-3, 25.4);
+}
+
+/// The contact FE column too (the one with a plastic collapse, about 3 s): lengths x 2, moduli x 2.
+#[test]
+fn the_contact_fe_columns_scale_with_the_units_too() {
+    let i = ModesInput { deep: true, ..scaled_case() };
+    let a = analyse(&i).unwrap();
+    assert!(a.rows.iter().any(|r| r.id == "collapse" && r.contact.is_some()), "the contact FE ran");
+    compare(&a, &analyse(&lengths(&i, 2.0)).unwrap(), 4.0, 1.0, 2.0);
+    compare(&a, &analyse(&stiffness(&i, 2.0)).unwrap(), 2.0, 2.0, 1.0);
+}
+
+/// The pin of the case is the pin of the contact FE, line to line as well as with an interference: a softer pin gives a
+/// different (more compliant) collapse load than steel. (The line-to-line fit once took the validation steel whatever the pin.)
+#[test]
+fn the_contact_fe_uses_the_chosen_pin_in_a_line_to_line_hole() {
+    let steel = ModesInput { deep: true, ..input(2.0, 0.0) };
+    let soft = ModesInput { pin: PinSpec { e: 0.5e6, ..steel.pin }, ..steel.clone() };
+    let (a, b) = (analyse(&steel).unwrap(), analyse(&soft).unwrap());
+    let collapse = |r: &ModesResult| row(r, "collapse").contact.unwrap();
+    assert!(collapse(&a) != collapse(&b), "a pin of modulus 0.5e6 psi is not the validation steel: {} vs {}", collapse(&a), collapse(&b));
+}

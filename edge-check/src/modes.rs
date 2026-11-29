@@ -14,13 +14,17 @@
 //! A row that cannot be computed carries the reason (`why`), never a guess: a bolt library gives no yield strength, a
 //! material without a tabulated `Fbry` has no bearing onset.
 //!
-//! Units: inches, pounds-force, psi.
+//! Units: inches, pounds-force, psi at the boundary. Inside, [`analyse`] works dimensionless ([`crate::scale`]): lengths in
+//! hole diameters, stresses in the plate's modulus, so the hole has diameter 1 and the plate modulus 1, and the loads, the
+//! fit pressure and the shear planes are converted only on the way out. Nothing in the unit-space solve can depend on the
+//! units the case was typed in (`tests/modes.rs` scales a case in lengths and in moduli and checks every row).
 
 use crate::analytic::AnalyticField;
 use crate::estimate::{prepare, BoreFit, EstimateInput, EstimateOptions, LoadCase, PIN_CORE};
 use crate::models::default_models;
 use crate::runner::mode_capacities;
-use crate::shear::{scan, ShearScan};
+use crate::scale::Scale;
+use crate::shear::{scan, ShearPlane, ShearScan};
 use crate::types::{BushingSpec, Geometry, Mode, Strengths};
 use mechanics_core::materials::fbru_at_edge_ratio;
 
@@ -166,23 +170,69 @@ fn shear_scan_of(i: &ModesInput, p: f64) -> Result<ShearScan, String> {
     scan(&field, &geom, &i.plate, p)
 }
 
+impl PinSpec {
+    fn per(&self, sc: Scale) -> PinSpec {
+        PinSpec { dia: self.dia / sc.len, e: self.e / sc.stress, ftu: self.ftu / sc.stress, fsu: self.fsu / sc.stress, fty: self.fty.map(|v| v / sc.stress), fbru: self.fbru.map(|v| v / sc.stress), span: self.span / sc.len, ..*self }
+    }
+}
+
+impl ModesInput {
+    /// The same case in units of the hole diameter and the plate modulus.
+    fn per(&self, sc: Scale) -> ModesInput {
+        let s = sc.stress;
+        let plate = Strengths { e: self.plate.e / s, sy: self.plate.sy / s, fsu: self.plate.fsu / s, ftu: self.plate.ftu / s, fbru: self.plate.fbru / s, fbru_e15: self.plate.fbru_e15 / s, ..self.plate };
+        ModesInput { bore_dia: self.bore_dia / sc.len, edge: self.edge / sc.len, thickness: self.thickness / sc.len, plate, fbry: self.fbry / s, fbry_e15: self.fbry_e15 / s, pin: self.pin.per(sc), delta: self.delta / sc.len, custom_pressure: self.custom_pressure.map(|v| v / s), ..self.clone() }
+    }
+}
+
+/// A dimensionless result in the units of the input (loads in lbf, pressures in psi, lengths in inches).
+fn dimensional(mut r: ModesResult, sc: Scale) -> ModesResult {
+    let (force, plane) = (sc.force(), |p: &mut ShearPlane| {
+        p.length *= sc.len;
+        p.edge_y *= sc.len;
+        p.capacity *= sc.force();
+    });
+    for row in &mut r.rows {
+        for v in [&mut row.handbook, &mut row.elastic, &mut row.contact].into_iter().flatten() {
+            *v *= force;
+        }
+    }
+    r.fit_pressure *= sc.stress;
+    if let Ok(s) = &mut r.shear_scan {
+        for p in [&mut s.best, &mut s.classical, &mut s.tangent] {
+            plane(p);
+        }
+    }
+    r
+}
+
 /// The table. Blocking (about 0.3 s, about 3 s with the contact FE): call from a worker.
 pub fn analyse(i: &ModesInput) -> Result<ModesResult, String> {
     validate(i)?;
+    let sc = Scale::new(i.bore_dia, i.plate.e)?;
+    let mut r = dimensional(analyse_unit(&i.per(sc))?, sc);
+    if i.custom_pressure.is_none() && i.delta > 0.0 {
+        r.notes.push(format!("fit pressure {:.0} psi from the diametral interference {:.4} in (solid pin in a large plate)", r.fit_pressure, i.delta));
+    }
+    Ok(r)
+}
+
+/// Reference pin load the models' load search starts from, in units of `E D^2` (about 1000 lbf for a 1/4 in hole in
+/// aluminium): a start only, the capacities are found by bracketing and bisection.
+const START_LOAD: f64 = 1.0e-3;
+
+/// [`analyse`] on a dimensionless input (`ModesInput::per`): hole diameter 1, plate modulus 1, every number a ratio.
+fn analyse_unit(i: &ModesInput) -> Result<ModesResult, String> {
     let (d, t, a) = (i.bore_dia, i.thickness, 0.5 * i.bore_dia);
     let ed = i.edge / d;
     let p = i.custom_pressure.filter(|p| p.is_finite() && *p >= 0.0).unwrap_or_else(|| fit_pressure(d, i.delta, &i.plate, &i.pin));
-    let mut notes = Vec::new();
-    if i.custom_pressure.is_none() && i.delta > 0.0 {
-        notes.push(format!("fit pressure {p:.0} psi from the diametral interference {:.4} in (solid pin in a large plate)", i.delta));
-    }
+    let notes = Vec::new();
 
     // The two stress-based columns from the shared models, one mode at a time.
-    let fit = if p > 0.0 || i.delta > 0.0 {
-        BoreFit::Bushing(BushingSpec { inner_radius: PIN_CORE * a, interference: 0.5 * i.delta.max(0.0), e: i.pin.e, nu: i.pin.nu, friction: i.friction })
-    } else {
-        BoreFit::Pin { friction: i.friction }
-    };
+    // The pin is the case's own pin (its modulus and Poisson ratio) whatever the fit: a ring around a rigid core of `PIN_CORE`
+    // of the hole radius, line to line when there is no interference. (A line-to-line or clearance hole used to take the
+    // contact FE's validation steel instead, ignoring the chosen pin material.)
+    let fit = BoreFit::Bushing(BushingSpec { inner_radius: PIN_CORE * a, interference: 0.5 * i.delta.max(0.0), e: i.pin.e, nu: i.pin.nu, friction: i.friction });
     let est = EstimateInput {
         bore_radius: a,
         edge: i.edge,
@@ -190,7 +240,7 @@ pub fn analyse(i: &ModesInput) -> Result<ModesResult, String> {
         plane_angle_deg: i.plane_angle_deg,
         material: i.plate,
         fit,
-        load: LoadCase::PinTowardEdge { load: 1000.0 },
+        load: LoadCase::PinTowardEdge { load: START_LOAD },
         fit_pressure: p,
         fit_pressure_min: p,
         fit_pressure_max: p,

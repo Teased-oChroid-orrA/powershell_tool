@@ -103,6 +103,15 @@ impl Hardening {
         &self.pts[..self.n]
     }
 
+    /// The same law with every stress divided by `stress` (strains unchanged): the dimensionless law of a solve that
+    /// measures stress in units of `stress` (a modulus). `stress` must be finite and positive.
+    pub fn per_stress(&self, stress: f64) -> Result<Self, String> {
+        if !(stress.is_finite() && stress > 0.0) {
+            return Err("the stress scale of a hardening law must be finite and positive".into());
+        }
+        Self::table(&self.points().iter().map(|&(ep, sy)| (ep, sy / stress)).collect::<Vec<_>>())
+    }
+
     /// Yield stress at equivalent plastic strain `ep`.
     pub fn stress(&self, ep: f64) -> f64 {
         let p = &self.pts[..self.n];
@@ -165,6 +174,17 @@ impl Hardening {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_law_per_stress_keeps_its_strains_and_divides_its_stresses() {
+        let law = Hardening::table(&[(0.0, 100.0), (0.01, 200.0), (0.05, 260.0)]).unwrap();
+        let unit = law.per_stress(50.0).unwrap();
+        assert_eq!(unit.points(), &[(0.0, 2.0), (0.01, 4.0), (0.05, 5.2)]);
+        for ep in [0.0, 0.004, 0.02, 0.5] {
+            assert!((unit.stress(ep) * 50.0 - law.stress(ep)).abs() < 1e-12 * law.stress(ep));
+        }
+        assert!(law.per_stress(0.0).is_err() && law.per_stress(f64::NAN).is_err());
+    }
 
     #[test]
     fn linear_hardening_increment_has_the_closed_form_root() {

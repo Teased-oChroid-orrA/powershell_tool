@@ -271,7 +271,7 @@ pub fn mode_capacities(models: &[Box<dyn EdgeModel>], input: &EdgeInput) -> Vec<
     let mut out = Vec::new();
     for model in models {
         let Ok(resp) = model.respond(&input.geom, &input.strengths, input.fit_pressure) else { continue };
-        let probe = Loads { fit_pressure: input.fit_pressure, pin_load: 1.0 };
+        let probe = Loads { fit_pressure: input.fit_pressure, pin_load: input.applied_load };
         let mut modes: Vec<Mode> = Vec::new();
         for m in resp.margins(&probe, 1.0) {
             if !modes.contains(&m.mode) {
@@ -292,12 +292,15 @@ pub fn mode_capacities(models: &[Box<dyn EdgeModel>], input: &EdgeInput) -> Vec<
 /// bisection still brackets).
 fn capacity(resp: &dyn Response, target: &Target, fit: f64, scale: f64, start: f64) -> f64 {
     let m = |pin: f64| target_margin(resp, target, &Loads { fit_pressure: fit, pin_load: pin }, scale).map_or(f64::INFINITY, |x| x.0);
-    let tiny = 1e-6;
+    // Floors relative to the starting load (1e-9 of it: 1e-6 lbf for a 1000 lbf start) so the search has no absolute load in
+    // it and runs the same in any units.
+    let start = if start.is_finite() && start > 0.0 { start } else { 1.0 };
+    let tiny = 1e-9 * start;
     if m(tiny) < 0.0 {
         return 0.0;
     }
     let mut lo = tiny;
-    let mut hi = start.max(1.0);
+    let mut hi = start;
     let mut grew = 0;
     while m(hi) >= 0.0 {
         lo = hi;
