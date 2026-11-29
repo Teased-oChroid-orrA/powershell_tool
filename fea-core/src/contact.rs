@@ -529,6 +529,10 @@ pub struct ContactSpec {
     /// Deformable masters: the master surface is taken to overlap the slave surface by this much
     /// (an interference fit: the gap is `projected gap - overlap`).
     pub overlap: f64,
+    /// The overlap grows with the load factor (`lambda * overlap`) instead of being there in full from the start. Opt-in
+    /// ([`with_overlap_ramp`](Self::with_overlap_ramp)): an interference that drives a body to its plastic limit is the load of
+    /// the problem, and applying all of it in the first step asks Newton to cross the whole collapse in one go.
+    pub ramp_overlap: bool,
 }
 
 impl ContactSpec {
@@ -553,11 +557,11 @@ impl ContactSpec {
     }
 
     pub fn rigid(name: &str, slave: Vec<Vec<usize>>, master: RigidMaster, eps_n: f64) -> Self {
-        Self { name: name.to_string(), slave, master: Master::Rigid(master), eps_n, eps_t: eps_n, mu: 0.0, margin: None, rule: ContactRule::default(), activation_gap: None, overlap: 0.0 }
+        Self { name: name.to_string(), slave, master: Master::Rigid(master), eps_n, eps_t: eps_n, mu: 0.0, margin: None, rule: ContactRule::default(), activation_gap: None, overlap: 0.0, ramp_overlap: false }
     }
 
     pub fn deformable(name: &str, slave: Vec<Vec<usize>>, master: Vec<Vec<usize>>, eps_n: f64) -> Self {
-        Self { name: name.to_string(), slave, master: Master::Faces(master), eps_n, eps_t: eps_n, mu: 0.0, margin: None, rule: ContactRule::default(), activation_gap: None, overlap: 0.0 }
+        Self { name: name.to_string(), slave, master: Master::Faces(master), eps_n, eps_t: eps_n, mu: 0.0, margin: None, rule: ContactRule::default(), activation_gap: None, overlap: 0.0, ramp_overlap: false }
     }
 
     /// Symmetric two-pass contact between surfaces `a` and `b`: each side acts once as the slave
@@ -581,6 +585,12 @@ impl ContactSpec {
     /// An interference fit: the master overlaps the slave surface by `overlap` before any load.
     pub fn with_overlap(mut self, overlap: f64) -> Self {
         self.overlap = overlap;
+        self
+    }
+
+    /// Ramp the overlap with the load factor (see [`ContactSpec::ramp_overlap`]); the state at load factor 1 is the full interference.
+    pub fn with_overlap_ramp(mut self) -> Self {
+        self.ramp_overlap = true;
         self
     }
 
@@ -1423,7 +1433,7 @@ impl ContactSet {
                         st.fric = [0.0; 3];
                         return PointOut { near_only: false, dofs: Vec::new(), r: Vec::new(), k: Vec::new(), kdef: Vec::new(), st, master_force: [0.0; 3], missing: Vec::new() };
                     }
-                    let ctx = PointCtx { d, w: sp.w, eps_n: spec.eps_n, eps_t: spec.eps_t, mu: spec.mu, os, rigid, lambda, geom: mgeom, xi0, same_face, frozen: None, overlap: spec.overlap, free_comps, n_free, smooth: held == Some(true) };
+                    let ctx = PointCtx { d, w: sp.w, eps_n: spec.eps_n, eps_t: spec.eps_t, mu: spec.mu, os, rigid, lambda, geom: mgeom, xi0, same_face, frozen: None, overlap: if spec.ramp_overlap { lambda * spec.overlap } else { spec.overlap }, free_comps, n_free, smooth: held == Some(true) };
                     let mut r = vec![0.0; nv];
                     let out = ctx.residual(&v, &mut r);
                     let mut st = *os;
