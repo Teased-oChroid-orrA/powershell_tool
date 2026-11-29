@@ -242,6 +242,27 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   `ContactSpec::with_overlap_ramp` is not a lever here: the pin stage starts from the converged fit state at full overlap
   (`start_after_fit`), and a ramp from load factor 0 would contradict that state. Simplify only if a later kernel change lets
   every case converge on the first rung.
+* **Pin-stage stall root cause and fix (measured 2026-11-29; `stick_slip_guard` in the pin stage).** A residual scan along
+  the stalled Newton step (throwaway `NL_SCAN` diagnostic, not kept) shows the residual jumping (3.0e-6 to 6.5e-6 within a
+  step of 1e-4; 4.7e-7 to 1.8e-5 between steps 8e-3 and 1.6e-2) exactly where a `fit/b` slave point 4 % past the end of its
+  committed master face (outside `CORNER_TOL` 0.02, so the #389 tie-break does not own it) flips to the neighbouring face:
+  different master node weights and normal, so no consistent branch solution exists and Newton ends on a fixed point with the
+  line search backing off to a zero step. The same node (-0.158, 0.474) stalls the 2D plane-stress and the 3D run, so it is
+  one mechanism. `Tuning::collapse` has `stick_slip_guard: false`, so the kernel's hold (`hold_active_set`, which also pins a
+  held point's master face) never engaged. `bracket.rs` now sets `stick_slip_guard = true` on the pin stage (the fit stage
+  already runs `Tuning::friction`, guard on); no `fea-core` change. Before / after, release, same six cases: plane strain
+  no fit / 0.0008 / 0.003 in 4128.4 / 4131.8 / 4145.8 lbf both, 0 cuts; plane stress no fit 2690.5 both; plane stress 0.0008 in
+  stalled at penalty 10 (6 cuts) and converged at 5 with 2693.0 lbf in 72 s, now converges at penalty 10, 0 cuts, 2691.8 lbf,
+  3.8 s (the regression test) to 17 s; 0.003 in 6 cuts and 2686.0 lbf before, 0 cuts and 2685.6 lbf now. The loads moved 0.04 %
+  and 0.015 %. Negative results: a value-only friction-history point carried across a face change did not cure the stall (0.0008 in
+  still stuck after 7 cuts), and ungating the hold from its plausibility test without the guard changed nothing. **The ladder
+  stays as a fallback** (it did not fire on any of the six cases or the 3D run), because one geometry and material is not
+  enough evidence to delete it; simplify only with a broader sweep.
+  **3D with the guard, 3 layers / 36 around, 0.0008 in (34188 dof, release):** converges at penalty 10 with 0 cuts, collapse
+  3146.41 lbf (fit stage 32 s, whole run 1084 s; the 2-layer reference is 3176.73 lbf, so the third layer moves the load
+  -0.95 %). That is outside the 0.5 % convergence tolerance and the layers direction was not shown convergent (a fourth layer
+  would run well over half an hour), so **the 3D-interference refusal stays**; it now rests on cost and layer convergence, not
+  on a stall. Step convergence in 3D was not measured.
 * **Evidence tables (2026-11-28).** The window's File menu opens "Evidence tables" in the browser: the NACA TN 1503 pin-bearing
   tests (R. L. Moore, Alcoa, 1948; six rolled bars, Ftu, Fty and Fbru at e/D 1.5 and 2.0, psi) as editable working copies
   beside the published values, with a plot and CSV export, served by the same loopback server as the Thread Workbench evidence
@@ -254,8 +275,8 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
 ## Limits
 
 * The FE models a rigid pin in a clearance or line-to-line hole, or (2D only) an elastic pin pressed in by interference. 3D with
-  interference is refused with the measured reason: the elastic-pin run takes 4 to 10 minutes on the meshes that converge and a
-  third layer does not converge (see the 3D study), so it is never faked. A custom contact pressure has no diametral interference to impose and is not
+  interference is refused with the measured reason: the elastic-pin run takes 4 to 18 minutes and the third layer moves the load
+  0.95 % (see the 3D study), so it is never faked. A custom contact pressure has no diametral interference to impose and is not
   modelled by the FE (converting it by Lame would give a pressure 7 % off what was typed).
 * Plane strain runs 12 to 36 % above the 3D model at e/D 1.5 to 2.0 and plane stress below it: read the 2D numbers as a bracket.
 * The fastener classes are specification ratings (tension and double shear), not allowables of any program; verify them. Pin

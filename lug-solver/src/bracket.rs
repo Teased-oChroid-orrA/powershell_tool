@@ -33,9 +33,9 @@ use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::time::Instant;
 
 /// Penalties (in `E / bore radius`) the pin stage tries in turn when Newton stalls. Plane stress with an interference fit is
-/// nearly a mechanism once the wall yields: which penalty converges is not monotone (measured: 0.0008 in stalls at 10 and
-/// converges at 5 and 3; 0.003 in stalls at 10 and 3 and converges at 5; unscaled, in psi and inches, it was the other way
-/// round at 0.003 in), so the ladder holds neighbours on both sides of 10 and ends on the stiffest.
+/// nearly a mechanism once the wall yields, and before the pin stage held the master face (`stick_slip_guard`) which penalty
+/// converged was not monotone (0.0008 in stalled at 10 and converged at 5 and 3; 0.003 in stalled at 10 and 3 and converged at
+/// 5). With the guard every measured case converges on the first rung; the ladder stays as a fallback for cases not measured.
 const PENALTY_LADDER: [f64; 4] = [10.0, 5.0, 3.0, 30.0];
 
 /// Step cuts a rung other than the last may spend before it is declared stalled. Measured (`docs/plate-edge-workbench.md`):
@@ -130,6 +130,8 @@ pub struct Out {
     /// Mean bushing/housing fit pressure, psi (bushed cases).
     pub fit_pressure: Option<f64>,
     pub secs: f64,
+    /// Penalty (in `E / bore radius`) of the rung of `PENALTY_LADDER` the pin stage converged on.
+    pub pin_penalty: f64,
     pub dofs: usize,
     /// The solved model at the collapse travel, for a picture (`None` for a curve built by hand).
     pub fields: Option<Fields>,
@@ -501,6 +503,10 @@ fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path:
         let last = rung + 1 == PENALTY_LADDER.len();
         let mut tune = Tuning::collapse();
         tune.penalty_factor = factor;
+        // Hold the master face of a slave point that sits just past the end of the face it started on. Without it the point
+        // flips to the neighbouring face during the line search, the residual jumps there (different master weights and
+        // normal) and Newton ends on a fixed point it cannot leave (`docs/plate-edge-workbench.md`, pin-stage stall).
+        tune.stick_slip_guard = true;
         let eps_n = tune.eps_n(case.housing.e, a_contact);
         let mut pin_spec = ContactSpec::rigid("pin", model.mesh.surfaces["bore"].clone(), master, eps_n).with_rule(ContactRule::Reduced);
         if case.pin_mu > 0.0 && !bushed {
@@ -516,7 +522,7 @@ fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path:
         let nl = model.solve_nonlinear_contact_from(&loads, &bc, specs, &NlOptions { interrupt: interrupt.clone(), observer: Some(observer), max_cuts_total: if last { NlOptions::default().max_cuts_total } else { RUNG_CUTS }, ..tune.options(steps) }, start.as_ref()).map_err(|e| e.to_string())?;
         if trace { eprintln!("[{:.1}s] penalty {factor}: stop {:?}, cuts {}", t0.elapsed().as_secs_f64(), nl.stop, nl.steps.iter().map(|s| s.cuts).sum::<usize>()); }
         if nl.complete() {
-            solved = Some((nl, std::mem::take(&mut *history.lock().expect("the step history is only pushed to"))));
+            solved = Some((nl, std::mem::take(&mut *history.lock().expect("the step history is only pushed to")), factor));
             break;
         }
         if matches!(nl.stop, fea_core::nonlinear::Stop::NoConvergence(_)) {
@@ -528,7 +534,7 @@ fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path:
         }
         return Err(format!("the pin run stopped early: {:?}", nl.stop));
     }
-    let Some((nl, hist)) = solved else { return Err(format!("the pin run stopped early on every penalty tried ({})", stalls.join("; "))) };
+    let Some((nl, hist, pin_penalty)) = solved else { return Err(format!("the pin run stopped early on every penalty tried ({})", stalls.join("; "))) };
     // Whole-plate force: x2 for the load-line symmetry, x2 again for the mid-plane in 3D.
     let share = if solid { 4.0 } else { 2.0 };
     let pts: Vec<(f64, f64)> = nl.steps.iter().map(|s| (s.lambda * cap / case.dia, share * s.master_force[0][0])).collect();
@@ -547,7 +553,7 @@ fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path:
         balance: if pin_force != 0.0 { (clamp_force.abs() / pin_force.abs() - 1.0).abs() } else { 0.0 },
         penetration: nl.contact.as_ref().map_or(0.0, |c| (-c.min_gap).max(0.0)) / case.dia,
     };
-    Ok(Out { pts, fit_pressure, secs: t0.elapsed().as_secs_f64(), dofs: model.mesh.n_dofs(), fields: Some(Fields { u: nl.u.clone(), plastic, mesh: model.mesh.clone() }), shear, accounting })
+    Ok(Out { pts, fit_pressure, secs: t0.elapsed().as_secs_f64(), pin_penalty, dofs: model.mesh.n_dofs(), fields: Some(Fields { u: nl.u.clone(), plastic, mesh: model.mesh.clone() }), shear, accounting })
 }
 
 #[cfg(test)]
