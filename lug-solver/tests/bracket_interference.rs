@@ -3,7 +3,7 @@
 //! by two-pass frictional contact and then pushed toward the free edge.
 //!
 //! Default suite: the fit pressure against Lame's and against `edge-check`'s own contact FE; the zero-interference limit
-//! equals the rigid line-to-line pin; collapse barely moves with interference. `#[ignore]`: the plane-stress penalty ladder.
+//! equals the rigid line-to-line pin; collapse barely moves with interference. `#[ignore]`: the plane-stress fit converges on the first penalty.
 //! Case: 7075 plate, pin 0.25 in, edge 0.5 in, plate 0.125 in thick, friction 0.12, 36 elements around the bore.
 
 use edge_check::models::contact_model::flow_stress;
@@ -91,18 +91,19 @@ fn collapse_barely_moves_with_interference_while_the_fit_pressure_grows() {
     }
 }
 
-/// Plane stress of a yielded wall is nearly a mechanism: Newton on it converges or stalls with the penalty, not with the
-/// physics. Penalty 10 stalls at both interferences; the ladder moves on after at most 10 step cuts per rung (a stalled rung
-/// used to burn about 300 s) and converges at 5 (measured, release: 0.0008 in 12.7 s at 2693 lbf, 0.003 in
-/// 15.7 s at 2685 lbf against the rigid line-to-line 2690.5 lbf; the unscaled path in psi and inches gave 2685.7).
+/// Plane stress of a yielded wall is nearly a mechanism. Newton used to stall at the first penalty of the ladder on both
+/// interferences: a slave point just past the end of its master face flipped faces during the line search and the residual
+/// jumped there. The pin stage now holds the master face (`stick_slip_guard`), so both converge on the first penalty with no
+/// step cuts (measured, release: 0.0008 in 17 s at 2691.8 lbf, 0.003 in at 2685.6 lbf, against the rigid line-to-line
+/// 2690.5 lbf; before, 0.0008 in needed the second penalty and 72 s).
 #[test]
-#[ignore = "about 30 s in release: the first penalty of the ladder stalls on both cases"]
-fn the_penalty_ladder_rescues_a_stalled_plane_stress_pin_run() {
+#[ignore = "about 40 s in release"]
+fn a_plane_stress_pin_run_converges_on_the_first_penalty() {
     let rigid = collapse(0.0, Idealisation::Stress);
     for delta in [0.0008, 0.003] {
         let o = try_run(case(delta), Idealisation::Stress, None).unwrap();
-        eprintln!("plane stress, {delta} in: {:.0} lbf (rigid {rigid:.0}), {:.1} s", o.at_limit(), o.secs);
+        eprintln!("plane stress, {delta} in: {:.0} lbf (rigid {rigid:.0}), {:.1} s, penalty {}", o.at_limit(), o.secs, o.pin_penalty);
         assert!((o.at_limit() / rigid - 1.0).abs() < 0.01, "delta {delta}: {} vs {rigid}", o.at_limit());
-        assert!(o.secs < 150.0, "a stalled rung is cut off quickly, not after minutes: {} s", o.secs);
+        assert_eq!(o.pin_penalty, 10.0, "delta {delta}: the first penalty of the ladder converges");
     }
 }
