@@ -45,3 +45,57 @@ On the corrected (teeth free) model the plastic path has no stagnant multiplier 
 
 ## Open (unchanged)
 Item 2 (peak not mesh-converged: now 2.8 % with hardening, 4 % with ideal plasticity), items 3 and 4 (matched physical specimens, held-out data). The Phase 9 speed-up was not re-measured on the corrected model (see below).
+
+## Load-step finding: 8 steps was too few (Items 1 and 4)
+Peer request 2026-11-28 (owner: "do all still-doable items, activate disabled code, label as guideline"). Tracing the 0.14-pitch NoConvergence (1/4-28, two turns, 0.002/28 clearance, ideal 20 ksi parent, edge 0.14, 485 elements):
+- `NL_TRACE`: the residual sits at 5.51e-3 on two adjacent flank nodes (axial component) while `|dx|` halves every iteration (the line search accepts alpha = 0.5 each time). That is a residual jump: Newton bisects toward a discontinuity. Cause class: contact-state change inside one load step.
+- Differential 1: `ContactSpec::two_pass` converges that mesh (518.8 lbf) but moves other meshes by +7 % (428.5 against 401 at edge 0.1) and costs 6x the factorisations. Not adopted; it supports the discontinuity diagnosis only.
+- Differential 2 (the fix): the load step count. `thread_contact` used 8 steps. At 16 and 32 steps (release, ideal parent):
+
+| case | 8 steps | 16 steps | 32 steps |
+|---|---|---|---|
+| 0.14 pitch, edge 0.14 | NoConvergence (5.51e-3, 420 s) | 417.97 lbf, 2,627 fact | 417.95 lbf |
+| 0.12 pitch, edge 0.14 | NoConvergence (5.51e-3) | 420.13 lbf | |
+| 0.12 pitch, edge 0.1 | 398.02 lbf, 6,459 fact | 414.57 lbf, 2,171 fact | 414.61 lbf, 2,273 fact |
+| 0.12 pitch, edge 0.07 | 395.33 lbf, 3,077 fact | 395.34 lbf, 3,201 fact | |
+| 0.09 pitch, edges 0.2 / 0.1 / 0.07 | 451.72 / 442.16 / 406.75 | 451.71 / 442.21 / 406.71 | 451.71 / 442.21 / 406.72 |
+| 0.12 pitch, edge 0.2 (load steps 8 to 64) | 497.08 | 497.04 | 497.02 (64) |
+
+So 8 steps could converge silently to another path (398.0 against 414.6 lbf, a 4 % difference with no error) or stall; 16 and 32 agree to 0.01 %. `thread_contact` now uses 16 steps on the plastic path: it also cut the 0.12-pitch edge-0.1 cost 3x (6,459 to 2,171 factorisations) and removed the stall. Chord iterations (`TC_CHORD` experiment) gave no gain beyond that. The 0.09-pitch meshes did not change, so the Phase 11 peak drift stands (452, 445, 442, 407, 389, 375 lbf over 272 to 6,691 elements).
+- Not fixed: the Wu hardening-to-290-MPa case at edge 0.07 still fails (`NoConvergence`, residual 8.1e-6, with 8 and 16 steps). That is a separate stall on a different mesh; unresolved.
+
+## Item 2: which measure converges
+The collapse peak (0.09 pitch) does not converge (see above and Phase 11); a regulariser with a free band width would be a fitted parameter. The post-peak plateau does converge. Step-converged 0.12-pitch sequence, ideal parent: 497.04 (0.2), 420.13 (0.14), 414.57 (0.1), 395.34 (0.07), 393.96 lbf (0.05): -4.6 % then -0.35 % at the finest pair. The plateau is 0.70 of the 565 lbf shear-cylinder bound. Kept as the Item 2 failure measure: "post-peak plateau reaction at 0.12 pitch travel", never the peak. This is a numerical measure of the FE model, not a capacity; no physical calibration exists.
+
+## Wu 2021 M8 bracket (guideline, not validation)
+Matched inputs as in Phase 11 (M8x1.25, two turns, E 69 GPa, 5 mm wall, 0.003 pitch clearance, steel bolt, 0.12 pitch travel; `tmp` probe deleted). Ideal 250 MPa parent, runs at the old 8 steps: 7.019 kN (272 elements), 5.958 (952), 5.875 (1,874), 5.870 (3,553): the last pair changes 0.1 %. Against Wu's mean peaks S3 4.35 kN and S4 3.86 kN the FE plateau is 1.35 and 1.52 times higher, the same direction as the handbook screen (Phase 11: 1.3 to 1.8 times). Hardening to 290 MPa: 7.953 kN (0.2) and 6.832 kN (0.1); the 0.07 mesh stalls (above). A re-run at 16 steps on the 0.1 mesh gives 5.957 kN (same as 5.958 at 8 steps); the 0.07 and 0.05 meshes were not re-run at 16 steps. Reading: one thin-sheet series, minimum properties, axisymmetric rings without sheet bending; a bracket only.
+
+## Item 5: 3D helical reference
+No helical thread solid generator exists in the repo (`solid-kernel` and `fea-core::tetmesh` mesh given solids; the thread geometry would have to be built, meshed at flank scale and solved with contact and plasticity, millions of degrees of freedom). A code-to-code check is not feasible in a session and no physical specimen exists. Documented limit; items 3 and 4 of #383 stay open.
+
+## Labelled guidelines (what was activated)
+`thread_capability::Analysis::guidelines` (`GUIDELINE_LABEL` = "Guideline: no physical test data"), shown on the new Workbench card "Guidelines (no physical test data)" and in the text report. Only two cases produce one:
+- tapped parent engagement under 2 pitches: "Thin-section parent stripping range", the stripping screen x 0.56 to 0.75 (Wu ratio, one series);
+- an assembly with missing paths (coil without a rating, Keensert without key/body/assembly rating): "Incomplete-assembly upper bound", the lowest numeric path (advisory gross bounds included). Missing paths can only lower it. It is never governing: `governing` stays `None`.
+The card also states the offline FE pilot facts (1/4-28, peak 452 to 375 lbf and falling, bound 565 lbf). Nothing was invented: no coil or Keensert key/body rating is assumed, no nut fracture parameter is transferred, and the FE pilot is not run live (it takes minutes per case and is unqualified). The analytical screen stays the authoritative number. Tests: `incomplete_assembly_gets_a_labelled_upper_bound_never_a_governing_capacity`, `guideline_card_is_labelled_and_never_replaces_the_screen`.
+
+
+## Finished probes and the slow test (2026-11-28, after c933e46)
+All run in release on the c933e46 code (16 plastic load steps).
+- Ignored test `growing_parent_yield_uses_a_fourth_mesh_only_when_needed` (`cargo test --release -p fastened-joint-solver -- --ignored`): passes at 16 steps with its expectations unchanged, 1,990 s. Its old "about 8,750 factorisations" figure was an 8-step count and was removed; the factorisation count at 16 steps was not logged.
+- 1/4-28 ideal parent, 0.14 pitch, finest edge 0.035 (6,691 elements, 16 steps): `NoConvergence` after 4,492 s (201 step cuts against the budget of 200; last failure `inverted element or non-positive stretch`). The 0.14-pitch travel is above the 0.084-pitch refusal threshold already recorded for parent yield, so this is the known element-inversion limit and not a load-step problem. Not masked, no budget raised. The 0.12-pitch plateau sequence (497.04, 420.13, 414.57, 395.34, 393.96 lbf) stands as the Item 2 measure.
+- Wu M8 ideal 250 MPa at 16 steps: edge 0.1, 0.12 pitch: 5.957 kN (4,139 factorisations, 952 elements, 721 s; same as the 8-step 5.958). Edge 0.1 at 0.2 pitch: 6.124 kN (7,733 factorisations, 1,260 s). Edge 0.07, 0.12 pitch: `NoConvergence` (residual 1.792e-5, 2,126 s) at 16 steps, although the 8-step run gave 5.875 kN. So the 0.07 Wu mesh stalls at 16 steps where it did not at 8; this is the same class as the unresolved hardening-to-290-MPa stall (edge 0.07). The 5.875 / 5.870 kN values (8 steps) are retained as measured but are not step-converged. Unresolved; no retry recorded as worthwhile (two-pass and chord iterations were already tried and rejected above).
+- Hosted CI for c933e46: Windows app-tui build and Workbench qualification both succeeded.
+
+## Wu M8 edge-0.07 stall: cause found (2026-11-28, manager request)
+The probe source was deleted with `fastened-joint-solver/examples/`, so it was rebuilt from the Phase 11 inputs (M8x1.25, two turns, major 8 mm, bolt minor 6.466 mm, female minor 6.647 mm, E 69 GPa, nu 0.33, 5 mm wall, 0.003 pitch clearance, bolt E 29 Msi, 0.12 pitch travel, edge 0.07, 16 steps). That rebuild converged on every ideal and hardening variant with these inputs: ideal 5.874 kN (4,144 factorisations, 110 s); hardening 250 to 290 MPa 6.776 kN; ideal with bolt E 30.46 Msi 5.875 kN; hardening table end strain 0.02 / 0.1 / 0.2: 6.787 / 6.765 / 6.723 kN. So the original ideal-parent stall (residual 1.792e-5) could not be reproduced; its inputs are lost and are not claimed here.
+
+One variant does stall and was traced: hardening 250 to 290 MPa (table end strain 0.05) with bolt E 30.46 Msi, edge 0.07, 0.12 pitch: `NoConvergence` (residual 2.9e-5 at lambda 0.2868 in one run, 0.2883 in another; the exact lambda varies between identical runs, so the path is round-off sensitive). `NL_TRACE=full` at the failing step:
+- The Newton residual alternates between about 3e-11 and 2.9e-5 (equal and opposite axial residual of 1.7e-5 on the same two flank nodes, at (3.052, 0.320) and (2.991, 0.285) in pitch units) while `|dx|` stays near 2.5e-6: a two-state cycle, not a slow or diverging solve.
+- The trace's "points off their committed master face" count flips 0 and 1 in step with the residual sign. Active-set size stays 26. The cycle is a master-face ownership flip of one slave point (`active ... 83`, p about 2e-3) at an element edge of the master surface, where the two faces' normals differ (C0 surface). `contact.rs` already keeps the committed face while the point is within `STICKY_TOL` of it; here the committed face's equilibrium moves the point out of that zone, the minimum-gap rule picks the neighbour, and its equilibrium moves it back. Class: contact chatter at a master-surface kink, not step control (the step is cut repeatedly and the cycle persists at shorter steps) and not the active set (it does not change size).
+- Verified: the residual sign and the face-flip count agree on every traced iteration. Not verified: that the edge is a profile corner (it could also be an ordinary mesh vertex); I did not instrument `contact.rs`.
+- Not done: any change. The remedy lives in `fea-core/src/contact.rs` (corner handling: a stickiness zone that both faces share, or two active faces at a kink). That changes shared contact behaviour for the lug, Plate Edge and bushing solvers and needs its own differential testing. The existing escape, `NlOptions::stall_tol`, would accept the lowest iterate at about 4e-4 of the force scale; that is a tolerance loosening and was not used. Tested negative before: two-pass contact, chord iterations, `J2::small`, backtracking.
+- Practical consequence: the mesh-checked sequence refuses such a mesh rather than reporting it; the Wu 0.07 and 0.05 meshes may be refused for a particular bolt modulus or hardening law. That is the correct behaviour.
+
+## Item 2 (collapse peak) status
+No new run. The free-band-width regulariser stays rejected (a fitted parameter, Phase 11) and the converged measure remains the post-peak plateau at 0.12 pitch (Phase 12 above). No nonlocal measure was tried that would converge without a fitted width, so this is recorded as a negative result, not an open attempt.

@@ -981,6 +981,25 @@ impl ThreadSession {
         ));
         cards
     }
+    /// Guideline estimates, each under `GUIDELINE_LABEL` with its basis. None is a capacity; the screen rows stay authoritative.
+    fn guideline_items(&self, changed: &Analysis) -> Vec<DockItem> {
+        let mut items = vec![
+            DockItem::text(strength::GUIDELINE_LABEL, Tone::Warn),
+            DockItem::text("Estimates for orientation only. The analytical screen stays the authoritative number; nothing here is a validated capacity, and nut or coil fracture parameters are not transferred to tapped holes.", Tone::Dim),
+        ];
+        for g in &changed.guidelines {
+            let value = g.low_lbf.map_or_else(|| format!("at most {:.0} lbf", g.high_lbf), |low| format!("{low:.0} to {:.0} lbf", g.high_lbf));
+            items.push(DockItem::field(g.name, value, Tone::Warn, None, false));
+            items.push(DockItem::text(format!("Based on: {}", g.basis), Tone::Dim));
+        }
+        if changed.guidelines.is_empty() {
+            items.push(DockItem::text("No guideline applies to this case: it is outside the public data and complete in its analytical paths.", Tone::Dim));
+        }
+        if self.file.case.family == Family::Tapped {
+            items.push(DockItem::text("Offline FE pilot (not run for this case): 2D axisymmetric contact, 1/4-28, two turns, ideal-plastic 20 ksi parent. Collapse peak 452 to 375 lbf over 272 to 6,691 elements and still falling (not mesh-converged); shear-cylinder upper bound 565 lbf. Source: docs/issue-383-phase-11.md and phase-12.md.", Tone::Dim));
+        }
+        items
+    }
     fn results(&self) -> Vec<Card> {
         let (base, changed) = self.analyses();
         let mut summary = vec![
@@ -1023,7 +1042,7 @@ impl ThreadSession {
         ));
         if self.file.case.family == Family::Tapped {
             summary.push(DockItem::text(
-                "Plastic-collapse and progressive-stripping capacities are unavailable: no qualified failure prediction or physical calibration.",
+                "Plastic-collapse and progressive-stripping capacities are unavailable as capacities: no qualified failure prediction or physical calibration. Labelled guidelines are on the Guidelines card.",
                 Tone::Warn,
             ));
         }
@@ -1095,6 +1114,7 @@ impl ThreadSession {
         if let Some(wall) = self.file.parent_wall {
             limits.push(DockItem::text(format!("Minimum radial wall: {wall:.4} in (recorded; no capacity adjustment)."), Tone::Dim));
         }
+        let guideline = self.guideline_items(&changed);
         let mut cards = vec![
             Card::new(
                 "thread-summary",
@@ -1107,6 +1127,12 @@ impl ThreadSession {
                 "Baseline vs change",
                 Relevance::Info,
                 vec![DockItem::Compare(Box::new(compare))],
+            ),
+            Card::new(
+                "thread-guideline",
+                "Guidelines (no physical test data)",
+                Relevance::Info,
+                guideline,
             ),
             Card::new(
                 "thread-limits",
@@ -1255,6 +1281,10 @@ impl ThreadSession {
         }
         for w in &changed.warnings {
             s.push_str(&format!("Caution: {w}\n"));
+        }
+        for g in &changed.guidelines {
+            let value = g.low_lbf.map_or_else(|| format!("at most {:.0} lbf", g.high_lbf), |low| format!("{low:.0} to {:.0} lbf", g.high_lbf));
+            s.push_str(&format!("{}: {} {value}; based on {}. Not a capacity; the screen stays authoritative.\n", strength::GUIDELINE_LABEL, g.name, g.basis));
         }
         if let Some(g) = &base.governing {
             s.push_str(&format!(
@@ -1535,7 +1565,7 @@ mod tests {
         let fe_card = s.results().into_iter().find(|card| card.id == "thread-elastic-fe").unwrap();
         assert!(fe_card.items.iter().any(|item| matches!(item, DockItem::Plot(plot) if plot.series.len() == 2)));
         let summary = s.results().into_iter().find(|card| card.id == "thread-summary").unwrap();
-        assert!(summary.items.iter().any(|item| matches!(item, DockItem::Line { text, .. } if text.contains("Plastic-collapse and progressive-stripping capacities are unavailable"))));
+        assert!(summary.items.iter().any(|item| matches!(item, DockItem::Line { text, .. } if text.contains("Plastic-collapse and progressive-stripping capacities are unavailable as capacities"))));
         s.set_change(Change::FemaleMinor);
         let (base, changed) = s.elastic_fe().unwrap();
         assert_eq!(base.per_turn_lbf, changed.per_turn_lbf);
@@ -1715,6 +1745,37 @@ mod tests {
         assert!(base.warnings.is_empty(), "the baseline engagement is unchanged");
         assert_eq!(changed.warnings, vec![fastened_joint_solver::thread_capability::SHORT_ENGAGEMENT_WARNING]);
         assert!(s.report_text().contains("Caution: Parent engagement under 2 pitches"));
+    }
+    #[test]
+    fn guideline_card_is_labelled_and_never_replaces_the_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = ThreadSession::open(&dir.path().join("guideline.thread.json")).unwrap();
+        let card = |s: &ThreadSession| s.results().into_iter().find(|c| c.id == "thread-guideline").unwrap();
+        let has = |c: &Card, needle: &str| c.items.iter().any(|i| match i {
+            DockItem::Line { text, .. } => text.contains(needle),
+            DockItem::Field { label, value, .. } => label.contains(needle) || value.contains(needle),
+            _ => false,
+        });
+        // A complete, long-engagement tapped hole: label and offline pilot note, no estimate.
+        let c = card(&s);
+        assert!(has(&c, strength::GUIDELINE_LABEL));
+        assert!(has(&c, "No guideline applies"));
+        assert!(has(&c, "shear-cylinder upper bound 565 lbf"));
+        // Short engagement: the thin-section range appears with its Wu basis; the screen row is untouched.
+        let pitches = s.file.case.tpi * s.file.case.inner.engagement;
+        s.set_change(Change::InactiveEntryTurns);
+        s.file.proposed = pitches.floor() - 1.0;
+        let c = card(&s);
+        assert!(has(&c, "Thin-section parent stripping range"));
+        assert!(has(&c, "Wu 2021"));
+        assert!(s.report_text().contains("Guideline: no physical test data"));
+        // Incomplete insert: an upper bound, while the summary still says the assembly capacity is incomplete.
+        s.file.proposed = 0.0;
+        s.set_family(Family::Keensert);
+        s.file.case.insert_shear_strength = Some(60_000.0);
+        s.file.case.outer = Some((16.0, Interface::basic(0.375, 16.0, 0.37)));
+        assert!(has(&card(&s), "at most"));
+        assert!(s.analyses().1.governing.is_none());
     }
     #[test]
     fn unchanged_insert_comparison_keeps_qualified_rating() {

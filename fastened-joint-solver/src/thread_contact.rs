@@ -370,7 +370,10 @@ fn solve_scaled(inputs: ContactInputs, laws: Option<(Hardening, Hardening)>, lim
         &bc,
         specs,
         &NlOptions {
-            steps: if laws.is_some() { 8 } else { 1 },
+            // 16 load steps, not 8: at 8 a flank can cross a contact-state change inside one step, and the solve then either
+            // stalls at a residual jump (1/4-28 at 0.14 pitch travel, 0.14 edge: NoConvergence 5.5e-3) or converges to another
+            // path (0.12 pitch, 0.1 edge: 398.0 lbf against 414.6 at 16 and 32 steps). 16 and 32 agree to 0.01 % (phase 12).
+            steps: if laws.is_some() { 16 } else { 1 },
             ep_step: if laws.is_some() { 0.01 } else { 0.0 },
             drop_stagnant_passes: true,
             failure_monitor,
@@ -792,9 +795,9 @@ mod tests {
         assert!(checked.mesh_elements[2] < 3000, "converged without the fourth mesh");
     }
 
-    /// Post-peak travel is the only checked case that needs the fourth mesh (about 8,750 factorisations).
+    /// Post-peak travel is the only checked case that needs the fourth mesh (measured 1,990 s in release at 16 load steps, 2026-11-28; the earlier 8-step count of about 8,750 factorisations is obsolete).
     #[test]
-    #[ignore = "slow: several minutes in release"]
+    #[ignore = "slow: about 33 minutes in release"]
     fn growing_parent_yield_uses_a_fourth_mesh_only_when_needed() {
         let high = Hardening::linear(1.0e12, 0.0, 1.0).unwrap();
         let soft = Hardening::linear(20_000.0, 1_000.0, 1.0).unwrap();
