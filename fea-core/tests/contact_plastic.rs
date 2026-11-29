@@ -27,15 +27,22 @@ struct Fit {
 /// Quarter shaft (radius `A + delta`) in a quarter hub (`A..B`), plane strain; the hub (and, with `shaft_yield`, the shaft)
 /// is elastic-perfectly-plastic with yield stress `sy` when given.
 fn fit(nu: f64, delta: f64, hub_yield: Option<f64>, shaft_yield: Option<f64>) -> Fit {
+    fit_with_size(nu, delta, hub_yield, shaft_yield, 0.1, true)
+}
+
+/// [`fit`] with the target element size `h` of both bodies. `geometric` builds the interference into the geometry (the shaft
+/// starts `delta` inside the hub); otherwise both bodies have the nominal radius `A` and the interference is the contact overlap
+/// of the interface (`solve_with_overlap`), as `fea_core::fit` and the bushing model of `fea-problem` do.
+fn fit_with_size(nu: f64, delta: f64, hub_yield: Option<f64>, shaft_yield: Option<f64>, h: f64, geometric: bool) -> Fit {
     let mat = Elastic::new(E, nu);
-    let rs = A + delta;
+    let rs = if geometric { A + delta } else { A };
     let seg = |curve, name: &str| Segment { curve, name: name.into() };
     let half_pi = std::f64::consts::FRAC_PI_2;
     let shaft = Loop::new(vec![seg(Curve::line([0.0, 0.0], [rs, 0.0]), "xaxis"), seg(Curve::arc([0.0, 0.0], rs, 0.0, half_pi), "iface"), seg(Curve::line([0.0, rs], [0.0, 0.0]), "yaxis")]).unwrap();
     let hub = Loop::new(vec![seg(Curve::line([A, 0.0], [B, 0.0]), "xaxis"), seg(Curve::arc([0.0, 0.0], B, 0.0, half_pi), "outer"), seg(Curve::line([0.0, B], [0.0, A]), "yaxis"), seg(Curve::arc([0.0, 0.0], A, half_pi, 0.0), "iface")]).unwrap();
     let physics = Physics::PlaneStrain { thickness: 1.0 };
-    let mut mesh = mesh_region(&Region::new(shaft, vec![], mat).unwrap(), physics, ElementKind::Tri6, &|_| 0.1, MeshOptions::default()).unwrap();
-    let m_hub = mesh_region(&Region::new(hub, vec![], mat).unwrap(), physics, ElementKind::Tri6, &|_| 0.1, MeshOptions::default()).unwrap();
+    let mut mesh = mesh_region(&Region::new(shaft, vec![], mat).unwrap(), physics, ElementKind::Tri6, &|_| h, MeshOptions::default()).unwrap();
+    let m_hub = mesh_region(&Region::new(hub, vec![], mat).unwrap(), physics, ElementKind::Tri6, &|_| h, MeshOptions::default()).unwrap();
     let shaft_blocks = mesh.blocks.len();
     mesh.append(&m_hub, "hub_").unwrap();
     for (b, sy) in (0..mesh.blocks.len()).map(|b| (b, if b < shaft_blocks { shaft_yield } else { hub_yield })) {
@@ -68,6 +75,10 @@ struct Result {
 
 fn solve(f: &Fit, steps: usize) -> Result {
     let specs: Vec<ContactSpec> = ContactSpec::two_pass("fit", f.shaft_face.clone(), f.hub_face.clone(), 1.0e9).into_iter().map(|s| s.with_margin(0.1)).collect();
+    solve_specs(f, specs, steps)
+}
+
+fn solve_specs(f: &Fit, specs: Vec<ContactSpec>, steps: usize) -> Result {
     let sol = f.model.solve_nonlinear_contact(&Loads::default(), &f.bc, specs, &NlOptions { steps, ..NlOptions::default() }).unwrap();
     assert!(sol.complete(), "{:?}", sol.stop);
     // The physical interface force is the sum of the two passes' (each pass carries a share); the quarter arc of radius A
@@ -78,6 +89,13 @@ fn solve(f: &Fit, steps: usize) -> Result {
     let plastic_radius = sol.state.gauss_ep(&f.model.mesh).iter().filter(|(_, ep)| *ep > 1e-12).map(|(x, _)| x[0].hypot(x[1])).fold(0.0, f64::max);
     let min_gap = sol.contact.as_ref().unwrap().min_gap;
     Result { pressure, plastic_radius, min_gap, sol }
+}
+
+/// [`solve`] for a fit whose interference is the contact overlap `overlap` (nominal geometry): the surfaces touch at the start and
+/// the penalty pushes them through `overlap`, so no Newton iterate sees a penetration of the size of an element.
+fn solve_with_overlap(f: &Fit, steps: usize, overlap: f64) -> Result {
+    let specs: Vec<ContactSpec> = fea_core::fit::interference_contacts("fit", f.shaft_face.clone(), f.hub_face.clone(), 1.0e9, 0.0, overlap, 0.1).into();
+    solve_specs(f, specs, steps)
 }
 
 /// Plane-strain Lame pressure of the elastic fit.
@@ -130,9 +148,23 @@ fn a_large_interference_approaches_the_fully_plastic_limit() {
     let sy = 1.0e4;
     let y = 2.0 * sy / 3.0f64.sqrt();
     let limit = y * (B / A).ln();
-    let r = solve(&fit(NU, 0.05, Some(sy), None), 8);
+    let r = solve_with_overlap(&fit_with_size(NU, 0.05, Some(sy), None, 0.1, false), 8, 0.05);
     eprintln!("limit {limit:.1}: p {:.1}, plastic radius {:.3}", r.pressure, r.plastic_radius);
     assert!(r.pressure < 1.03 * limit && r.pressure > 0.93 * limit, "{} vs {limit}", r.pressure);
+}
+
+/// The solve must not depend on which side of a mesh-topology change the element size falls: a target size 1e-12 below 0.1 gave a
+/// different (finer) mesh whose first Newton steps left the matrix pattern, while the same fit at 0.1 or coarser converged, so the
+/// result hung on a cliff that a different libm (CI on ubuntu) could cross. The pressure must stay at the fully plastic limit.
+#[test]
+fn a_large_interference_does_not_depend_on_the_mesh_size_cliff() {
+    let sy = 1.0e4;
+    let limit = 2.0 * sy / 3.0f64.sqrt() * (B / A).ln();
+    for eps in [-1e-2, -1e-6, -1e-12, 0.0, 1e-6, 1e-2] {
+        let r = solve_with_overlap(&fit_with_size(NU, 0.05, Some(sy), None, 0.1 * (1.0 + eps), false), 8, 0.05);
+        eprintln!("eps {eps:e}: p {:.1} (limit {limit:.1})", r.pressure);
+        assert!(r.pressure < 1.03 * limit && r.pressure > 0.93 * limit, "eps {eps:e}: {} vs {limit}", r.pressure);
+    }
 }
 
 /// Both bodies plastic with different yield stresses: the weaker one yields first (the right law goes to the right body).
