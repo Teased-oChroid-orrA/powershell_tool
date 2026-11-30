@@ -1012,7 +1012,7 @@ const MAX_SEGMENT_CHORDS: f64 = 30.;
 /// uniqueness, so the curve is also sampled to the chord tolerance over its whole domain: the polyline segments within
 /// chord + geometry tolerance of the vertex must form one run that holds the candidate. A curve that comes back near the
 /// vertex elsewhere refuses rather than picking one of the passes.
-fn spline_vertex_parameter(
+pub(crate) fn spline_vertex_parameter(
     curve: &crate::nurbs::NurbsCurve,
     vertex: V3,
     geometry_tolerance_mm: f64,

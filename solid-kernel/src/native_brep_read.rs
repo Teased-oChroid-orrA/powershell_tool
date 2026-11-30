@@ -2,9 +2,9 @@
 //! B-rep for the native modelling operations (`native_brep`, `native_brep_drill`). Unlike `analytic_step::AnalyticModel` (a sampled
 //! chart model for meshing), this keeps exact surfaces and curves.
 //!
-//! Supported: PLANE, CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFACE faces; LINE and CIRCLE edge curves
-//! (also behind `SURFACE_CURVE` / `SEAM_CURVE`); the unit and body binding of `step_body`. Anything else is an explicit error.
-use crate::analytic_step::{call, curve_geometry, point as read_point, scalar, vector3};
+//! Supported: PLANE, CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFACE faces; LINE, CIRCLE, ELLIPSE and B-spline edge
+//! curves (also behind `SURFACE_CURVE` / `SEAM_CURVE`); the unit and body binding of `step_body`. Anything else is an explicit error.
+use crate::analytic_step::{call, curve_geometry, point as read_point, scalar, spline_vertex_parameter, vector3};
 use crate::native_brep::{Curve, Edge, Face, NativeBrep, Surface, Use};
 use crate::step::{inventory, Entity, Error, Inventory, Limits, Value};
 use crate::step_body::BodyContext;
@@ -19,6 +19,9 @@ fn sub(a: V3, b: V3) -> V3 {
 }
 fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn norm(a: V3) -> f64 {
+    dot(a, a).sqrt()
 }
 fn unit(a: V3) -> Result<V3, String> {
     let l = dot(a, a).sqrt();
@@ -102,6 +105,28 @@ fn read_surface(data: &Inventory, id: u64, scale: f64) -> Result<Surface, String
     }
 }
 
+/// The B-spline curve `id` (the entity under any `SURFACE_CURVE` wrapper) between the parameters of its edge's vertices `low` and
+/// `high` (millimetres): a vertex is an end of the curve or a point of it found by `spline_vertex_parameter` (a curve that passes
+/// the vertex twice, or an edge across a closed curve's seam, is refused).
+fn read_spline(ctx: &BodyContext, data: &Inventory, edge: u64, (low, high): (V3, V3), tolerance: f64, chord: f64) -> Result<Curve, String> {
+    let declaration = ctx
+        .read_spline_curve_active_domain(data, data.require_reference(edge).map_err(e2s)?, crate::nurbs::Limits::default())
+        .map_err(e2s)?;
+    let curve = declaration.curve;
+    let domain = curve.domain();
+    let mut range = [0.; 2];
+    for (k, vertex) in [low, high].into_iter().enumerate() {
+        let end = curve.evaluate(domain[k]).map_err(e2s)?;
+        range[k] = if norm(sub(end, vertex)) <= tolerance { domain[k] } else { spline_vertex_parameter(&curve, vertex, tolerance, chord, 100_000)? };
+    }
+    if !(range[0] < range[1]) {
+        return Err("a spline edge's vertices are out of order on its curve (an edge across a closed curve's seam): not supported by the native modeller".into());
+    }
+    let spline = Curve::Spline { degree: curve.degree(), knots: curve.knots().to_vec(), poles: curve.control_points().to_vec(), weights: curve.weights().to_vec(), range };
+    spline.nurbs().ok_or("a spline edge curve the evaluator refuses")?;
+    Ok(spline)
+}
+
 fn read_curve(data: &Inventory, id: u64, scale: f64) -> Result<Curve, String> {
     let e = curve_geometry(data, id).map_err(e2s)?;
     let c = e.components.first().ok_or("empty curve entity")?;
@@ -122,6 +147,10 @@ fn read_curve(data: &Inventory, id: u64, scale: f64) -> Result<Curve, String> {
             let (centre, axis, xdir) = placement(data, *p, scale)?;
             Ok(Curve::Circle { centre, axis, xdir, radius: number(data, e, r, scale)? })
         }
+        ("ELLIPSE", [_, Value::Ref(p), a, b]) => {
+            let (centre, axis, xdir) = placement(data, *p, scale)?;
+            Ok(Curve::Ellipse { centre, axis, xdir, major: number(data, e, a, scale)?, minor: number(data, e, b, scale)? })
+        }
         (other, _) => Err(format!("#{}: the edge curve type {other} is not supported by the native modeller", e.id)),
     }
 }
@@ -133,9 +162,18 @@ fn loop_extent(b: &NativeBrep, uses: &[Use]) -> f64 {
     for u in uses {
         let e = &b.edges[u.edge];
         let mut pts = vec![b.vertices[e.start], b.vertices[e.end]];
-        if let Curve::Circle { centre, radius, .. } = &e.curve {
-            pts.push([centre[0] + radius, centre[1] + radius, centre[2] + radius]);
-            pts.push([centre[0] - radius, centre[1] - radius, centre[2] - radius]);
+        match &e.curve {
+            Curve::Circle { centre, radius, .. } => {
+                pts.push([centre[0] + radius, centre[1] + radius, centre[2] + radius]);
+                pts.push([centre[0] - radius, centre[1] - radius, centre[2] - radius]);
+            }
+            Curve::Ellipse { centre, major, minor, .. } => {
+                let r = major.max(*minor);
+                pts.push([centre[0] + r, centre[1] + r, centre[2] + r]);
+                pts.push([centre[0] - r, centre[1] - r, centre[2] - r]);
+            }
+            Curve::Spline { .. } => pts.extend(crate::native_brep_drill::polyline(b, u)),
+            Curve::Line { .. } => {}
         }
         for p in pts {
             for k in 0..3 {
@@ -163,11 +201,27 @@ impl NativeBrep {
         }
         let mut emap = BTreeMap::new();
         let mut reversed = BTreeMap::new();
+        // The scale of the model: a spline edge's vertices must lie on its curve to a ten-thousandth of the vertices' extent.
+        let extent = {
+            let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for p in &out.vertices {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            norm(sub(hi, lo)).max(1e-12)
+        };
         for (id, e) in &body.edges {
-            let curve = read_curve(&data, e.curve, scale)?;
             let (a, b) = (vmap[&e.start], vmap[&e.end]);
             // `same_sense: false` means the curve runs from the edge's end to its start: store the edge along its curve.
             let (start, end) = if e.same_sense { (a, b) } else { (b, a) };
+            let is_spline = curve_geometry(&data, e.curve).map_err(e2s)?.components.iter().any(|c| c.name == "B_SPLINE_CURVE_WITH_KNOTS");
+            let curve = if is_spline {
+                read_spline(&ctx, &data, *id, (out.vertices[start], out.vertices[end]), 1e-4 * extent, 1e-3 * extent)?
+            } else {
+                read_curve(&data, e.curve, scale)?
+            };
             emap.insert(*id, out.edges.len());
             reversed.insert(*id, !e.same_sense);
             out.edges.push(Edge { curve, start, end });

@@ -52,7 +52,7 @@ impl SolidSession {
             _ => return Err("this model is not a STEP solid (File > Open a .step file)".into()),
         }
         if op != PromptOp::Fillet && self.selected.as_deref().and_then(face_number).is_none() {
-            return Err("pick a flat face first".into());
+            return Err("pick a flat or cylindrical face first".into());
         }
         Ok(())
     }

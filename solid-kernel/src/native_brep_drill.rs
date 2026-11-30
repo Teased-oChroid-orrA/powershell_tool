@@ -6,6 +6,7 @@
 //! tool circle crosses cleanly, misses, or partly overlaps) or must be provably clear of the tool; anything else is refused with
 //! an explicit error, never a wrong shape. Faces are appended after the existing ones; the existing faces keep their indices.
 use crate::native_brep::{Curve, Edge, Face, NativeBrep, Surface, Use};
+use crate::native_brep_cylinder::{Host, Saddle, Section};
 use crate::V3;
 use std::f64::consts::TAU;
 
@@ -67,6 +68,41 @@ pub(crate) fn polyline(b: &NativeBrep, u: &Use) -> Vec<V3> {
             pts[n] = p1;
             pts
         }
+        Curve::Ellipse { centre, axis, xdir, major, minor } => {
+            let y = cross(*axis, *xdir);
+            let angle = |p: V3| {
+                let rel = sub(p, *centre);
+                (dot(rel, y) / minor).atan2(dot(rel, *xdir) / major)
+            };
+            let a0 = angle(p0);
+            let mut sweep = angle(p1) - a0;
+            if e.start == e.end || sweep <= 1e-12 {
+                sweep += TAU;
+            }
+            let n = 256;
+            let mut pts: Vec<V3> = (0..=n)
+                .map(|i| {
+                    let a = a0 + sweep * i as f64 / n as f64;
+                    add(*centre, add(mul(*xdir, major * a.cos()), mul(y, minor * a.sin())))
+                })
+                .collect();
+            pts[0] = p0;
+            pts[n] = p1;
+            pts
+        }
+        Curve::Spline { range, .. } => {
+            let n = 256;
+            let mut pts: Vec<V3> = match e.curve.nurbs() {
+                Some(curve) => (0..=n).filter_map(|i| curve.evaluate(range[0] + (range[1] - range[0]) * i as f64 / n as f64).ok()).collect(),
+                None => Vec::new(),
+            };
+            if pts.len() != n + 1 {
+                pts = vec![p0; n + 1];
+            }
+            pts[0] = p0;
+            pts[n] = p1;
+            pts
+        }
     };
     if !u.forward {
         pts.reverse();
@@ -74,7 +110,7 @@ pub(crate) fn polyline(b: &NativeBrep, u: &Use) -> Vec<V3> {
     pts
 }
 
-fn seg_distance(p: V3, a: V3, b: V3) -> f64 {
+pub(crate) fn seg_distance(p: V3, a: V3, b: V3) -> f64 {
     let d = sub(b, a);
     let l2 = dot(d, d);
     let t = if l2 > 0.0 { (dot(sub(p, a), d) / l2).clamp(0.0, 1.0) } else { 0.0 };
@@ -82,7 +118,7 @@ fn seg_distance(p: V3, a: V3, b: V3) -> f64 {
 }
 
 #[derive(Debug, PartialEq)]
-enum Fit {
+pub(crate) enum Fit {
     /// The circle lies in the face's material region, clear of its boundary.
     Inside,
     /// The circle lies in the plane but outside the face (beyond its outer loop, or within one of its holes).
@@ -142,8 +178,12 @@ fn extent_box(b: &NativeBrep, f: &Face) -> (V3, V3) {
             let e = &b.edges[u.edge];
             grow(b.vertices[e.start], [0.0; 3]);
             grow(b.vertices[e.end], [0.0; 3]);
-            if let Curve::Circle { centre, axis, radius, .. } = &e.curve {
-                grow(*centre, [0, 1, 2].map(|k| radius * (1.0 - axis[k] * axis[k]).max(0.0).sqrt()));
+            match &e.curve {
+                Curve::Circle { centre, axis, radius, .. } => grow(*centre, [0, 1, 2].map(|k| radius * (1.0 - axis[k] * axis[k]).max(0.0).sqrt())),
+                Curve::Ellipse { centre, axis, major, minor, .. } => grow(*centre, [0, 1, 2].map(|k| major.max(*minor) * (1.0 - axis[k] * axis[k]).max(0.0).sqrt())),
+                // the control polygon's hull holds the curve
+                Curve::Spline { poles, .. } => poles.iter().for_each(|p| grow(*p, [0.0; 3])),
+                Curve::Line { .. } => {}
             }
         }
     }
@@ -155,15 +195,24 @@ fn extent_box(b: &NativeBrep, f: &Face) -> (V3, V3) {
     (lo, hi)
 }
 
+/// A face the tool's axis crosses at height `t`: whether the tool leaves the material there, and the section the tool's cylinder
+/// cuts on it.
+pub(crate) struct Crossing {
+    t: f64,
+    face: usize,
+    exits: bool,
+    section: Section,
+}
+
 /// The tool: a cylinder of `radius` on the axis through `base` with direction `axis` (unit), from `t = 0` to `t = length`.
-struct Tool {
-    base: V3,
-    axis: V3,
-    radius: f64,
-    length: f64,
+pub(crate) struct Tool {
+    pub(crate) base: V3,
+    pub(crate) axis: V3,
+    pub(crate) radius: f64,
+    pub(crate) length: f64,
 }
 impl Tool {
-    fn at(&self, t: f64) -> V3 {
+    pub(crate) fn at(&self, t: f64) -> V3 {
         add(self.base, mul(self.axis, t))
     }
     fn bbox(&self, pad: f64) -> (V3, V3) {
@@ -181,7 +230,7 @@ impl Tool {
 }
 
 impl NativeBrep {
-    fn bounds(&self) -> (V3, V3) {
+    pub(crate) fn bounds(&self) -> (V3, V3) {
         let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for f in &self.faces {
             let (a, b) = extent_box(self, f);
@@ -204,12 +253,23 @@ impl NativeBrep {
                 return !(gap > radius + tool.radius + tol || gap < big - small - tol);
             }
         }
+        // A tool strictly inside a convex cylinder (material inside) cannot reach its wall: each end circle lies within
+        // `distance of its centre from the cylinder's axis + radius` of that axis.
+        if let (Surface::Cylinder { origin, axis, radius, .. }, true) = (&g.surface, g.same_sense) {
+            let from_axis = |p: V3| {
+                let d = sub(p, *origin);
+                norm(sub(d, mul(*axis, dot(d, *axis))))
+            };
+            if [0.0, tool.length].iter().all(|t| from_axis(tool.at(*t)) + tool.radius + tol < *radius) {
+                return false;
+            }
+        }
         let (tl, th) = tool.bbox(tol);
         let (fl, fh) = extent_box(self, g);
         (0..3).all(|k| fl[k] <= th[k] && fh[k] >= tl[k])
     }
 
-    fn circle_edge(&mut self, t: f64, tool: &Tool, x0: V3) -> usize {
+    pub(crate) fn circle_edge(&mut self, t: f64, tool: &Tool, x0: V3) -> usize {
         let c = tool.at(t);
         let v = self.vertices.len();
         self.vertices.push(add(c, mul(x0, tool.radius)));
@@ -260,10 +320,30 @@ impl NativeBrep {
         1e-9 * norm(sub(hi, lo)).max(1e-9)
     }
 
-    /// Perpendicular planar faces (other than `skip`) met by the tool's axis within `(tol, length + tol]`: `(t, face, fit)`.
-    fn crossings(&self, skip: usize, tool: &Tool, p0: V3, tol: f64) -> Result<Vec<(f64, usize, bool)>, String> {
+    /// The faces met by the tool's axis within `(tol, length + tol]`: planes across the tool axis and cylinders whose axis is not
+    /// the tool's (the tool circle's curve on each must lie wholly inside the face). The start face `skip` is a candidate only when
+    /// it is a cylinder (the tool leaves it again on the far side). Every other face must be provably clear of the tool.
+    fn crossings(&self, skip: usize, tool: &Tool, p0: V3, tol: f64) -> Result<Vec<Crossing>, String> {
         let mut out = Vec::new();
         for (i, g) in self.faces.iter().enumerate() {
+            if let Some(host) = Host::of(g) {
+                if let Some(roots) = host.axis_roots(tool) {
+                    let hits: Vec<(usize, f64)> = roots.iter().copied().enumerate().filter(|(_, t)| *t > tol && *t <= tool.length + tol).collect();
+                    if !hits.is_empty() {
+                        for (k, t) in hits {
+                            let sigma = if k == 0 { -1.0 } else { 1.0 };
+                            let saddle = Saddle { host: &host, tool, x0: perpendicular(tool.axis), sigma };
+                            let points = saddle.footprint().map_err(|e| format!("face {i}: {e}"))?;
+                            match self.fit_cylinder_face(i, &points, tol)? {
+                                Fit::Inside => out.push(Crossing { t, face: i, exits: (k == 1) == host.convex, section: Section::Cylinder { face: i, sigma } }),
+                                Fit::Outside => {}
+                                Fit::Partial => return Err(format!("the tool circle meets a boundary of cylinder face {i} (an edge, its seam, or another hole): move the tool or rotate the part, the native cylinder boolean needs the whole curve inside the face")),
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
             if i == skip {
                 continue;
             }
@@ -278,7 +358,7 @@ impl NativeBrep {
                         match fit(self, g, c, tool.radius, tol) {
                             Fit::Inside => {
                                 let n = if g.same_sense { unit(*normal) } else { mul(unit(*normal), -1.0) };
-                                out.push((t, i, dot(n, tool.axis) > 0.0));
+                                out.push(Crossing { t, face: i, exits: dot(n, tool.axis) > 0.0, section: Section::Plane });
                             }
                             Fit::Outside => {}
                             Fit::Partial => return Err(format!("the tool circle meets the edge of face {i}: not supported by the native cylinder boolean")),
@@ -291,13 +371,54 @@ impl NativeBrep {
                 return Err(format!("the tool may touch face {i}: not supported by the native cylinder boolean"));
             }
         }
-        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.sort_by(|a, b| a.t.total_cmp(&b.t));
         Ok(out)
     }
 
-    /// Drill a round hole of `radius` into the solid from planar face `face`, perpendicular to it, with its axis through `centre`
-    /// (projected onto the face plane). `depth: None` goes through every wall the axis meets; `Some(d)` stops at depth `d` (a flat
-    /// bottom, or through if the depth reaches the far face). The new faces are appended after the existing ones.
+    /// The start of a tool on `face` near `centre`: the point on the face, its outward unit normal, and the tool's x direction
+    /// when the face fixes it. A flat face takes the projection of `centre`; a cylinder face the radial line through it.
+    fn start(&self, face: usize, centre: V3) -> Result<(V3, V3, Option<V3>), String> {
+        match self.faces.get(face).map(|f| &f.surface) {
+            Some(Surface::Cylinder { .. }) => {
+                let (p0, n, x0) = self.cylinder_start(face, centre)?;
+                Ok((p0, n, Some(x0)))
+            }
+            _ => {
+                let (origin, n) = self.planar(face)?;
+                Ok((add(centre, mul(n, -dot(sub(centre, origin), n))), n, None))
+            }
+        }
+    }
+
+    /// The start section of a tool on `face`: a circle on a flat face (it must lie inside the face), the saddle on a cylinder
+    /// face (its footprint inside the face). Also the greatest height of the surface above the tool's base along the tool's
+    /// direction (0 for a flat face): a hole's flat bottom or a boss's top must lie beyond it.
+    fn start_section(&self, face: usize, tool: &Tool, x0: V3, what: &str, tol: f64) -> Result<(Section, f64), String> {
+        match Host::of(&self.faces[face]) {
+            None => match fit(self, &self.faces[face], tool.base, tool.radius, tol) {
+                Fit::Inside => Ok((Section::Plane, 0.0)),
+                _ => Err(format!("the {what} does not lie inside the flat face")),
+            },
+            Some(host) => {
+                let roots = host.axis_roots(tool).ok_or_else(|| format!("the {what}'s axis does not meet cylinder face {face}: not supported by the native modeller"))?;
+                // the root at the start point is the one nearest 0
+                let sigma = if roots[0].abs() <= roots[1].abs() { -1.0 } else { 1.0 };
+                let saddle = Saddle { host: &host, tool, x0, sigma };
+                let points = saddle.footprint().map_err(|e| format!("the {what}: {e}"))?;
+                match self.fit_cylinder_face(face, &points, tol)? {
+                    Fit::Inside => {}
+                    _ => return Err(format!("the {what} does not lie inside the cylinder face (it meets an edge, the seam, or another hole)")),
+                }
+                let [_, hi] = saddle.heights()?;
+                Ok((Section::Cylinder { face, sigma }, hi))
+            }
+        }
+    }
+
+    /// Drill a round hole of `radius` into the solid from face `face` (flat, or a cylinder: the hole is then radial through the
+    /// point of the cylinder nearest `centre`), perpendicular to it, with its axis through `centre` (projected onto the face).
+    /// `depth: None` goes through every wall the axis meets; `Some(d)` stops at depth `d` measured along the axis from the
+    /// start point (a flat bottom, or through if the depth reaches the far face). The new faces are appended after the existing ones.
     pub fn drill(&self, face: usize, centre: V3, radius: f64, depth: Option<f64>) -> Result<NativeBrep, String> {
         if !(radius.is_finite() && radius > 0.0) {
             return Err("the hole radius must be positive".into());
@@ -305,36 +426,37 @@ impl NativeBrep {
         if depth.is_some_and(|d| !(d.is_finite() && d > 0.0)) {
             return Err("the hole depth must be positive".into());
         }
-        let (origin, n) = self.planar(face)?;
+        let (p0, n, x_hint) = self.start(face, centre)?;
         let tol = self.scale_tol();
         let axis = mul(n, -1.0);
-        let p0 = add(centre, mul(n, -dot(sub(centre, origin), n)));
         let (lo, hi) = self.bounds();
         let length = depth.unwrap_or(norm(sub(hi, lo)) * 1.5 + 1.0);
         let tool = Tool { base: p0, axis, radius, length };
-        match fit(self, &self.faces[face], p0, radius, tol) {
-            Fit::Inside => {}
-            _ => return Err("the hole does not lie inside the flat face".into()),
+        let x0 = x_hint.unwrap_or_else(|| perpendicular(axis));
+        let (first, rise) = self.start_section(face, &tool, x0, "hole", tol)?;
+        if let Some(d) = depth {
+            if d <= rise + tol {
+                return Err(format!("the hole is shallower ({d}) than the cylinder's curve across it ({rise}): its flat bottom would lie above the surface"));
+            }
         }
         let cross = self.crossings(face, &tool, p0, tol)?;
         let mut out = self.clone();
-        let x0 = perpendicular(axis);
-        // `segment` is the start (t, circle edge) of the stretch of material the hole is currently in; None while it crosses a void.
-        let e0 = out.circle_edge(0.0, &tool, x0);
+        // `segment` is the start (t, section edge) of the stretch of material the hole is currently in; None while it crosses a void.
+        let e0 = out.section_edge(&tool, x0, first, 0.0)?;
         // The start face is entered, so its hole loop runs counter-clockwise about the axis (clockwise about its own normal).
         out.faces[face].holes.push(vec![Use { edge: e0, forward: true }]);
         let mut segment = Some((0.0, e0));
-        for (t, g, exits) in &cross {
-            if *exits != segment.is_some() {
-                return Err(format!("face {g} does not alternate with the material along the axis: the solid is not a consistent shell here"));
+        for c in &cross {
+            if c.exits != segment.is_some() {
+                return Err(format!("face {} does not alternate with the material along the axis: the solid is not a consistent shell here", c.face));
             }
-            let e = out.circle_edge(*t, &tool, x0);
+            let e = out.section_edge(&tool, x0, c.section, c.t)?;
             if let Some((s, es)) = segment.take() {
                 out.wall(&tool, x0, es, e, s, false);
-                out.faces[*g].holes.push(vec![Use { edge: e, forward: false }]);
+                out.faces[c.face].holes.push(vec![Use { edge: e, forward: false }]);
             } else {
-                out.faces[*g].holes.push(vec![Use { edge: e, forward: true }]);
-                segment = Some((*t, e));
+                out.faces[c.face].holes.push(vec![Use { edge: e, forward: true }]);
+                segment = Some((c.t, e));
             }
         }
         if let Some((s, es)) = segment {
@@ -351,25 +473,25 @@ impl NativeBrep {
         Ok(out)
     }
 
-    /// Stand a round boss of `radius` and `height` on planar face `face`, its axis through `centre` (projected onto the plane).
+    /// Stand a round boss of `radius` and `height` on face `face` (flat, or a cylinder: radial, its height measured along the
+    /// axis from the point of the cylinder nearest `centre`), its axis through `centre` (projected onto the face).
     pub fn boss(&self, face: usize, centre: V3, radius: f64, height: f64) -> Result<NativeBrep, String> {
         if !(radius.is_finite() && radius > 0.0 && height.is_finite() && height > 0.0) {
             return Err("the boss radius and height must be positive".into());
         }
-        let (origin, n) = self.planar(face)?;
+        let (p0, n, x_hint) = self.start(face, centre)?;
         let tol = self.scale_tol();
-        let p0 = add(centre, mul(n, -dot(sub(centre, origin), n)));
         let tool = Tool { base: p0, axis: n, radius, length: height };
-        match fit(self, &self.faces[face], p0, radius, tol) {
-            Fit::Inside => {}
-            _ => return Err("the boss does not lie inside the flat face".into()),
+        let x0 = x_hint.unwrap_or_else(|| perpendicular(n));
+        let (first, rise) = self.start_section(face, &tool, x0, "boss", tol)?;
+        if height <= rise + tol {
+            return Err(format!("the boss is lower ({height}) than the cylinder's curve across it ({rise}): its top would lie below the surface"));
         }
-        if let Some((t, g, _)) = self.crossings(face, &tool, p0, tol)?.first() {
-            return Err(format!("the boss would meet face {g} at height {t}"));
+        if let Some(c) = self.crossings(face, &tool, p0, tol)?.first() {
+            return Err(format!("the boss would meet face {} at height {}", c.face, c.t));
         }
         let mut out = self.clone();
-        let x0 = perpendicular(n);
-        let base = out.circle_edge(0.0, &tool, x0);
+        let base = out.section_edge(&tool, x0, first, 0.0)?;
         let top = out.circle_edge(height, &tool, x0);
         out.faces[face].holes.push(vec![Use { edge: base, forward: false }]);
         out.wall(&tool, x0, base, top, 0.0, true);

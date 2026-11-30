@@ -53,7 +53,9 @@ fn a_native_cube_becomes_a_problem_and_gets_a_boss_a_hole_and_fillets_with_the_e
     // Refusals say why.
     assert!(q.apply_solid_op(&SolidOp::Hole { face: 99, diameter: 1.0 }).unwrap_err().contains("no face99"));
     let curved = (1..=26).find(|f| flat_face(cache_of(&q), *f).is_err()).unwrap();
-    assert!(q.apply_solid_op(&SolidOp::Hole { face: curved, diameter: 1.0 }).unwrap_err().contains("flat"));
+    // an edge fillet is a cylinder: a hole of 1 does not fit inside it (it would meet the face's edges), and says so
+    let e = q.apply_solid_op(&SolidOp::Hole { face: curved, diameter: 1.0 }).unwrap_err();
+    assert!(e.contains("cylind") || e.contains("flat or cylindrical"), "{e}");
     assert!(cube().apply_solid_op(&SolidOp::Fillet { radius: -1.0 }).unwrap_err().contains("positive"));
     assert!(cube().apply_solid_op(&SolidOp::Hole { face: top, diameter: 20.0 }).is_err(), "wider than the face");
 }
@@ -114,10 +116,10 @@ fn a_native_refusal_names_the_face_as_the_editor_does() {
     assert!(e.starts_with("the edges cannot be filleted: face") && e.contains("has a hole"), "{e}");
     let (_, n) = flat_face(&cache, named(&e)).unwrap();
     assert!((n[2].abs() - 1.0).abs() < 1e-9, "{e}: {n:?}");
-    // A hole across the first one's axis may touch its wall, the only curved face.
+    // A hole across the first one's axis meets its wall, the only curved face, in a curve that cuts across the wall's seam.
     let side = face_with_normal(&p, [1., 0., 0.]);
     let e = apply_op_native(&step, &cache, &SolidOp::Hole { face: side, diameter: 1.0 }).unwrap_err();
-    assert!(e.starts_with("this hole cannot be cut:") && e.contains("may touch"), "{e}");
+    assert!(e.starts_with("this hole cannot be cut:") && e.contains("cylinder face"), "{e}");
     assert!(flat_face(&cache, named(&e)).unwrap_err().contains("curved"), "{e}");
 }
 
@@ -181,11 +183,39 @@ fn every_native_edit_of_every_fixture_succeeds_or_says_why() {
                     edited += 1;
                 }
                 Ok(Err(e)) => {
-                    assert!(e.starts_with("this ") || e.starts_with("the edges cannot be") || e.contains("pick a flat face"), "{name} {op:?}: {e}");
+                    assert!(e.starts_with("this ") || e.starts_with("the edges cannot be") || e.contains("pick a flat face") || e.contains("work on flat and cylindrical faces"), "{name} {op:?}: {e}");
                     refused += 1;
                 }
             }
         }
     }
     assert!(edited >= 10 && refused >= 50, "{edited} edited, {refused} refused");
+}
+
+/// A hole and a boss on a cylinder face through the editor entry point: the face is found by where its vertices lie, the spot is
+/// the middle of the face (a quarter turn from the seam), and the volumes are the closed forms of two cylinders crossing.
+/// `docs/issue-46-phase-186.md`.
+#[test]
+fn the_editor_drills_and_builds_on_a_cylinder_face() {
+    let text = NativeBrep::cylinder_z([0., 0., 0.], 10., 20.).unwrap().to_step_text();
+    let mut p = Problem::from_step("Rod", &text).unwrap();
+    let cylinder = (1..=cache_of(&p).face_names().len()).find(|f| flat_face(cache_of(&p), *f).is_err()).expect("the side");
+    let simpson = |f: &dyn Fn(f64) -> f64| {
+        let n = 4000;
+        let h = PI / n as f64;
+        (0..=n).map(|i| f(-PI / 2. + h * i as f64) * if i == 0 || i == n { 1. } else if i % 2 == 1 { 4. } else { 2. }).sum::<f64>() * h / 3.
+    };
+    let (big, r) = (10.0f64, 3.0f64);
+    let crossing = simpson(&|u: f64| 4. * (big * big - (r * u.sin()).powi(2)).sqrt() * r * r * u.cos().powi(2));
+    let mut q = p.clone();
+    q.apply_solid_op(&SolidOp::Hole { face: cylinder, diameter: 6.0 }).unwrap_or_else(|e| panic!("{e}"));
+    let want = PI * 100. * 20. - crossing;
+    let v = solid_surface(&q).unwrap().volume();
+    assert!((v / want - 1.).abs() < 3e-3, "{v} vs {want}");
+    p.apply_solid_op(&SolidOp::Boss { face: cylinder, diameter: 4.0, height: 3.0 }).unwrap_or_else(|e| panic!("{e}"));
+    // the boss stands from the surface (R - sqrt(R^2 - x^2) below its axis point) to height 3
+    let boss = simpson(&|u: f64| 2. * 2. * u.cos() * (3. + big - (big * big - (2. * u.sin()).powi(2)).sqrt()) * 2. * u.cos());
+    let want = PI * 100. * 20. + boss;
+    let v = solid_surface(&p).unwrap().volume();
+    assert!((v / want - 1.).abs() < 3e-3, "{v} vs {want}");
 }
