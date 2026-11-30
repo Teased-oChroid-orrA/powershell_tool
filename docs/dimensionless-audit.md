@@ -59,7 +59,7 @@ time and mesh size only (a counts probe over `fea-core::NlSolution` is part of t
 | FEA Workbench "Plate with a hole" (`fea-problem::solve`, adaptive hybrid mesh) | template | 1487 nodes, 94 ms, peak von Mises 3.198e4 psi | mm / MPa 1553 nodes, 3.291e4; (1e-3, 1e6) 1551 nodes, 3.260e4; dimensionless 1620 nodes, 3.251e4 | **the mesh depends on the units** (node counts differ by 9 %) and the peak stress by up to **2.9 %** at the same 2 % ZZ target: a result that depends on the unit system is a defect, not a discretisation detail |
 | FEA Workbench "Thick cylinder (axisymmetric)" | template | 96 nodes, 5 ms | identical node counts and peak stress to 1e-6 | scale-exact in practice |
 | FEA Workbench "Pin-loaded lug" | template | 1832 nodes, 24 ms | 1851 / 1824 / 1832 nodes | mesh differs by 1 %; cost the same |
-| FEA Workbench "Lug with an eccentric bushing" (contact fit, 3 adaptive passes) | template | 3511 nodes, solve **14.3 s** | mm / MPa 13.0 s; **(1e-3, 1e6): 103.4 s (7.2x)**; dimensionless 23.2 s; equilibrium 1.9e-5 at every scale; peak von Mises within 0.07 % | the contact solve costs **7x more** in a metre / kPa-like system with the same mesh size (3511 nodes) and the same answer, so something in the bushed path is unit-dependent (hypothesis, not proven: an absolute literal in `fea-problem/src/solve.rs` such as the weak ground spring `1e-9 * E * (thickness or 1.0)` at `:796,:938`, or a Newton / outer tolerance reading an absolute quantity; find it with `NlSolution` factorisation counts before changing anything). The dimensionless variant was not faster in this single noisy run: do not claim a speed-up from it |
+| FEA Workbench "Lug with an eccentric bushing" (contact fit, 3 adaptive passes; **root cause found and fixed in `fea-core/src/contact.rs`: the contact tangent's finite-difference step was `1e-6 (1 + |x|)`; counts below are before the fix**) | template | 3511 nodes, solve **14.3 s** | mm / MPa 13.0 s; **(1e-3, 1e6): 103.4 s (7.2x)**; dimensionless 23.2 s; equilibrium 1.9e-5 at every scale; peak von Mises within 0.07 % | the contact solve costs **7x more** in a metre / kPa-like system with the same mesh size (3511 nodes) and the same answer, so something in the bushed path is unit-dependent (hypothesis, not proven: an absolute literal in `fea-problem/src/solve.rs` such as the weak ground spring `1e-9 * E * (thickness or 1.0)` at `:796,:938`, or a Newton / outer tolerance reading an absolute quantity; find it with `NlSolution` factorisation counts before changing anything). The dimensionless variant was not faster in this single noisy run: do not claim a speed-up from it |
 | Eccentric bushing | already dimensionless | 782 s against 736 s for the verification suite when scaled (`eccentric-bushing/AGENTS.md`) | | scaling removed the one absolute constant that mattered (a 0.5 lbf floor) and did not change speed |
 | Plate Edge, Thread contact | already dimensionless | | | done; see their docs |
 
@@ -241,3 +241,18 @@ conversion belongs: the UI needs no change when a solver converts internally. No
 
 **Next wave (queued, wait for the manager): `lug-solver` and Plate Edge files (3D-evidence session), `fea-problem` and the native
 editor (load-cases session). `solid-kernel` is out of scope (see above).**
+
+
+## Measured follow-up: the bushed lug (2026-11-30)
+
+Factorisations per adaptive pass (fit / loaded), same case, `fea-core` before and after the relative finite-difference step:
+
+| Scale | before | after |
+|---|---|---|
+| inch / psi | 29, 23, 22 / 40, 45, 44 | 22, 17, 18 / 39, 45, 43 |
+| lengths x 1e-3 | 121, 118, 130 / 191, 279, 533 (one pass needed 20 steps and 2 cuts) | 22, 17, 19 / 38, 46, 49 |
+| lengths x 1e3 | 19, 15, 16 / 38, 42, 49 | not rerun |
+| dimensionless (lengths / extent, moduli / E) | 51, 45, 45 / 58, 78, 72 | 22, 17, 18 / 39, 45, 43 (identical to inch / psi) |
+| moduli x 1e6, x 1e-6 | identical to inch / psi | not rerun |
+
+So the cost depended on the **length** scale only, through an absolute `1` in the finite-difference step; the peak von Mises agrees to 2e-6 after the fix (it is a convergence aid, not part of the answer). The earlier hypothesis (the weak ground spring `1e-9 E t`) was wrong: that spring is dimensionally consistent for plane problems.
