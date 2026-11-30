@@ -20,6 +20,23 @@ case with all lengths x `k`, all stresses (moduli, strengths, pressures) x `s`, 
 x `k`; the outputs divided back must equal the base case. Probe sources are kept in the session notes folder, not committed
 (each conversion PR commits its own as a regression test).
 
+## Status (2026-11-30)
+
+| Crate / area | State | PR |
+|---|---|---|
+| `bushing-solver::compute` | converted (wrapper, unit problem, relative floors) | #400 |
+| `mechanics-core` shared `Scale` | added; `lame` floors relative | #400, #405 |
+| `fastened-joint-solver` preload torque root | converted (relative bracket and tolerance) | #402 |
+| `fea-core` contact tangent FD step | converted (3-10x fewer factorisations at small scale) | #403 |
+| `pressure-vessel-solver` (+ `lame`, thermal, bisection tolerances) | converted | #405 |
+| `eccentric-bushing` | was done; stress-scaling test added | #408 |
+| `edge-check` legacy estimate path | probed scale-exact, test added, no conversion needed | #409 |
+| `fea-problem` Members planarity, outline corners; units test helper | fixed (two small-scale defects) / test helper corrected | #410, #407 |
+| `lug-solver`, Plate Edge files | queued (3D-evidence session) | not started |
+| `fea-problem` solve paths beyond the above, native editor | queued (load-cases session / owner approval) | not started |
+| `solid-kernel` | out of scope (curved-CAD session) | n/a |
+| `fea-core` kernel floors (`nonlinear.rs:1428`, `dynamics.rs:508,646`, `contact.rs:555`, ...) | **reviewed, left**: each is an acceptance floor that only adds a tiny absolute escape beside a relative test (`rn < 1e-14 max(scale, 1)` next to `rn <= tol * scale`; `1e-12 max(|a_j|, 1)` next to a relative breakdown test), so it cannot change a result that is not already converged to 1e-14 of its scale; the one floor that did change cost (the contact FD step) is fixed | n/a |
+
 ## Classes used below
 
 | Class | Meaning |
@@ -56,7 +73,7 @@ time and mesh size only (a counts probe over `fea-core::NlSolution` is part of t
 | Preload torque-controlled root (`fastened-joint-solver/src/solve.rs:~435-441`, Brent on the preload, bracket `hi = max(1, torque)`, tolerance `1e-9 * hi.max(1)`) | bolt case of the unit tests, torque `40 000 k^3 s` | base (N mm): 0 doublings, 1 Brent iteration (`hi` = 4e4) | in / psi (k = 1/25.4): **3 doublings, 2 iterations**; k = 1e-3: 2 iterations (`hi` floored to 1); k = 1e-5: **31 iterations** (true root ~4e-11 against `hi = 1`); k = 1e3, k = 2: 1 iteration | iteration count depends on the unit system through the absolute torque floor; the answer is unchanged (1e-15). Cost is trivial per solve but the Uncertainty and Monte Carlo engines call it thousands of times |
 | Bushing (`bushing-solver`) | closed form | no iteration | no iteration | efficiency n/a; benefit is correctness at small scale only |
 | Pressure Vessel Lame, margins, thickness bisection, junction FE | `tests/junction.rs`-like case | thickness bisection brackets are relative; junction: one linear solve, 3078 dofs | identical dofs at every scale | no unit dependence measured |
-| FEA Workbench "Plate with a hole" (`fea-problem::solve`, adaptive hybrid mesh) | template | 1487 nodes, 94 ms, peak von Mises 3.198e4 psi | mm / MPa 1553 nodes, 3.291e4; (1e-3, 1e6) 1551 nodes, 3.260e4; dimensionless 1620 nodes, 3.251e4 | **the mesh depends on the units** (node counts differ by 9 %) and the peak stress by up to **2.9 %** at the same 2 % ZZ target: a result that depends on the unit system is a defect, not a discretisation detail |
+| FEA Workbench "Plate with a hole" (`fea-problem::solve`, adaptive hybrid mesh) | template | 1487 nodes, 94 ms, peak von Mises 3.198e4 psi | **withdrawn:** the rescaled variants of this row moved geometry but not the point support at (0, 2) (probe defect, see "Mesh dependence on units: corrected") | not a unit dependence |
 | FEA Workbench "Thick cylinder (axisymmetric)" | template | 96 nodes, 5 ms | identical node counts and peak stress to 1e-6 | scale-exact in practice |
 | FEA Workbench "Pin-loaded lug" | template | 1832 nodes, 24 ms | 1851 / 1824 / 1832 nodes | mesh differs by 1 %; cost the same |
 | FEA Workbench "Lug with an eccentric bushing" (contact fit, 3 adaptive passes; **root cause found and fixed in `fea-core/src/contact.rs`: the contact tangent's finite-difference step was `1e-6 (1 + |x|)`; counts below are before the fix**) | template | 3511 nodes, solve **14.3 s** | mm / MPa 13.0 s; **(1e-3, 1e6): 103.4 s (7.2x)**; dimensionless 23.2 s; equilibrium 1.9e-5 at every scale; peak von Mises within 0.07 % | the contact solve costs **7x more** in a metre / kPa-like system with the same mesh size (3511 nodes) and the same answer, so something in the bushed path is unit-dependent (hypothesis, not proven: an absolute literal in `fea-problem/src/solve.rs` such as the weak ground spring `1e-9 * E * (thickness or 1.0)` at `:796,:938`, or a Newton / outer tolerance reading an absolute quantity; find it with `NlSolution` factorisation counts before changing anything). The dimensionless variant was not faster in this single noisy run: do not claim a speed-up from it |
@@ -66,8 +83,8 @@ time and mesh size only (a counts probe over `fea-core::NlSolution` is part of t
 **Priority by measured benefit** (replaces "crate order alone"; the `bushing-solver` PR stays first as agreed with the manager
 because it is small, closes the only proven correctness failure and unblocks the adaptive-passes session):
 
-1. `fea-problem` bushed / contact solves (7x unit-dependent cost, unit-dependent mesh and peak stress): queued with the
-   load-cases session; first step there is a counts probe, then the absolute literal.
+1. `fea-problem` bushed / contact solves (7x unit-dependent cost): **done** in `fea-core` (#403, contact finite-difference step);
+   the mesh "dependence" first reported here was a probe defect (see "Mesh dependence on units: corrected").
 2. `fastened-joint-solver` preload root (iteration count 1 / 2 / 31 across unit systems, called thousands of times by the
    uncertainty engines): small, no solver risk.
 3. `bushing-solver` (proven wrong results between k = 1e-3 (exact) and k = 1e-4 (fails); no iterations to save).
@@ -132,6 +149,8 @@ open: (1) a scaling test for stresses (a modulus x `s` case, forces x `s`); only
 `fea-core` floors. Size: small (one test, one dedupe).
 
 ### `edge-check` (STEP 2 PR 5, "remaining")
+
+Status (2026-11-30): **probed, no conversion needed.** `tests/estimate_scaling.rs` runs the shared estimate (`runner::run`, `estimate`, `matrix`, the stress, allowable, analytic, plane-stress FE models, and with `deep` the contact FE of a bare pin) with lengths x k and stresses / load x s and finds every margin, capacity and minimum edge distance scale-exact to 1e-9 (9e-8 at k = 1e-5, the bisection tolerance of the edge search) for k from 1e-5 to 1e3 and s from 0.01 to 7 (the deep run varies the length only: the bare pin's steel is a material constant). The `max(1.0)` floors listed below never bound at k = 1e-5. The table below is the reading-only classification.
 
 | Entry point | Units enter | Unit-free? | Dimensional constants / absolute tolerances | Test | Boundary | Risk |
 |---|---|---|---|---|---|---|
@@ -272,22 +291,27 @@ model-relative as they are unless a probe shows a unit dependence. Rows added:
 
 | Area | Entry points | Unit-free? | Dimensional constants / absolute floors | Scaling test / probe | Efficiency / finding | Risk, size |
 |---|---|---|---|---|---|---|
-| Native Solid / FEA editor: 2D sketch to mesh | `fea-problem/src/build.rs`, `problem.rs` (sketch, outlines), `fea-core::{geometry, delaunay, meshing::{hybrid, partition, predictor}}` | **Unstructured (Delaunay) path: yes** (measured, below). **Hybrid path: no.** | `problem.rs:164` spline knot `.max(1e-12)`; `fea-core/src/generate.rs:232,271` `|param - target| < 1e-12`; `meshing/boundary_repair.rs:257` `EPS = 1e-9` and `smooth.rs:57` `< 1e-12` (lengths); the rest of the mesher is relative (`1e-9 diag`, `1e-6 h`, `1e-8 diag` snaps); `delaunay.rs:704` and `hybrid.rs:272` take `ceil()` / `round()` of length ratios that are exact integers in some unit systems | `fea-problem/tests/problems.rs::the_solution_does_not_depend_on_the_units` (1e-2 only) | **measured below** | medium |
+| Native Solid / FEA editor: 2D sketch to mesh | `fea-problem/src/build.rs`, `problem.rs` (sketch, outlines), `fea-core::{geometry, delaunay, meshing::{hybrid, partition, predictor}}` | **Yes: bit-identical under power-of-two scaling, both strategies** (measured, below); other scales differ by round-off sensitivity of discrete decisions | `problem.rs:164` spline knot `.max(1e-12)`; `fea-core/src/generate.rs:232,271` `|param - target| < 1e-12`; `meshing/boundary_repair.rs:257` `EPS = 1e-9` and `smooth.rs:57` `< 1e-12` (lengths); the rest of the mesher is relative (`1e-9 diag`, `1e-6 h`, `1e-8 diag` snaps); `delaunay.rs:704` and `hybrid.rs:272` take `ceil()` / `round()` of length ratios that are exact integers in some unit systems | `fea-problem/tests/problems.rs::the_solution_does_not_depend_on_the_units` (1e-2 only) | mesh counts differ by round-off between unit systems, results agree to 4e-4 at a 0.5 % target (below) | no change proposed |
 | Members (truss, frame) | `fea-problem/src/members.rs`, `fea-core::structural` | yes | `members.rs:252` `reach.max(1.0)` (the planarity tolerance `1e-9 reach` becomes absolute below a model of size 1); `RESIDUAL_LIMIT 1e-8`, `BALANCE_LIMIT 1e-6` are ratios | `members.rs::tiny_and_huge_unit_systems_solve_with_the_same_relative_accuracy` (SI against mm / MPa, 1e-9) | no iteration (linear) | trivial: the floor is a planarity check |
 | Thermal studies (steady heat + thermal stress) | `fea-problem/src/thermal.rs`, `fea-core/src/thermal.rs` | yes in form (`solve_heat_steady(.., 1e-10)` is relative; residual and balance errors divide by flow scales) | none absolute found; temperatures are a separate dimension (absolute F / C conversion is in `units.rs`, correct) | `units.rs::thermal_units_convert_absolute_temperatures_and_heat_dimensions` | not probed | none expected |
 | Load cases, combinations, envelopes (#401) | `fea-problem/src/cases.rs`, `solve.rs` case sets, `tests/case_set.rs` | yes: factors are dimensionless; superposition is linear | none | `tests/case_set.rs` (existing) | not probed | none |
 | Material Lookup | `app-tui/src/toolboxes/material_lookup`, `mechanics-core::{materials, handbook}` | data and display: ksi / in / microstrain per degF library; `fbru_at_edge_ratio` is a ratio | `ksi -> psi` factors at display and input | n/a | n/a | the shared `Material` psi accessor (cross-cutting finding 3) is the only change |
 | Search | `search-core`, `native-search` | n/a (no physical computation) | | | | out of scope |
 
-### Mesh dependence on units (measured, `Plate with a hole`, single mesh, no adaptive passes)
+### Mesh dependence on units: corrected (2026-11-30)
 
-The same problem with all lengths x `a`, moduli x `b` (the `fea-problem/tests/problems.rs::rescaled` transformation; probe
-kept in the session notes, not committed):
+**Retraction.** The earlier claims in this document that the Hybrid mesher is not scale-covariant, that the plate's mesh and peak
+stress "depend on the units" by up to 2.9 %, and that an absolute constant hides in `fea-core/src/meshing/*`, came from a defect
+of the probe: the test helper `rescaled` in `fea-problem/tests/problems.rs` scaled the geometry, loads and moduli but **not the
+coordinates of point supports and point loads**. The plate template has a point support at (0, 2); in a rescaled problem it stayed
+at (0, 2) and moved the refinement box (`feature_points`), so the mesh really did change. With the helper fixed (scaled `Point`
+coordinates and prescribed displacements, `Load::Point` forces), measured on `Plate with a hole`, single mesh, no adaptive pass:
 
-| Strategy | inch / psi | L x 2^10 | L x 2^-10 (E x 2^20 changes nothing) | L x 1e3 | L x 1.0000001 | mm / MPa |
-|---|---|---|---|---|---|---|
-| Unstructured (Delaunay) nodes | 10171 | 10171 | 10171 | 10114 | 9991 | not run |
-| Hybrid nodes (the default) | 2011 | 2176 | 1952 | 2184 | 2287 | 2231 |
+| Scale | inch / psi | L x 2^10 | L x 2^-10 | mm / MPa | L x 1e-3 |
+|---|---|---|---|---|---|
+| Hybrid nodes | 2011 | 2011 | 2011 | 2361 | 2312 |
+| same, `hole_factor 1` | 992 | 992 | 992 | 1375 | 1232 |
+| Unstructured nodes | 10171 | 10171 | 10171 | not run | 9991 at L x 1.0000001 |
 
 - Scaling by a **power of two is exact in floating point**, so any difference there is an absolute constant, not round-off.
   The Unstructured path is bit-identical under power-of-two scaling and moves 0.6 % to 2 % under a 1e-7 relative scale change (the
@@ -316,3 +340,16 @@ kept in the session notes, not committed):
   model's units (plane problems use the thickness, which is consistent), so a 3D model of size 1e-3 gets a spring 1000x stiffer relative to
   its elements than intended; it only holds the bushing body in place and is checked against `ground_leak`, so the effect is expected at
   round-off, but it should be a model length (the mesh bounding-box diagonal) once a 3D scaling probe exists.
+
+Powers of two (exact in floating point) give the identical mesh: the meshers contain **no absolute constant**. Other scales give a
+different mesh because discrete decisions (Delaunay ties, cell merges, `ceil` / `round` of length ratios) break differently under
+round-off; the peak stress on the single mesh stays within 0.1 %, and at a 0.5 % ZZ target the answers agree to 4e-4 (von Mises)
+over the plate, the thick cylinder and the bushed lug in `the_solution_does_not_depend_on_the_units` (tolerance tightened from
+1e-2 / 2e-2 to 2e-3). At the default 2 % target the plate's peak differs by 3 % between unit systems because it sits at the point
+support, a singularity whose value follows the mesh: that is discretisation, not units.
+
+Tried and not kept: a `1e-9` relative tolerance on the `ceil` / `round` of integer length ratios (`delaunay.rs:704`,
+`predictor.rs:85`, `hybrid.rs:272`) and on the line-merge tie (`partition.rs::merge_lines`): each moves the mesh counts (mm: 2361 to
+1991, L x 1e-3: 2312 to 2161) without making the unit systems agree, so the meshing stays as it is (round-off sensitivity of discrete
+decisions is inherent to Delaunay refinement; a deterministic tie-break would need a symmetric-geometry canonicalisation, not
+a tolerance). The earlier row of the editor-pipeline table that says the Hybrid path is not scale-covariant is withdrawn.
