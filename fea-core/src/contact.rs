@@ -1657,7 +1657,9 @@ impl ContactSet {
                         let (mut rpn, mut rmn) = (vec![0.0; nv], vec![0.0; nv]);
                         let pair = want_defect && out.slip;
                         for j in 0..nv {
-                            let h = 1e-6 * (1.0 + v[j].abs());
+                            // Relative to the model: `margin` is a few faces of this interface (an absolute 1 here made a model
+                            // of size 1e-3 differentiate with a step of a tenth of a face, 3-10x the factorisations).
+                            let h = 1e-6 * (margin + v[j].abs());
                             let (mut vp, mut vm) = (v.clone(), v.clone());
                             vp[j] += h;
                             vm[j] -= h;
