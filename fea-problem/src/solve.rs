@@ -120,6 +120,7 @@ pub struct PlasticSummary {
     pub newton_iterations: usize,
 }
 
+#[derive(Clone)]
 pub struct Solved {
     pub problem: Problem,
     pub model: Model,
@@ -177,7 +178,7 @@ fn elastic_strain(s: &[f64; 6], e: f64, nu: f64) -> [f64; 6] {
 /// Young's modulus and Poisson ratio at every node, for the strain fields: the material of the element block that owns the node
 /// (the problem's `material` for a node no block uses). A node shared by two materials (the bonded regions of a sketch) takes the
 /// last block's; the bodies of an assembly share no node, so each reads its own.
-fn node_moduli(p: &Problem, mesh: &Mesh) -> Vec<(f64, f64)> {
+pub(crate) fn node_moduli(p: &Problem, mesh: &Mesh) -> Vec<(f64, f64)> {
     let mut out = vec![(p.material.e, p.material.nu); mesh.nodes.len()];
     for blk in &mesh.blocks {
         for &n in &blk.conn {
@@ -187,7 +188,7 @@ fn node_moduli(p: &Problem, mesh: &Mesh) -> Vec<(f64, f64)> {
     out
 }
 
-fn field_values(d: usize, u: &[f64], nodal: &[[f64; 6]], field: Field, moduli: &[(f64, f64)]) -> Vec<f64> {
+pub(crate) fn field_values(d: usize, u: &[f64], nodal: &[[f64; 6]], field: Field, moduli: &[(f64, f64)]) -> Vec<f64> {
     nodal
         .iter()
         .enumerate()

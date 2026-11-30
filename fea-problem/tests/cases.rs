@@ -82,3 +82,42 @@ fn cases_round_trip_through_json() {
     assert_eq!(q.active_case, 1);
     let _: LoadCase = q.cases[0].clone();
 }
+
+#[test]
+fn combinations_round_trip_follow_the_cases_and_leave_an_old_file_unchanged() {
+    let mut p = plate();
+    assert!(!p.to_json().unwrap().contains("combinations"), "an old file stays byte-compatible");
+    p.add_case("B");
+    p.add_case("C");
+    let mut c = fea_problem::CaseCombination::new("1.4 B + 1.7 C");
+    c.set_factor(1, 1.4);
+    c.set_factor(2, 1.7);
+    c.set_factor(0, 0.0);
+    assert_eq!(c.terms, vec![(1, 1.4), (2, 1.7)], "a zero factor is no term");
+    p.combinations.push(c.clone());
+    p.combinations.push({ let mut d = fea_problem::CaseCombination::new("only C"); d.set_factor(2, 1.0); d });
+    let q = Problem::from_json(&p.to_json().unwrap()).unwrap();
+    assert_eq!(q.combinations, p.combinations);
+    assert!(q.case_features.is_empty(), "the mesh hint is derived, never saved");
+    // the solver sees a case without combinations, and the combination terms follow a removed case
+    assert!(p.resolved().combinations.is_empty());
+    p.remove_case(1);
+    assert_eq!(p.combinations.len(), 2);
+    assert_eq!(p.combinations[0].terms, vec![(1, 1.7)], "case C moved up to index 1");
+    p.remove_case(1);
+    assert!(p.combinations.is_empty() && p.cases.is_empty(), "one case left is no cases and no combinations");
+}
+
+#[test]
+fn a_case_keeps_the_mesh_refinement_of_the_point_loads_it_switches_off() {
+    let mut p = plate();
+    p.loads.push(Load::Point { x: 3.0, y: 1.0, z: 0.0, fx: 0.0, fy: -50.0, fz: 0.0 });
+    p.add_case("Without the point");
+    let last = p.cases.len() - 1;
+    p.cases[last].set_factor(2, 0.0);
+    let (mut a, mut b) = (p.clone(), p.clone());
+    (a.active_case, b.active_case) = (0, last);
+    let (sa, sb) = (solve(&a, None).unwrap(), solve(&b, None).unwrap());
+    assert_eq!(sa.model.mesh.nodes, sb.model.mesh.nodes, "both cases mesh with the point's refinement");
+    assert!(b.resolved().case_features.contains(&[3.0, 1.0]) && b.resolved().loads.len() == 2, "the point load is off in the case but still refines the mesh");
+}

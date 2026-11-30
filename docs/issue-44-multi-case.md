@@ -1,0 +1,49 @@
+# Issue #44 / #234: multi-case analysis (cases, combinations, envelopes, probe, section cut)
+
+Backlog items "Load cases: run all cases in one go and keep one result per case; combine cases with factors; compare results
+between cases" (#44) and "Load-case envelopes, result probe, section cut" (#234), 2026-11-29. Solver side first
+(`fea-problem`); the editor UI follows after the owner approves the layout.
+
+## Model
+- `Problem::combinations: Vec<CaseCombination>` (`name`, `terms: (case index, factor)`); factors are dimensionless. Removing a case
+  drops its terms and renumbers the rest; one case left clears them.
+- `case_set::solve_case_set` solves every case (a problem without cases is one entry), keeps a failing case's reason, then
+  every combination. `CaseSet::entries` = cases then combinations, each `Result<Data, String>`, `Data` = `Solved` or `Superposed`.
+- **Superposition is linear static only.** `Problem::superposition_refusal` names why not: thermal studies, bushings / contact
+  pairs / bolts / contact ties, elastic-plastic materials. `combination_refusal` adds: cases with different supports are
+  different structures; a prescribed displacement or a temperature change belongs to every case once, so the factors must
+  add to 1. A refused combination is *solved* as a load case of its own (`Problem::combined_case`: the factored loads, the
+  shared supports), never added.
+- Superposition adds `u` and the nodal stress; every derived field (von Mises, principal, strain) is computed from the sum
+  (the von Mises of a sum is not the sum of von Mises). Proof: `tests/case_set.rs` against a direct solve of the combined load
+  case, 2D and 3D, to 1e-9 of the field maximum.
+- **One mesh per problem.** The mesh predictor refines at Point supports/loads, so a case that switched one off used to mesh
+  differently from the others and nothing could be added or enveloped. `resolved()` now sets `Problem::case_features` (the
+  feature points of the whole problem, serde-skipped) and `build::feature_points` includes them. Cases still differing
+  (adaptive passes follow each case's own result) are refused node-by-node with a message naming the entries
+  (`case_set::same_mesh`).
+
+## Compare, envelope, probe, section
+- `CaseSet::difference(a, b, field)`: `a - b` node by node (for derived fields: the difference of the two fields).
+  `extremes_table(field)`: min / max with node and position per entry.
+- `CaseSet::envelope(field, entries)`: node min / max with the governing entry (first of equal values) and element min / max
+  (element value = mean of its nodal values; global element order = blocks in order). Ties to round-off have no meaningful
+  governing entry; tests compare governing entries only where one leads clearly.
+- `probe::Probe`: weights on nodes from a node, an element (mean of its nodes) or a point (the element's shape functions at the
+  point, via `fea_core::locate::Locator`; a node reads its own value to 1e-9). `CaseSet::probe_table` reads fields for every
+  entry. `probe::line_probes` samples a line (`None` where it leaves the model).
+- `section::Section::cut(mesh, Plane)`: 3D meshes. Each element's reference shape is split into tetrahedra, plane-crossing
+  edges are bisected on the isoparametric map (a curved quadratic element is cut where it really is), vertices keep the shape
+  functions, so any nodal field of any entry is a dot product (`Section::values`). A 2D (plane) model has no cut face: read it
+  along a line with `line_probes`.
+
+## Dimensionless
+All of it runs in the problem's own unit system (`Problem::units`); nothing here converts a unit, factors are pure numbers,
+tolerances are relative to the field or natural coordinates. Scaling tests: loads x k gives every envelope, difference,
+extreme and probe value x k with the same governing entries; node coordinates x k leave probe weights and section values
+unchanged and scale positions by k and the cut area by k^2.
+
+## Limits (stated)
+- Each case is a separate solve (no factorisation reuse across cases yet); nonlinear combinations are solved one after another.
+- A combination of cases with different supports is refused, not approximated.
+- The envelope is over the listed results (cases and combinations as discrete members), not over a continuous load range.

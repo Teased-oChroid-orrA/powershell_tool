@@ -1,6 +1,7 @@
 //! Load cases: which supports and loads act in a solve, and how strongly. A problem without cases solves every
 //! support and load as entered. With cases, `Problem::active_case` picks one; its entries start as "included at
 //! factor 1" (a support or load added later therefore joins every case), and a case records only its differences.
+use crate::build::feature_points;
 use crate::problem::{Load, Problem};
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,34 @@ pub struct LoadCase {
     /// `(index into Problem::loads, factor)` for every load whose factor is not 1 (0 switches it off).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub load_factors: Vec<(usize, f64)>,
+}
+
+/// A factored sum of load cases, `sum_k factor_k * case_k`: what a design combination (1.4 dead + 1.7 live) is. For a linear
+/// static problem it is the superposition of the case results; for any other problem it is solved as a load case of its own
+/// (`Problem::combined_case`), because contact, plasticity and prescribed temperatures do not superpose.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CaseCombination {
+    pub name: String,
+    /// `(index into Problem::cases, factor)`.
+    pub terms: Vec<(usize, f64)>,
+}
+
+impl CaseCombination {
+    pub fn new(name: &str) -> Self {
+        Self { name: name.to_string(), terms: Vec::new() }
+    }
+    /// The factor of `case` in this combination (0 when it is not a term).
+    pub fn factor(&self, case: usize) -> f64 {
+        self.terms.iter().filter(|(c, _)| *c == case).map(|(_, f)| f).sum()
+    }
+    /// Set the factor of `case`; 0 removes the term.
+    pub fn set_factor(&mut self, case: usize, factor: f64) {
+        self.terms.retain(|(c, _)| *c != case);
+        if factor != 0.0 {
+            self.terms.push((case, factor));
+            self.terms.sort_by_key(|(c, _)| *c);
+        }
+    }
 }
 
 impl LoadCase {
@@ -83,7 +112,10 @@ impl Problem {
         let Some(case) = self.case() else { return self.clone() };
         let mut p = self.clone();
         p.cases.clear();
+        p.combinations.clear();
         p.active_case = 0;
+        // A support or load a case switches off still refines the mesh, so every case meshes alike.
+        p.case_features = feature_points(self);
         p.supports = self.supports.iter().enumerate().filter(|(i, _)| case.support_on(*i)).map(|(_, s)| s.clone()).collect();
         p.loads = self.loads.iter().enumerate().filter(|(i, _)| case.factor(*i) != 0.0).map(|(i, l)| if case.factor(i) == 1.0 { l.clone() } else { l.scaled(case.factor(i)) }).collect();
         p
@@ -101,9 +133,15 @@ impl Problem {
     pub fn remove_case(&mut self, i: usize) {
         if i < self.cases.len() {
             self.cases.remove(i);
+            // A combination loses the removed case's term and renumbers the later ones; one left without a term is gone.
+            for c in &mut self.combinations {
+                c.terms = c.terms.iter().filter(|(k, _)| *k != i).map(|(k, f)| (if *k > i { k - 1 } else { *k }, *f)).collect();
+            }
+            self.combinations.retain(|c| !c.terms.is_empty());
             // A single case left is the plain problem again.
             if self.cases.len() <= 1 {
                 self.cases.clear();
+                self.combinations.clear();
             }
             self.active_case = self.active_case.min(self.cases.len().saturating_sub(1));
         }
