@@ -86,9 +86,12 @@ No child AGENTS.md. The active UI consumer is `app-tui`:
 Lamé or material types imports `mechanics_core::...` without a re-export shim.
 
 ## Contracts
-- **Imperial units only, unenforced by types**: `in`, `psi`/`ksi`, `lbf`, `°F` throughout
+- **Imperial units only at the API, unenforced by types**: `in`, `psi`/`ksi`, `lbf`, `°F` in and out
   (source: `Cargo.toml` module doc, "imperial units only for v1"). A metric value silently
-  produces a wrong-but-plausible number, not an error.
+  produces a wrong-but-plausible number, not an error. Inside `compute` everything is dimensionless (next bullet).
+  The separately public helpers (`geometry`, `countersink`, `tolerance`, `stackup`) still work in the caller's
+  inches with their own inch-valued floors (`1e-6`, `EPS = 1e-9`); only `compute` runs them on the unit problem.
+- **`compute` is dimensionless** (`src/dimensionless.rs`, `mechanics_core::scale::Scale`): lengths are divided by the nominal bore diameter and stresses / moduli / strengths by the housing modulus, `compute_core` (the physics) solves that unit problem, and only `dimensionless::dimensional` multiplies the result back to inch / psi / lbf. A new `BushingInputs` length, stress or force field must be scaled in `nondimensional`, and a new dimensional `BushingOutput` field converted in `dimensional` (the `..o` / `..input.clone()` tails silently pass anything you forget through unscaled; the field-for-field test `the_wrapper_reproduces_the_unscaled_solve_field_for_field` and the scaling test `a_geometrically_and_elastically_similar_case_gives_the_same_numbers` catch it only if the field is non-zero in their cases). Absolute floors inside `compute_core` (`FLOOR`) are fractions of the bore diameter, never inches; a note that quotes a length must multiply by `len_unit` (see `enforce_bore_band_for_target_in`). In the unit problem the `*_ksi` fields of a `Material` hold stress / E_housing[psi] (the solve multiplies by 1000). A case with no usable bore or modulus is solved unscaled. Measured: before this the solve was exact to 1e-13 for bores 1e-3..1e3 x the probe case but wrong at 5e-5 in (the `1e-6 in^2` area floor); see `docs/dimensionless-audit.md`.
 - **Every new `BushingInputs` field must default (`..Default::default()`) to reproduce the
   original straight-bushing-only behavior** (`BushingType::Straight`, `IdType::Straight`,
   `EnforcementPolicy::enabled = false`) - stated in `solve.rs`'s own doc comment, load-bearing
