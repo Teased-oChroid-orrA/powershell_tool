@@ -181,7 +181,7 @@ pub fn apply_op_native(step: &str, cache: &SolidCache, op: &SolidOp) -> Result<(
     let result = match *op {
         SolidOp::Fillet { radius } => {
             positive(radius, "fillet radius")?;
-            brep.fillet_all_convex(radius / scale).map_err(|e| refusal("the edges cannot be filleted", step, cache, e))?
+            brep.fillet_all(radius / scale).map_err(|e| refusal("the edges cannot be filleted", step, cache, e))?
         }
         SolidOp::Hole { face, diameter } => {
             positive(diameter, "hole diameter")?;

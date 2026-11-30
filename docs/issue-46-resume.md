@@ -138,3 +138,5 @@ The root `CLAUDE.md` now authorizes qualified PR creation, squash merge and shor
 **2026-11-30 closed spline bands scale-free (Phase 185, #396):** [Phase 185](issue-46-phase-185.md): #396 was already delivered by Phase 184; committed closed-band fixture and scale test (k = 1e-3..1e5) found and fixed absolute-mm constants in `SplineSurface`.
 
 **2026-11-30 holes and bosses on cylinders, spline/ellipse edge edits (Phase 186, #397):** [Phase 186](issue-46-phase-186.md): native `drill`/`boss` on cylinder faces (saddle curve as a measured C1 spline), solids with ellipse and spline edges read/edited/written, editor support for cylinder faces.
+
+**2026-11-30 rim fillets (Phase 187, #397):** [Phase 187](issue-46-phase-187.md): native fillet of the circle between a flat face and a coaxial cylinder (torus), all four convex/concave cases; straight and elliptic plane-cylinder edges refused by name.
