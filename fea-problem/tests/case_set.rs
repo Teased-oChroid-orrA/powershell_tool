@@ -272,7 +272,7 @@ fn the_difference_field_and_the_table_of_extremes_match_a_direct_reading() {
     let mut q = p.clone();
     q.mesh.size = 0.7;
     let other = run(&q);
-    let mixed = CaseSet { problem: p.clone(), entries: vec![set.entries[1].clone(), Entry { name: "finer".into(), kind: EntryKind::Case(0), data: other.entries[1].data.clone() }] };
+    let mixed = CaseSet { problem: p.clone(), notes: Vec::new(), entries: vec![set.entries[1].clone(), Entry { name: "finer".into(), kind: EntryKind::Case(0), data: other.entries[1].data.clone() }] };
     let why = mixed.difference(0, 1, Field::VonMises).unwrap_err();
     assert!(why.contains("different meshes") && why.contains("finer"), "{why}");
     assert!(mixed.envelope(Field::VonMises, &[]).is_err());
@@ -497,4 +497,27 @@ fn the_reference_decompositions_fill_their_elements() {
         let want = kind.reference_measure();
         assert!((volume - want).abs() < 1e-5 * want, "{kind:?}: swept volume {volume} against {want}");
     }
+}
+
+#[test]
+fn a_set_of_cases_is_solved_on_one_mesh_even_when_the_model_asks_for_adaptive_refinement() {
+    // Adaptive passes refine each case on its own result: the cases would mesh differently and nothing could be compared.
+    let mut p = templates::templates().remove(0).1;
+    p.mesh.size = 1.0;
+    p.mesh.adapt_passes = 2;
+    p.loads.push(Load::Pressure { edge: "top".into(), p: 800.0 });
+    p.add_case("Pull");
+    p.add_case("Pressure");
+    p.cases[1].set_factor(1, 0.0);
+    p.cases[2].set_factor(0, 0.0);
+    let set = run(&p);
+    assert!(set.notes.iter().any(|n| n.contains("Adaptive refinement is off")), "{:?}", set.notes);
+    let first = &solved(&set, 0).model.mesh;
+    assert!((1..3).all(|i| same_mesh(first, &solved(&set, i).model.mesh)));
+    assert!(set.envelope(Field::VonMises, &[]).is_ok() && set.difference(1, 2, Field::VonMises).is_ok());
+    // one case is solved as it is, adaptive refinement included, and says nothing
+    let mut single = templates::templates().remove(0).1;
+    single.mesh.size = 1.0;
+    single.mesh.adapt_passes = 2;
+    assert!(run(&single).notes.is_empty());
 }

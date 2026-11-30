@@ -203,6 +203,7 @@ impl SolidSession {
             result.clear();
         }
         one("result", result, Relevance::Info, &["Simulation"]);
+        cards.extend(self.multi_cards());
         cards.extend(self.edge_card());
         cards
     }
@@ -218,6 +219,15 @@ impl SolidSession {
         }
         if node >= super::sketching::T_HISTORY_BASE {
             return self.history_node_menu(node);
+        }
+        if (super::ui::T_COMBO_BASE..super::ui::T_COMBO_BASE + 1_000).contains(&node) {
+            let j = (node - super::ui::T_COMBO_BASE) as usize;
+            return vec![
+                Item::Entry(entry("Edit this combination...".into(), SolidAction::OpenCard(super::CardForm::Combination(j)))),
+                Item::Entry(entry("Remove this combination".into(), SolidAction::Multi(MultiAct::RemoveCombination(j)))),
+                Item::Separator,
+                Item::Entry(entry("New combination...".into(), SolidAction::Multi(MultiAct::NewCombination))),
+            ];
         }
         if (super::ui::T_CASE_BASE..super::ui::T_CASE_BASE + 1_000).contains(&node) {
             let i = (node - super::ui::T_CASE_BASE) as usize;

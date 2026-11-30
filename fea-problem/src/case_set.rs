@@ -13,7 +13,7 @@
 
 use crate::cases::{CaseCombination, LoadCase};
 use crate::probe::Probe;
-use crate::problem::{Problem, Support};
+use crate::problem::{Analysis, Geometry, Problem, Support};
 use crate::solve::{field_values, node_moduli, solve_observed, Field, Solved};
 use fea_core::Mesh;
 
@@ -106,6 +106,8 @@ pub struct Entry {
 pub struct CaseSet {
     pub problem: Problem,
     pub entries: Vec<Entry>,
+    /// What the run did that the person should know (adaptive refinement switched off so the cases share one mesh).
+    pub notes: Vec<String>,
 }
 
 /// Smallest and largest value of a field with the node where each occurs.
@@ -245,20 +247,29 @@ pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usiz
     let n_cases = p.cases.len().max(1);
     let total = n_cases + p.combinations.len();
     let mut entries: Vec<Entry> = Vec::with_capacity(total);
+    // Adaptive passes refine each case on its own result, so the cases would mesh differently and could not be added, compared or
+    // enveloped node by node: a set of cases is solved on the first-pass mesh they all share.
+    let mut base = p.clone();
+    let mut notes = Vec::new();
+    let adaptive = matches!(base.geometry, Geometry::Sketch { .. }) && base.analysis != Analysis::Solid && base.mesh.adapt_passes > 0 && base.study.is_structural();
+    if n_cases > 1 && adaptive {
+        base.mesh.adapt_passes = 0;
+        notes.push("Adaptive refinement is off for a set of load cases: every case is solved on the same mesh so the results can be added, compared and enveloped.".to_string());
+    }
     for k in 0..n_cases {
         let name = p.cases.get(k).map_or_else(|| if p.name.is_empty() { "Problem".to_string() } else { p.name.clone() }, |c| c.name.clone());
         step(k, total, &name)?;
-        let mut q = p.clone();
+        let mut q = base.clone();
         q.active_case = k;
         entries.push(Entry { name, kind: EntryKind::Case(k), data: solve_observed(&q, import_text, observe).map(|s| Data::Solved(Box::new(s))) });
     }
-    let mut set = CaseSet { problem: p.clone(), entries };
+    let mut set = CaseSet { problem: p.clone(), entries, notes };
     for (j, combo) in p.combinations.iter().enumerate() {
         step(n_cases + j, total, &combo.name)?;
         let data = match p.combination_refusal(&combo.terms) {
             None => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
             // Not linear static: the combination is a load case of its own, solved.
-            Some(_) if p.combination_invalid(&combo.terms).is_none() => solve_combined(p, combo, import_text, observe),
+            Some(_) if p.combination_invalid(&combo.terms).is_none() => solve_combined(&base, combo, import_text, observe),
             Some(why) => Err(why),
         };
         set.entries.push(Entry { name: combo.name.clone(), kind: EntryKind::Combination(j), data });
@@ -275,6 +286,26 @@ fn solve_combined(p: &Problem, combo: &CaseCombination, import_text: Option<&str
 }
 
 impl CaseSet {
+    /// The same case results with the combinations of `p` worked out again, without solving: for an edit that changed only the
+    /// combinations (a factor, a new one, a removed one). `None` when a combination of `p` cannot be superposed (it needs its own
+    /// solve) or the case results are not those of `p`'s cases.
+    pub fn recombine(&self, p: &Problem) -> Option<CaseSet> {
+        let n = p.cases.len().max(1);
+        if self.entries.len() < n || self.problem.cases != p.cases {
+            return None;
+        }
+        let mut set = CaseSet { problem: p.clone(), entries: self.entries[..n].to_vec(), notes: self.notes.clone() };
+        for (j, combo) in p.combinations.iter().enumerate() {
+            let data = match p.combination_refusal(&combo.terms) {
+                None => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
+                Some(_) if p.combination_invalid(&combo.terms).is_some() => Err(p.combination_invalid(&combo.terms).unwrap_or_default()),
+                Some(_) => return None,
+            };
+            set.entries.push(Entry { name: combo.name.clone(), kind: EntryKind::Combination(j), data });
+        }
+        Some(set)
+    }
+
     /// The mesh the entries share (the first solved one's).
     pub fn mesh(&self) -> Option<&Mesh> {
         self.entries.iter().find_map(|e| e.data.as_ref().ok()?.solved()).map(|s| &s.model.mesh)

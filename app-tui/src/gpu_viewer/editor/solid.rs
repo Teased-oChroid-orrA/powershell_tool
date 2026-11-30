@@ -33,6 +33,9 @@ mod glyphs;
 mod guidance;
 mod inspect;
 mod models;
+mod multi;
+mod multi_cards;
+mod multi_cut;
 mod picking;
 mod refining;
 mod sketch;
@@ -42,6 +45,7 @@ mod study;
 mod ui;
 pub use advising::AdvisorOp;
 pub use cards::CardForm;
+pub use multi::{EnvView, MultiAct, MultiTab, ProbeKind, SectionAxis, SourceKind};
 pub use sketch::SolidTool;
 pub use sketching::{FeatureParam, PlaneChoice, SketchAction};
 pub use study::{Study, StudyKind};
@@ -154,6 +158,8 @@ pub enum SolidAction {
     SetStudy(fea_problem::Study),
     ShowStudy,
     StudyStep(bool),
+    /// Multi-case analysis: all cases, combinations, envelopes, probe, section cut.
+    Multi(MultiAct),
 }
 
 /// What a result is written as.
@@ -370,6 +376,8 @@ pub struct SolidSession {
     /// The edge check of a selected hole (`edge`): the last finished estimate and the job running.
     edge_run: Option<edge::EdgeOut>,
     edge_worker: Worker<edge::EdgeOut>,
+    /// Results of every load case and what is shown of them (`multi`).
+    mc: multi::Multi,
 }
 
 impl Drop for SolidSession {
@@ -447,6 +455,7 @@ impl SolidSession {
             handoff_beat: None,
             edge_run: None,
             edge_worker: Worker::new("fea-edge-check"),
+            mc: multi::Multi::new(),
         }
     }
 
@@ -488,7 +497,7 @@ impl SolidSession {
         self.prompt.as_ref().map(|p| (p.label.as_str(), p.text.as_str()))
     }
     pub fn solving(&self) -> bool {
-        self.solve_worker.is_running() || self.study_worker.is_running()
+        self.solve_worker.is_running() || self.study_worker.is_running() || self.mc.worker.is_running()
     }
     pub fn solve_elapsed(&self) -> Option<Duration> {
         self.solve_worker.elapsed().or_else(|| self.study_worker.elapsed()).or_else(|| self.preview_worker.elapsed())
@@ -515,6 +524,10 @@ impl SolidSession {
 
     /// Why a solve cannot start now (`Ok` when it can).
     pub fn solve_availability(&self) -> Result<(), String> {
+        self.solve_availability_with(false)
+    }
+    /// `solve_availability`, optionally allowing a model whose single-case result is already current (all-cases solves).
+    pub(super) fn solve_availability_with(&self, current_ok: bool) -> Result<(), String> {
         if self.sketch_mode() {
             return Err("finish the sketch first: the model is rebuilt from it when you do".into());
         }
@@ -525,7 +538,7 @@ impl SolidSession {
         if matches!(self.problem.geometry, Geometry::Imported { .. }) && self.import_text().is_none() {
             return Err("read the mesh file first (Enter on the Mesh File row)".into());
         }
-        if self.current_solution().is_some() {
+        if self.current_solution().is_some() && !current_ok {
             return Err("results are already current for this model".into());
         }
         // A solve that is certain to fail is not started (the Check card offers the fixes).
@@ -946,6 +959,9 @@ impl SolidSession {
         if self.solve_worker.cancel() {
             self.status = "Solve cancelled (its answer is ignored).".into();
         }
+        if self.mc.worker.cancel() {
+            self.status = "Solving the load cases cancelled.".into();
+        }
     }
     fn preview_current(&self) -> bool {
         self.preview.as_ref().is_some_and(|p| p.key == preview_key(&self.problem))
@@ -1069,6 +1085,9 @@ impl SolidSession {
                     self.solved = Some(Arc::new(solved));
                     self.show_results = current;
                     if current {
+                        self.mc.show = false;
+                    }
+                    if current {
                         self.show_study = false;
                     }
                 }
@@ -1081,6 +1100,7 @@ impl SolidSession {
             changed = true;
         }
         changed |= self.poll_study();
+        changed |= self.poll_multi();
         changed |= self.maybe_start_body();
         changed | (self.mesh_requested && self.maybe_start_preview())
     }
@@ -1245,6 +1265,10 @@ impl SolidSession {
             self.pick_positions.clear();
             self.showing_result = true;
             study_scene
+        } else if self.multi_shown() {
+            self.pick_positions.clear();
+            self.showing_result = true;
+            self.multi_scene()?
         } else if let Some(solved) = showing {
             self.pick_positions.clear();
             self.showing_result = true;
@@ -1368,6 +1392,7 @@ impl SolidSession {
                     self.show_results = !self.show_results;
                     if self.show_results {
                         self.show_study = false;
+                        self.mc.show = false;
                     }
                     self.touch();
                 }
@@ -1397,6 +1422,7 @@ impl SolidSession {
             SolidAction::CardMaterialGroup => self.card_material_cycle(false),
             SolidAction::CardMaterialSort => self.card_material_cycle(true),
             SolidAction::CardCancel => self.card_cancel(),
+            SolidAction::Multi(a) => self.multi_act(a),
             SolidAction::NewCase => self.new_case(),
             SolidAction::SetCase(i) => self.set_case(i),
             SolidAction::RemoveCase(i) => self.remove_case(i),
@@ -1526,7 +1552,11 @@ impl SolidSession {
         if self.prompt.is_some() {
             return true;
         }
-        if self.show_results && self.current_solution().is_some() {
+        if self.mc.pick_armed && self.multi_shown() {
+            self.multi_pick(px, size, cam);
+            return true;
+        }
+        if (self.show_results && self.current_solution().is_some()) || self.multi_shown() {
             self.status = "Showing results: press V to return to the model before editing.".into();
             return true;
         }
@@ -1772,3 +1802,5 @@ mod refining_tests;
 mod sketching_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod multi_tests;
