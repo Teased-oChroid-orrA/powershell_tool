@@ -375,17 +375,30 @@ impl NativeBrep {
         Ok(out)
     }
 
-    /// The start of a tool on `face` near `centre`: the point on the face, its outward unit normal, and the tool's x direction
-    /// when the face fixes it. A flat face takes the projection of `centre`; a cylinder face the radial line through it.
-    fn start(&self, face: usize, centre: V3) -> Result<(V3, V3, Option<V3>), String> {
+    /// The start of a tool on `face` near `centre`: the point on the face, the tool's axis (into the material for a hole, out of it
+    /// for a boss) and the tool's x direction when the face fixes it. A flat face takes the projection of `centre` and goes along
+    /// its normal; a cylinder face the radial line through `centre`, or the line along `direction` when one is given (an axis
+    /// across the cylinder, off its own axis).
+    fn start(&self, face: usize, centre: V3, direction: Option<V3>, into: bool) -> Result<(V3, V3, Option<V3>), String> {
         match self.faces.get(face).map(|f| &f.surface) {
-            Some(Surface::Cylinder { .. }) => {
-                let (p0, n, x0) = self.cylinder_start(face, centre)?;
-                Ok((p0, n, Some(x0)))
-            }
+            Some(Surface::Cylinder { .. }) => match direction {
+                None => {
+                    let (p0, n, x0) = self.cylinder_start(face, centre)?;
+                    Ok((p0, if into { mul(n, -1.0) } else { n }, Some(x0)))
+                }
+                Some(d) => {
+                    let (p0, axis, x0) = self.cylinder_start_along(face, centre, d, into)?;
+                    Ok((p0, axis, Some(x0)))
+                }
+            },
             _ => {
                 let (origin, n) = self.planar(face)?;
-                Ok((add(centre, mul(n, -dot(sub(centre, origin), n))), n, None))
+                if let Some(d) = direction {
+                    if dot(unit(d), n).abs() < 1.0 - 1e-9 {
+                        return Err(format!("a hole or boss on flat face {face} goes along its normal: a tilted tool cuts an ellipse there, which the native modeller does not build"));
+                    }
+                }
+                Ok((add(centre, mul(n, -dot(sub(centre, origin), n))), if into { mul(n, -1.0) } else { n }, None))
             }
         }
     }
@@ -420,15 +433,21 @@ impl NativeBrep {
     /// `depth: None` goes through every wall the axis meets; `Some(d)` stops at depth `d` measured along the axis from the
     /// start point (a flat bottom, or through if the depth reaches the far face). The new faces are appended after the existing ones.
     pub fn drill(&self, face: usize, centre: V3, radius: f64, depth: Option<f64>) -> Result<NativeBrep, String> {
+        self.drill_along(face, centre, None, radius, depth)
+    }
+
+    /// [`Self::drill`] along `direction` (into the material) on a cylinder face: the hole's axis is the line through `centre`
+    /// along `direction`, which may lie across the cylinder off its own axis (a chordal hole) or be tilted to it; it starts where
+    /// that line enters the material. `None` is the radial hole of `drill`.
+    pub fn drill_along(&self, face: usize, centre: V3, direction: Option<V3>, radius: f64, depth: Option<f64>) -> Result<NativeBrep, String> {
         if !(radius.is_finite() && radius > 0.0) {
             return Err("the hole radius must be positive".into());
         }
         if depth.is_some_and(|d| !(d.is_finite() && d > 0.0)) {
             return Err("the hole depth must be positive".into());
         }
-        let (p0, n, x_hint) = self.start(face, centre)?;
+        let (p0, axis, x_hint) = self.start(face, centre, direction, true)?;
         let tol = self.scale_tol();
-        let axis = mul(n, -1.0);
         let (lo, hi) = self.bounds();
         let length = depth.unwrap_or(norm(sub(hi, lo)) * 1.5 + 1.0);
         let tool = Tool { base: p0, axis, radius, length };
@@ -476,10 +495,15 @@ impl NativeBrep {
     /// Stand a round boss of `radius` and `height` on face `face` (flat, or a cylinder: radial, its height measured along the
     /// axis from the point of the cylinder nearest `centre`), its axis through `centre` (projected onto the face).
     pub fn boss(&self, face: usize, centre: V3, radius: f64, height: f64) -> Result<NativeBrep, String> {
+        self.boss_along(face, centre, None, radius, height)
+    }
+
+    /// [`Self::boss`] along `direction` (out of the material); see [`Self::drill_along`].
+    pub fn boss_along(&self, face: usize, centre: V3, direction: Option<V3>, radius: f64, height: f64) -> Result<NativeBrep, String> {
         if !(radius.is_finite() && radius > 0.0 && height.is_finite() && height > 0.0) {
             return Err("the boss radius and height must be positive".into());
         }
-        let (p0, n, x_hint) = self.start(face, centre)?;
+        let (p0, n, x_hint) = self.start(face, centre, direction, false)?;
         let tol = self.scale_tol();
         let tool = Tool { base: p0, axis: n, radius, length: height };
         let x0 = x_hint.unwrap_or_else(|| perpendicular(n));

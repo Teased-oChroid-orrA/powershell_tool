@@ -22,3 +22,9 @@ Date 2026-11-30. ADR-023 accepted that native fillets act on convex polyhedra on
 - A straight edge between a plane and a cylinder (plane parallel to the axis): the fillet is a cylinder along it, but it ends on the neighbouring faces (end caps, other walls), whose boundaries need new arcs and shortened edges; with a general neighbour this is a corner patch (a rolling ball there is not a torus or a cylinder). Refused by name; the case of end caps perpendicular to the edge is the next increment.
 - A plane tilted to the axis (an ellipse edge): the fillet surface is a pipe along the ellipse, a rational spline surface of two parameters; refused by name.
 - Fillets on a single selected edge are `NativeBrep::fillet_rim`; the editor rounds every edge (`SolidOp::Fillet`) as before.
+
+## Addendum: holes and bosses across a cylinder (`drill_along`, `boss_along`)
+
+Phase 186's hole and boss on a cylinder are radial. `NativeBrep::drill_along(face, point, Some(direction), radius, depth)` and `boss_along` take the tool's axis as the line through `point` along `direction` on a cylinder face: a chordal hole across a rod off its own axis, or one tilted to it. The start is where that line enters (hole) or leaves (boss) the material; the section is the same saddle, and the flat bottom or top must lie beyond the surface's curve across the tool. A line parallel to the cylinder's axis, one that misses it, and one that never enters (leaves) the material are refused by name; on a flat face the direction must be its normal (a tilted tool cuts an ellipse there, named as not built).
+
+Evidence (`solid-kernel/tests/native_brep_curved.rs::a_chordal_hole_across_a_rod_off_its_axis_removes_the_chord_volume`): a R2 hole along -x through y = 4 on a R10 x 20 rod removes `integral of 2 sqrt(R^2 - y^2) . 2 sqrt(r^2 - (y - 4)^2) dy` within 1e-3; the boss along the same line stands where the line leaves the rod. The editor places radial tools only.
