@@ -1,0 +1,685 @@
+//! Multi-case analysis in the solid editor (#44, #234): solve every load case in one run, combine cases with factors, compare
+//! and envelope them, read a probe in every result, cut the model with a plane. The numbers come from
+//! `fea_problem::{case_set, probe, section}` in the problem's own unit system, which is also the system the cards print in.
+//!
+//! This file holds the state, the actions and the viewport side (the scene of the chosen result source, the probe marker and the
+//! cut plane); `multi_cards.rs` holds the inspector cards and the value cards, `multi_cut.rs` clips the scene at the cut plane.
+use super::*;
+use crate::gpu_viewer::{
+    editor::authoring::{Overlay, OverlayKind},
+    scene::ScalarField,
+};
+use fea_core::locate::Locator;
+use fea_problem::{
+    case_set::{self, CaseSet, Data, EntryKind},
+    probe::Probe,
+    section::{Plane, Section},
+    Field,
+};
+use std::cell::RefCell;
+
+/// The inspector tab of the multi-case card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultiTab {
+    Cases,
+    Envelope,
+    Probe,
+    Section,
+}
+
+/// What the viewport colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceKind {
+    Case,
+    Combination,
+    Envelope,
+    /// The difference of two results.
+    Diff,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnvView {
+    Max,
+    Min,
+    /// Which result gives the maximum.
+    Governing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeKind {
+    Node,
+    Element,
+    Point,
+}
+
+/// A plane normal to an axis, or any plane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SectionAxis {
+    X,
+    Y,
+    Z,
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MultiAct {
+    SolveAll,
+    Tab(MultiTab),
+    Source(SourceKind),
+    /// Show entry `.0` (cases first, then combinations).
+    Show(usize),
+    EnvView(EnvView),
+    EnvElement(bool),
+    DiffA(usize),
+    DiffB(usize),
+    NewCombination,
+    RemoveCombination(usize),
+    ProbeKind(ProbeKind),
+    /// The next click in the viewport places the probe.
+    ProbePick,
+    SectionAxis(SectionAxis),
+    /// Plot (or stop plotting) entry `.0` along the section line.
+    PlotEntry(usize),
+    /// Back to the single-case result of the last solve.
+    ShowSingle,
+}
+
+/// Where the probe reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ProbeAt {
+    Node(usize),
+    Element(usize),
+    Point([f64; 3]),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SectionSpec {
+    pub axis: SectionAxis,
+    /// Axis planes: the coordinate along the axis. Custom: the distance of the plane from the origin along its normal.
+    pub position: Option<f64>,
+    pub normal: [f64; 3],
+    /// The line in the plane `(u0, v0, u1, v1)`, `None`: along `v` through the middle of the cut.
+    pub line: Option<[f64; 4]>,
+}
+
+pub(super) struct Multi {
+    pub set: Option<Arc<CaseSet>>,
+    pub(super) worker: Worker<CaseSet>,
+    /// The viewport shows the multi-case source (else the single result or the model).
+    pub show: bool,
+    pub tab: MultiTab,
+    pub kind: SourceKind,
+    /// The shown entry of a case or combination source.
+    pub entry: usize,
+    pub env: EnvView,
+    pub env_element: bool,
+    pub diff: (usize, usize),
+    pub probe_kind: ProbeKind,
+    pub probe: Option<ProbeAt>,
+    pub pick_armed: bool,
+    pub section: SectionSpec,
+    pub plotted: BTreeSet<usize>,
+    /// Point location on the shared mesh, built when first needed.
+    locator: RefCell<Option<Locator>>,
+    /// Corners of the shared mesh's bounding box and the nodes a click can pick.
+    pub(super) bbox: Option<([f64; 3], [f64; 3])>,
+    pick_nodes: Vec<usize>,
+}
+
+impl Multi {
+    pub fn new() -> Self {
+        Self {
+            set: None,
+            worker: Worker::new("solid-cases"),
+            show: false,
+            tab: MultiTab::Cases,
+            kind: SourceKind::Case,
+            entry: 0,
+            env: EnvView::Max,
+            env_element: false,
+            diff: (0, 1),
+            probe_kind: ProbeKind::Node,
+            probe: None,
+            pick_armed: false,
+            section: SectionSpec { axis: SectionAxis::X, position: None, normal: [1.0, 0.0, 0.0], line: None },
+            plotted: BTreeSet::new(),
+            locator: RefCell::new(None),
+            bbox: None,
+            pick_nodes: Vec::new(),
+        }
+    }
+}
+
+/// A result figure for a table or a label: four significant digits (a field value, not an input to edit).
+pub(super) fn sig(v: f64) -> String {
+    if v == 0.0 || !v.is_finite() {
+        return format!("{v}");
+    }
+    let mag = v.abs().log10().floor() as i32;
+    if !(-3..6).contains(&mag) {
+        format!("{v:.3e}")
+    } else {
+        format!("{v:.*}", (3 - mag).clamp(0, 6) as usize)
+    }
+}
+
+fn norm_key(p: &Problem) -> Problem {
+    Problem { combinations: Vec::new(), active_case: 0, case_features: Vec::new(), ..p.clone() }
+}
+
+impl SolidSession {
+    // ------------------------------------------------------------------ running
+
+    /// Why all the load cases cannot be solved now.
+    pub fn multi_availability(&self) -> Result<(), String> {
+        self.solve_availability_with(true)?;
+        if !self.problem.study.is_structural() {
+            return Err("load cases belong to a structural study".into());
+        }
+        if self.problem.cases.len() < 2 {
+            return Err("add a second load case first (New load case)".into());
+        }
+        if self.mc.worker.is_busy() {
+            return Err("the load cases are already being solved".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn multi_solve(&mut self) {
+        if let Err(e) = self.multi_availability() {
+            self.status = e;
+            return;
+        }
+        let (problem, import) = (self.problem.clone(), self.import_text());
+        let tag = self.take_tag();
+        let started = self.mc.worker.start_observed(tag, move |progress| {
+            let step = |done: usize, total: usize, name: &str| {
+                if progress.cancelled() {
+                    return Err("solve cancelled".to_string());
+                }
+                progress.stage(format!("Solving case {} of {total}: {name}", done + 1));
+                Ok(())
+            };
+            case_set::solve_case_set(&problem, import.as_deref(), &step, &|_| if progress.cancelled() { Err("solve cancelled".into()) } else { Ok(()) })
+        });
+        match started {
+            Ok(()) => self.status = format!("Solving {} load cases...", self.problem.cases.len()),
+            Err(e) => self.status = e,
+        }
+    }
+
+    pub(super) fn poll_multi(&mut self) -> bool {
+        let mut changed = false;
+        if let Some((_, answer)) = self.mc.worker.poll() {
+            match answer {
+                Ok(set) => {
+                    let solved = set.entries.iter().filter(|e| e.data.is_ok()).count();
+                    let total = set.entries.len();
+                    self.status = format!("{solved} of {total} results solved{}", set.entries.iter().find_map(|e| e.data.as_ref().err().map(|why| format!("; '{}': {why}", e.name))).unwrap_or_default());
+                    self.mc.bbox = set.mesh().map(|m| {
+                        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                        for p in &m.nodes {
+                            for a in 0..3 {
+                                lo[a] = lo[a].min(p[a]);
+                                hi[a] = hi[a].max(p[a]);
+                            }
+                        }
+                        (lo, hi)
+                    });
+                    self.mc.pick_nodes = set.mesh().map(pickable_nodes).unwrap_or_default();
+                    *self.mc.locator.borrow_mut() = None;
+                    if self.mc.kind != SourceKind::Case || self.mc.entry >= total {
+                        self.mc.kind = SourceKind::Case;
+                        self.mc.entry = 0;
+                    }
+                    self.mc.diff = (0, 1.min(total.saturating_sub(1)));
+                    self.mc.probe = None;
+                    self.mc.set = Some(Arc::new(set));
+                    self.mc.show = true;
+                    self.show_results = false;
+                    self.show_study = false;
+                }
+                Err(e) => self.status = format!("Solving the load cases failed: {e}"),
+            }
+            self.touch();
+            changed = true;
+        }
+        changed |= self.multi_sync();
+        changed
+    }
+
+    /// The case results when they belong to the model as it is now.
+    pub fn multi_current(&self) -> Option<&Arc<CaseSet>> {
+        let set = self.mc.set.as_ref()?;
+        (norm_key(&set.problem) == norm_key(&self.problem) && set.problem.combinations == self.problem.combinations).then_some(set)
+    }
+
+    /// An edit that changed only the combinations re-evaluates them on the solved cases (no new solve) when they superpose.
+    fn multi_sync(&mut self) -> bool {
+        let Some(set) = self.mc.set.clone() else { return false };
+        if set.problem.combinations == self.problem.combinations || norm_key(&set.problem) != norm_key(&self.problem) {
+            return false;
+        }
+        if let Some(next) = set.recombine(&self.problem) {
+            if self.mc.kind == SourceKind::Combination && self.mc.entry >= next.entries.len() {
+                self.mc.kind = SourceKind::Case;
+                self.mc.entry = 0;
+            }
+            self.mc.set = Some(Arc::new(next));
+            self.touch();
+            return true;
+        }
+        false
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    pub(super) fn multi_act(&mut self, act: MultiAct) {
+        match act {
+            MultiAct::SolveAll => self.multi_solve(),
+            MultiAct::Tab(tab) => {
+                self.mc.tab = tab;
+                if tab == MultiTab::Probe && self.mc.probe.is_none() {
+                    self.mc.probe = self.peak_node().map(ProbeAt::Node);
+                }
+                self.mc.pick_armed = false;
+            }
+            MultiAct::Source(kind) => {
+                self.mc.kind = kind;
+                if let Some(set) = &self.mc.set {
+                    let first = |want_combo: bool| set.entries.iter().position(|e| matches!(e.kind, EntryKind::Combination(_)) == want_combo && e.data.is_ok());
+                    match kind {
+                        SourceKind::Case => self.mc.entry = first(false).unwrap_or(0),
+                        SourceKind::Combination => match first(true) {
+                            Some(i) => self.mc.entry = i,
+                            None => {
+                                self.status = "No combination yet: add one under Combinations.".into();
+                                self.mc.kind = SourceKind::Case;
+                            }
+                        },
+                        _ => {}
+                    }
+                }
+                self.mc.show = true;
+            }
+            MultiAct::Show(i) => {
+                if let Some(e) = self.mc.set.as_ref().and_then(|s| s.entries.get(i)) {
+                    self.mc.kind = if matches!(e.kind, EntryKind::Combination(_)) { SourceKind::Combination } else { SourceKind::Case };
+                    self.mc.entry = i;
+                    self.mc.show = true;
+                }
+            }
+            MultiAct::EnvView(v) => {
+                self.mc.env = v;
+                self.mc.kind = SourceKind::Envelope;
+                self.mc.show = true;
+            }
+            MultiAct::EnvElement(on) => {
+                self.mc.env_element = on;
+                self.mc.kind = SourceKind::Envelope;
+                self.mc.show = true;
+            }
+            MultiAct::DiffA(i) => {
+                self.mc.diff.0 = i;
+                self.mc.kind = SourceKind::Diff;
+                self.mc.show = true;
+            }
+            MultiAct::DiffB(i) => {
+                self.mc.diff.1 = i;
+                self.mc.kind = SourceKind::Diff;
+                self.mc.show = true;
+            }
+            MultiAct::NewCombination => self.open_card(CardForm::Combination(usize::MAX)),
+            MultiAct::RemoveCombination(j) => {
+                if j < self.problem.combinations.len() {
+                    let name = self.problem.combinations[j].name.clone();
+                    self.edit(|p| {
+                        p.combinations.remove(j);
+                    });
+                    self.status = format!("Removed combination '{name}'.");
+                }
+            }
+            MultiAct::ProbeKind(k) => {
+                self.mc.probe_kind = k;
+                let node = match self.mc.probe {
+                    Some(ProbeAt::Node(i)) => Some(i),
+                    _ => self.peak_node(),
+                };
+                let mesh_node = |n: usize| self.mc.set.as_ref().and_then(|s| s.mesh()).and_then(|m| m.nodes.get(n)).copied();
+                self.mc.probe = match (k, self.mc.probe) {
+                    (ProbeKind::Point, Some(ProbeAt::Point(p))) => Some(ProbeAt::Point(p)),
+                    (ProbeKind::Point, _) => node.and_then(mesh_node).map(ProbeAt::Point),
+                    (ProbeKind::Node, Some(ProbeAt::Node(i))) => Some(ProbeAt::Node(i)),
+                    (ProbeKind::Node, _) => node.map(ProbeAt::Node),
+                    (ProbeKind::Element, Some(ProbeAt::Element(i))) => Some(ProbeAt::Element(i)),
+                    (ProbeKind::Element, _) => Some(ProbeAt::Element(0)),
+                };
+            }
+            MultiAct::ProbePick => {
+                self.mc.pick_armed = !self.mc.pick_armed;
+                self.status = if self.mc.pick_armed { "Click the model to place the probe.".into() } else { String::new() };
+            }
+            MultiAct::SectionAxis(a) => {
+                let s = &mut self.mc.section;
+                s.axis = a;
+                s.position = None;
+                s.line = None;
+                s.normal = match a {
+                    SectionAxis::X => [1.0, 0.0, 0.0],
+                    SectionAxis::Y => [0.0, 1.0, 0.0],
+                    SectionAxis::Z => [0.0, 0.0, 1.0],
+                    SectionAxis::Custom => [1.0, 1.0, 0.0],
+                };
+            }
+            MultiAct::PlotEntry(i) => {
+                if !self.mc.plotted.remove(&i) {
+                    self.mc.plotted.insert(i);
+                }
+            }
+            MultiAct::ShowSingle => {
+                self.mc.show = false;
+                self.show_results = self.current_solution().is_some();
+            }
+        }
+        self.touch();
+    }
+
+    /// The node where the shown source's von Mises is largest (where a probe starts).
+    fn peak_node(&self) -> Option<usize> {
+        let values = self.multi_values(Field::VonMises).ok()?;
+        values.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, _)| i)
+    }
+
+    /// A viewport click while the probe is armed: the boundary node nearest the pointer.
+    pub(super) fn multi_pick(&mut self, px: [f32; 2], size: [f32; 2], cam: &Camera) {
+        let Some(set) = self.mc.set.clone() else { return };
+        let (Some(mesh), Some((lo, hi))) = (set.mesh(), self.mc.bbox) else { return };
+        let span = (0..3).map(|a| hi[a] - lo[a]).fold(0.0, f64::max);
+        let to_scene = |p: &[f64; 3]| -> [f32; 3] { std::array::from_fn(|a| ((p[a] - lo[a] - (hi[a] - lo[a]) / 2.0) / span) as f32) };
+        let mut best: Option<(f32, usize)> = None;
+        for &n in &self.mc.pick_nodes {
+            let (ndc, _) = cam.project(to_scene(&mesh.nodes[n]));
+            let p = Camera::pixel(ndc, size[0], size[1]);
+            let d = ((p[0] - px[0]).powi(2) + (p[1] - px[1]).powi(2)).sqrt();
+            if d <= 24.0 && best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, n));
+            }
+        }
+        match best {
+            Some((_, n)) => {
+                self.mc.probe_kind = ProbeKind::Node;
+                self.mc.probe = Some(ProbeAt::Node(n));
+                self.mc.pick_armed = false;
+                self.status = format!("Probe at node {}.", n + 1);
+            }
+            None => self.status = "No node near the click: click closer to the model.".into(),
+        }
+        self.touch();
+    }
+
+    // ------------------------------------------------------------------ the shown result
+
+    pub(super) fn multi_entry_data(&self, i: usize) -> Option<&Data> {
+        self.mc.set.as_ref()?.entries.get(i)?.data.as_ref().ok()
+    }
+
+    /// Per-node values of `field` for the shown source.
+    pub(super) fn multi_values(&self, field: Field) -> Result<Vec<f64>, String> {
+        let set = self.mc.set.as_ref().ok_or("no load-case results yet")?;
+        let m = &self.mc;
+        match m.kind {
+            SourceKind::Case | SourceKind::Combination => set.node_values(m.entry, field),
+            SourceKind::Diff => set.difference(m.diff.0, m.diff.1, field),
+            SourceKind::Envelope => {
+                let env = set.envelope(field, &[])?;
+                let mesh = set.mesh().ok_or("no mesh")?;
+                Ok(match (m.env, m.env_element) {
+                    (EnvView::Max, false) => env.node_max,
+                    (EnvView::Min, false) => env.node_min,
+                    (EnvView::Governing, false) => env.node_max_entry.iter().map(|e| (*e + 1) as f64).collect(),
+                    (EnvView::Max, true) => element_to_nodes(mesh, &env.elem_max),
+                    (EnvView::Min, true) => element_to_nodes(mesh, &env.elem_min),
+                    (EnvView::Governing, true) => element_to_nodes(mesh, &env.elem_max_entry.iter().map(|e| (*e + 1) as f64).collect::<Vec<_>>()),
+                })
+            }
+        }
+    }
+
+    fn multi_displacement(&self, n: usize) -> Vec<f64> {
+        let m = &self.mc;
+        let u = |i: usize| self.multi_entry_data(i).map(|d| d.u().to_vec());
+        match m.kind {
+            SourceKind::Case | SourceKind::Combination => u(m.entry),
+            SourceKind::Diff => u(m.diff.0).zip(u(m.diff.1)).map(|(a, b)| a.iter().zip(&b).map(|(x, y)| x - y).collect()),
+            SourceKind::Envelope => None,
+        }
+        .unwrap_or_else(|| vec![0.0; n])
+    }
+
+    /// The title of the shown source ("1.4 Pull + 1.7 Pressure", "Envelope maximum", "Pull - Pressure").
+    pub(super) fn multi_title(&self) -> String {
+        let m = &self.mc;
+        let name = |i: usize| m.set.as_ref().and_then(|s| s.entries.get(i)).map_or("?".to_string(), |e| e.name.clone());
+        match m.kind {
+            SourceKind::Case | SourceKind::Combination => name(m.entry),
+            SourceKind::Diff => format!("{} - {}", name(m.diff.0), name(m.diff.1)),
+            SourceKind::Envelope => format!(
+                "Envelope {}{}",
+                match m.env {
+                    EnvView::Max => "maximum",
+                    EnvView::Min => "minimum",
+                    EnvView::Governing => "governing result",
+                },
+                if m.env_element { " (per element, drawn at the nodes)" } else { "" }
+            ),
+        }
+    }
+
+    /// The fields the shown source offers, the first being the primary.
+    fn multi_fields(&self) -> Vec<Field> {
+        let mut fields = Field::ALL.to_vec();
+        let plastic = self.mc.set.as_ref().is_some_and(|s| s.entries.iter().any(|e| e.data.as_ref().ok().and_then(Data::solved).is_some_and(|s| s.plastic.is_some())));
+        if plastic {
+            fields.push(Field::PlasticStrain);
+        }
+        fields
+    }
+
+    /// Whether the viewport shows a multi-case source now.
+    pub(super) fn multi_shown(&self) -> bool {
+        self.mc.show && self.multi_current().is_some_and(|s| s.mesh().is_some())
+    }
+
+    /// The scene of the shown source (the section cut applied when the Section tab is open).
+    pub(super) fn multi_scene(&self) -> Result<Scene, String> {
+        let set = self.mc.set.as_ref().ok_or("no load-case results yet")?;
+        let mesh = set.mesh().ok_or("none of the load cases solved")?;
+        let mut arrays: Vec<(String, Vec<f64>)> = Vec::new();
+        for f in self.multi_fields() {
+            let label = if self.mc.kind == SourceKind::Envelope && self.mc.env == EnvView::Governing {
+                format!("{} - governing result number", f.label())
+            } else if self.mc.kind == SourceKind::Diff {
+                format!("{} (difference)", f.label())
+            } else {
+                f.label().to_string()
+            };
+            arrays.push((label, self.multi_values(f)?));
+        }
+        let disp = self.multi_displacement(mesh.nodes.len() * mesh.dim());
+        if disp.len() != mesh.nodes.len() * mesh.dim() {
+            return Err("the shown result is on a different mesh than the first case: solve all cases again".into());
+        }
+        let title = self.multi_title();
+        let (primary_label, primary) = arrays.remove(0);
+        let mut scene = Scene::from_frames(mesh, std::slice::from_ref(&disp), vec![0.0], &primary, format!("{} | {}", self.problem.name, title))?;
+        scene.field_label = format!("{primary_label} | {title}");
+        scene.fields = arrays.iter().map(|(n, v)| ScalarField::from_f64(n, v)).collect::<Result<_, _>>()?;
+        if self.mc.tab == MultiTab::Section && mesh.dim() == 3 {
+            if let Some(plane) = self.section_plane() {
+                let section = Section::cut(mesh, plane)?;
+                let all: Vec<&Vec<f64>> = std::iter::once(&primary).chain(arrays.iter().map(|(_, v)| v)).collect();
+                super::multi_cut::clip_and_cap(&mut scene, mesh, &section, &disp, &all)?;
+            }
+        }
+        scene.validate()?;
+        Ok(scene)
+    }
+
+    // ------------------------------------------------------------------ probe and section
+
+    /// The probe as weights on the shared mesh.
+    pub(super) fn multi_probe(&self) -> Option<Probe> {
+        let set = self.mc.set.as_ref()?;
+        let first = set.entries.iter().find_map(|e| e.data.as_ref().ok()?.solved())?;
+        match self.mc.probe? {
+            ProbeAt::Node(i) => Probe::node(&first.model.mesh, i).ok(),
+            ProbeAt::Element(i) => Probe::element(&first.model.mesh, i).ok(),
+            ProbeAt::Point(x) => {
+                if self.mc.locator.borrow().is_none() {
+                    *self.mc.locator.borrow_mut() = Some(Locator::new(&first.model));
+                }
+                let loc = self.mc.locator.borrow();
+                Probe::point(loc.as_ref()?, &first.model, x)
+            }
+        }
+    }
+
+    /// Profile along `a`..`b` of entry `entry`'s field: `(distance, value)` where the line is inside the model.
+    pub(super) fn multi_profile(&self, entry: usize, field: Field, a: [f64; 3], b: [f64; 3], n: usize) -> Vec<[f64; 2]> {
+        let Some(set) = self.mc.set.as_ref() else { return Vec::new() };
+        let Some(first) = set.entries.iter().find_map(|e| e.data.as_ref().ok()?.solved()) else { return Vec::new() };
+        let Ok(values) = set.node_values(entry, field) else { return Vec::new() };
+        if self.mc.locator.borrow().is_none() {
+            *self.mc.locator.borrow_mut() = Some(Locator::new(&first.model));
+        }
+        let loc = self.mc.locator.borrow();
+        let Some(loc) = loc.as_ref() else { return Vec::new() };
+        fea_problem::probe::line_probes(loc, &first.model, a, b, n).into_iter().filter_map(|(s, p)| Some([s, p?.value(&values)])).collect()
+    }
+
+    /// The cut plane of the Section tab on the shared mesh.
+    pub(super) fn section_plane(&self) -> Option<Plane> {
+        let (lo, hi) = self.mc.bbox?;
+        let s = &self.mc.section;
+        let mid = |a: usize| 0.5 * (lo[a] + hi[a]);
+        match s.axis {
+            SectionAxis::Custom => {
+                let n = Plane::new([0.0; 3], s.normal).ok()?;
+                let d = s.position.unwrap_or_else(|| (0..3).map(|a| mid(a) * n.normal[a]).sum());
+                Plane::new(n.normal.map(|v| v * d), s.normal).ok()
+            }
+            axis => {
+                let k = axis as usize;
+                Plane::at_axis(k, s.position.unwrap_or_else(|| mid(k))).ok()
+            }
+        }
+    }
+
+    /// The extent of the bounding box in the plane's `(u, v)` axes: `[u0, u1, v0, v1]` from the plane's origin.
+    pub(super) fn section_extent(&self, plane: &Plane) -> Option<[f64; 4]> {
+        let (lo, hi) = self.mc.bbox?;
+        let (u, v) = plane.axes();
+        let mut e = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
+        for corner in 0..8 {
+            let p: [f64; 3] = std::array::from_fn(|a| if corner >> a & 1 == 1 { hi[a] } else { lo[a] });
+            let d: [f64; 3] = std::array::from_fn(|a| p[a] - plane.origin[a]);
+            let (pu, pv) = ((0..3).map(|a| d[a] * u[a]).sum::<f64>(), (0..3).map(|a| d[a] * v[a]).sum::<f64>());
+            e = [e[0].min(pu), e[1].max(pu), e[2].min(pv), e[3].max(pv)];
+        }
+        Some(e)
+    }
+
+    /// The section line `(u0, v0, u1, v1)`: the chosen one, else along `v` through the middle of the cut.
+    pub(super) fn section_line(&self, plane: &Plane) -> Option<[f64; 4]> {
+        self.mc.section.line.or_else(|| {
+            // along the longer side of the cut through the middle of the other (a line down the middle of a bored plate would
+            // run through the bore and read nothing)
+            let e = self.section_extent(plane)?;
+            let (uc, vc) = (0.5 * (e[0] + e[1]), 0.5 * (e[2] + e[3]));
+            Some(if e[1] - e[0] >= e[3] - e[2] { [e[0], vc, e[1], vc] } else { [uc, e[2], uc, e[3]] })
+        })
+    }
+
+    // ------------------------------------------------------------------ viewport overlays
+
+    pub(super) fn multi_overlay(&self, cam: &Camera, size: [f32; 2]) -> Vec<Overlay> {
+        let mut out = Vec::new();
+        if !self.multi_shown() {
+            return out;
+        }
+        let Some((lo, hi)) = self.mc.bbox else { return out };
+        let span = (0..3).map(|a| hi[a] - lo[a]).fold(0.0, f64::max);
+        if span.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            return out;
+        }
+        let px = |p: [f64; 3]| {
+            let s: [f32; 3] = std::array::from_fn(|a| ((p[a] - lo[a] - (hi[a] - lo[a]) / 2.0) / span) as f32);
+            let (ndc, _) = cam.project(s);
+            Camera::pixel(ndc, size[0], size[1])
+        };
+        let fmt = crate::toolboxes::fea_workbench::model::format_number;
+        if self.mc.tab == MultiTab::Probe {
+            if let Some(probe) = self.multi_probe() {
+                let value = self.multi_values(Field::VonMises).ok().map(|v| probe.value(&v));
+                let at = px(probe.at);
+                let text = match value {
+                    Some(v) => format!("P1  {} {}", sig(v), self.problem.units.stress()),
+                    None => "P1".into(),
+                };
+                out.push(Overlay { px: at, text: String::new(), kind: OverlayKind::Disc, tip: Some([at[0] + 6.0, at[1]]) });
+                let label = [at[0] + 56.0, at[1] - 44.0];
+                out.push(Overlay { px: at, text: String::new(), kind: OverlayKind::Line, tip: Some(label) });
+                out.push(Overlay { px: label, text, kind: OverlayKind::Dimension, tip: None });
+            }
+        }
+        if self.mc.tab == MultiTab::Section {
+            if let Some(plane) = self.section_plane() {
+                if let Some(e) = self.section_extent(&plane) {
+                    let corners: Vec<[f32; 2]> = [(e[0], e[2]), (e[1], e[2]), (e[1], e[3]), (e[0], e[3])].iter().map(|(u, v)| px(plane.point(*u, *v))).collect();
+                    for k in 0..4 {
+                        out.push(Overlay { px: corners[k], text: String::new(), kind: OverlayKind::Dashes, tip: Some(corners[(k + 1) % 4]) });
+                    }
+                    let name = match self.mc.section.axis {
+                        SectionAxis::Custom => "cut".to_string(),
+                        axis => {
+                            let k = axis as usize;
+                            format!("cut {} = {}", ["x", "y", "z"][k], fmt(self.mc.section.position.unwrap_or(0.5 * (lo[k] + hi[k]))))
+                        }
+                    };
+                    out.push(Overlay { px: [corners[3][0] + 6.0, corners[3][1] + 14.0], text: format!("{name} {}", self.problem.units.length()), kind: OverlayKind::Dimension, tip: None });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Nodes a click can pick: every node of a plane model, the boundary nodes of a solid.
+fn pickable_nodes(mesh: &Mesh) -> Vec<usize> {
+    if mesh.dim() == 2 {
+        return (0..mesh.nodes.len()).collect();
+    }
+    let mut seen = vec![false; mesh.nodes.len()];
+    for f in mesh.boundary_faces() {
+        for n in f.nodes {
+            seen[n] = true;
+        }
+    }
+    (0..seen.len()).filter(|i| seen[*i]).collect()
+}
+
+/// Element values drawn at the nodes: each node takes the mean of the elements around it.
+fn element_to_nodes(mesh: &Mesh, elem: &[f64]) -> Vec<f64> {
+    let (mut sum, mut count) = (vec![0.0; mesh.nodes.len()], vec![0.0f64; mesh.nodes.len()]);
+    let mut e = 0;
+    for blk in &mesh.blocks {
+        for k in 0..blk.n_elems() {
+            for &n in blk.elem(k) {
+                sum[n] += elem[e];
+                count[n] += 1.0;
+            }
+            e += 1;
+        }
+    }
+    sum.iter().zip(&count).map(|(s, c)| if *c > 0.0 { s / c } else { 0.0 }).collect()
+}

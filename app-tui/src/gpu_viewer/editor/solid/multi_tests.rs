@@ -1,0 +1,300 @@
+//! Multi-case analysis in the solid editor: all cases in one run, the result sources, combinations on a card, the envelope, the
+//! probe and the section cut, as the window drives them (actions, cards, scenes, overlays).
+use super::*;
+use crate::gpu_viewer::{
+    editor::{
+        authoring::{Authoring, OverlayKind},
+        camera::Camera,
+    },
+    ui::{CardRow, DockItem},
+};
+use super::multi::ProbeAt;
+use fea_problem::{Load, MeshStrategy};
+use std::time::Instant;
+
+fn temp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("solid-multi-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    d.join("model.json")
+}
+
+/// The coarse plate with a hole and three cases: pull, pressure, a point load (cases: all, pull, pressure, point).
+fn plate_cases() -> Problem {
+    let mut p = fea_problem::templates::templates().remove(0).1;
+    p.mesh.size = 1.0;
+    p.loads.push(Load::Pressure { edge: "top".into(), p: 800.0 });
+    p.loads.push(Load::Point { x: 12.0, y: 4.0, z: 0.0, fx: 0.0, fy: -300.0, fz: 0.0 });
+    p.add_case("Pull");
+    p.add_case("Pressure");
+    p.add_case("Point");
+    p.cases[1].set_factor(1, 0.0);
+    p.cases[1].set_factor(2, 0.0);
+    p.cases[2].set_factor(0, 0.0);
+    p.cases[2].set_factor(2, 0.0);
+    p.cases[3].set_factor(0, 0.0);
+    p.cases[3].set_factor(1, 0.0);
+    p
+}
+
+/// The extruded block (3D) with a pull and a pressure case.
+fn block_cases() -> Problem {
+    let mut p = fea_problem::templates::templates().remove(5).1;
+    p.mesh.size = 0.8;
+    p.mesh.strategy = MeshStrategy::Unstructured;
+    p.loads.push(Load::Pressure { edge: "top".into(), p: 1500.0 });
+    p.add_case("Pull");
+    p.add_case("Pressure");
+    p.cases[1].set_factor(1, 0.0);
+    p.cases[2].set_factor(0, 0.0);
+    p
+}
+
+fn all_solved(s: &mut SolidSession) {
+    s.do_action(SolidAction::Multi(MultiAct::SolveAll));
+    let t = Instant::now();
+    while s.solving() {
+        s.poll();
+        assert!(t.elapsed().as_secs() < 300, "the cases did not finish: {}", s.status);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    s.poll();
+}
+
+fn card_items(s: &SolidSession) -> Vec<DockItem> {
+    s.multi_cards().into_iter().flat_map(|c| c.items).collect()
+}
+
+fn texts(s: &SolidSession) -> Vec<String> {
+    card_items(s).iter().filter_map(DockItem::plain_text).collect()
+}
+
+fn set_field(s: &mut SolidSession, i: usize, text: &str) {
+    s.card_set_field(i, text.into());
+}
+
+#[test]
+fn every_case_solves_in_one_run_and_the_viewport_shows_the_chosen_source() {
+    let mut s = SolidSession::new(plate_cases(), temp("sources"));
+    assert!(s.multi_cards().len() == 1, "a model with cases offers the multi-case card");
+    assert!(texts(&s).iter().any(|t| t.contains("Solve all cases")), "{:?}", texts(&s));
+    all_solved(&mut s);
+    let set = s.multi_current().expect("results belong to the model").clone();
+    assert_eq!(set.entries.len(), 4);
+    assert!(set.entries.iter().all(|e| e.data.is_ok()), "{}", s.status);
+    s.build_scene().unwrap();
+    assert!(s.multi_shown() && s.shows_result(), "the viewport shows the first case");
+    let range_of = |s: &mut SolidSession| s.build_scene().unwrap().range;
+    s.do_action(SolidAction::Multi(MultiAct::Show(1)));
+    let pull = range_of(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Show(2)));
+    let pressure = range_of(&mut s);
+    assert_ne!(pull, pressure, "another case, another field");
+    // the envelope maximum is at least every case's maximum at every node, so its range reaches the largest case maximum
+    s.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Max)));
+    let scene = s.build_scene().unwrap();
+    assert!(scene.label.contains("Envelope maximum"), "{}", scene.label);
+    let biggest = (0..4).map(|i| set.extremes_table(fea_problem::Field::VonMises)[i].extremes.as_ref().unwrap().max).fold(0.0f64, f64::max);
+    assert!((scene.range[1] as f64 - biggest).abs() <= 1e-5 * biggest, "{} vs {biggest}", scene.range[1]);
+    s.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Governing)));
+    let gov = s.build_scene().unwrap();
+    assert!(gov.range[0] >= 1.0 && gov.range[1] <= 4.0, "result numbers: {:?}", gov.range);
+    assert_eq!(Authoring::field_unit(&s, &gov.field_label), "", "a result number has no unit");
+    // the difference of two cases
+    s.do_action(SolidAction::Multi(MultiAct::DiffA(1)));
+    s.do_action(SolidAction::Multi(MultiAct::DiffB(2)));
+    let diff = s.build_scene().unwrap();
+    assert!(diff.label.contains("Pull - Pressure"), "{}", diff.label);
+    // the comparison table names every result
+    let table = card_items(&s).into_iter().find_map(|i| if let DockItem::Compare(c) = i { Some(c) } else { None }).expect("the table of results");
+    assert_eq!(table.rows.len(), 4);
+    assert!(table.rows.iter().any(|r| r.governing));
+}
+
+#[test]
+fn a_combination_is_made_on_a_card_and_worked_out_again_without_a_new_solve() {
+    let mut s = SolidSession::new(plate_cases(), temp("combo"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::NewCombination));
+    let card = s.card_view().expect("the combination card");
+    assert_eq!(card.title, "New combination");
+    let fields: Vec<String> = card.rows.iter().filter_map(|r| if let CardRow::Field { label, .. } = r { Some(label.clone()) } else { None }).collect();
+    assert_eq!(fields, vec!["Name", "Case 1", "Pull", "Pressure", "Point"]);
+    set_field(&mut s, 0, "1.4 Pull + 1.7 Pressure");
+    set_field(&mut s, 1, "0");
+    set_field(&mut s, 2, "1.4");
+    set_field(&mut s, 3, "1.7");
+    set_field(&mut s, 4, "0");
+    s.do_action(SolidAction::CardApply);
+    assert_eq!(s.problem.combinations.len(), 1);
+    assert_eq!(s.problem.combinations[0].terms, vec![(1, 1.4), (2, 1.7)]);
+    let before = Arc::as_ptr(s.mc.set.as_ref().unwrap());
+    s.poll();
+    let set = s.multi_current().expect("the combination was worked out from the solved cases").clone();
+    assert!(!s.solving(), "no new solve");
+    assert_ne!(before, Arc::as_ptr(&set), "the set was recombined");
+    assert_eq!(set.entries.len(), 5);
+    assert_eq!(set.entries[4].data.as_ref().unwrap().method(), fea_problem::case_set::Method::Superposed);
+    assert!(texts(&s).iter().any(|t| t.contains("superposed")), "{:?}", texts(&s));
+    // the tree lists it and its menu edits and removes it
+    let labels: Vec<String> = Authoring::tree(&s).into_iter().map(|n| n.label).collect();
+    assert!(labels.iter().any(|l| l == "Combinations (1)") && labels.iter().any(|l| l == "1.4 Pull + 1.7 Pressure"), "{labels:?}");
+    // a different factor is a recombination, not a solve; zero everywhere is refused with the reason
+    s.do_action(SolidAction::OpenCard(CardForm::Combination(0)));
+    set_field(&mut s, 3, "0.5");
+    s.do_action(SolidAction::CardApply);
+    s.poll();
+    assert_eq!(s.problem.combinations[0].terms, vec![(1, 1.4), (2, 0.5)]);
+    assert!(s.multi_current().is_some() && !s.solving());
+    s.do_action(SolidAction::Multi(MultiAct::NewCombination));
+    for i in 1..=4 {
+        set_field(&mut s, i, "0");
+    }
+    s.do_action(SolidAction::CardApply);
+    assert!(s.status.contains("at least one case") && s.card_view().is_some(), "{}", s.status);
+    s.do_action(SolidAction::CardCancel);
+    s.do_action(SolidAction::Multi(MultiAct::RemoveCombination(0)));
+    s.poll();
+    assert!(s.problem.combinations.is_empty() && s.multi_current().unwrap().entries.len() == 4);
+}
+
+#[test]
+fn an_edit_of_the_model_makes_the_results_stale_and_says_so() {
+    let mut s = SolidSession::new(plate_cases(), temp("stale"));
+    all_solved(&mut s);
+    assert!(s.multi_shown());
+    s.edit(|p| p.material.e *= 2.0);
+    assert!(s.multi_current().is_none() && !s.multi_shown());
+    assert!(texts(&s).iter().any(|t| t.contains("Solve all cases again")), "{:?}", texts(&s));
+}
+
+#[test]
+fn the_probe_reads_every_result_and_a_click_places_it_on_the_nearest_node() {
+    let mut s = SolidSession::new(plate_cases(), temp("probe"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Probe)));
+    assert!(matches!(s.mc.probe, Some(ProbeAt::Node(_))), "the probe starts at the peak node");
+    let table = card_items(&s).into_iter().find_map(|i| if let DockItem::Compare(c) = i { Some(c) } else { None }).expect("the probe table");
+    assert_eq!(table.rows.len(), 4);
+    // its values are the nodal values of each result
+    let probe = s.multi_probe().unwrap();
+    let node = probe.weights()[0].0;
+    for (row, k) in table.rows.iter().zip(0..) {
+        let want = s.mc.set.as_ref().unwrap().node_values(k, fea_problem::Field::VonMises).unwrap()[node];
+        assert_eq!(row.values[0], super::multi::sig(want), "{}", row.title);
+    }
+    // a marker is drawn on the model
+    s.build_scene().unwrap();
+    let cam = Camera { yaw: 0.0, pitch: 0.0, zoom: 1.0, aspect: 1.0, pan: [0.0, 0.0] };
+    let size = [800.0, 800.0];
+    let overlay = Authoring::overlay(&s, &cam, size);
+    assert!(overlay.iter().any(|o| o.kind == OverlayKind::Disc) && overlay.iter().any(|o| o.text.starts_with("P1")), "{overlay:?}");
+    // clicking where node 40 projects to places the probe on that node (the nearest one)
+    let (lo, hi) = s.mc.bbox.unwrap();
+    let span = (0..3).map(|a| hi[a] - lo[a]).fold(0.0, f64::max);
+    let mesh = s.mc.set.as_ref().unwrap().mesh().unwrap().clone();
+    let target = 40.min(mesh.nodes.len() - 1);
+    let scene_pos: [f32; 3] = std::array::from_fn(|a| ((mesh.nodes[target][a] - lo[a] - (hi[a] - lo[a]) / 2.0) / span) as f32);
+    let px = Camera::pixel(cam.project(scene_pos).0, size[0], size[1]);
+    s.do_action(SolidAction::Multi(MultiAct::ProbePick));
+    assert!(s.mc.pick_armed);
+    assert!(Authoring::click(&mut s, px, size, &cam));
+    assert_eq!(s.mc.probe, Some(ProbeAt::Node(target)));
+    assert!(!s.mc.pick_armed);
+    // the card edits it: a point in a model coordinate system, read with the shape functions
+    s.do_action(SolidAction::Multi(MultiAct::ProbeKind(ProbeKind::Point)));
+    s.do_action(SolidAction::OpenCard(CardForm::Probe));
+    set_field(&mut s, 0, "6.5");
+    set_field(&mut s, 1, "2.5");
+    s.do_action(SolidAction::CardApply);
+    assert_eq!(s.mc.probe, Some(ProbeAt::Point([6.5, 2.5, 0.0])));
+    assert!(s.multi_probe().is_some());
+    s.do_action(SolidAction::OpenCard(CardForm::Probe));
+    set_field(&mut s, 0, "99");
+    s.do_action(SolidAction::CardApply);
+    assert!(s.multi_probe().is_none() || s.mc.probe == Some(ProbeAt::Point([99.0, 2.5, 0.0])));
+}
+
+#[test]
+fn the_section_cut_clips_the_model_caps_it_with_the_result_and_plots_a_line() {
+    let mut s = SolidSession::new(block_cases(), temp("section"));
+    all_solved(&mut s);
+    let full = s.build_scene().unwrap();
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    s.do_action(SolidAction::Multi(MultiAct::SectionAxis(SectionAxis::X)));
+    s.do_action(SolidAction::OpenCard(CardForm::Section));
+    set_field(&mut s, 0, "1");
+    s.do_action(SolidAction::CardApply);
+    assert_eq!(s.mc.section.position, Some(1.0));
+    let cut = s.build_scene().unwrap();
+    // every triangle lies on the kept side of the plane x = 1 (scene units are the box normalised by its longest side)
+    let (lo, hi) = s.mc.bbox.unwrap();
+    let span = (0..3).map(|a| hi[a] - lo[a]).fold(0.0, f64::max);
+    let plane_x = ((1.0 - lo[0] - (hi[0] - lo[0]) / 2.0) / span) as f32;
+    let used: std::collections::BTreeSet<u32> = cut.triangles.iter().copied().collect();
+    assert!(used.iter().all(|v| cut.positions[*v as usize][0] <= plane_x + 1e-5), "something of the model stayed in front of the plane");
+    let kept = cut.triangles.chunks_exact(3).filter(|t| t.iter().all(|v| cut.positions[*v as usize][0] < plane_x - 1e-4)).count();
+    assert!(kept > 20, "{kept} triangles of the kept part are drawn");
+    // a cap lies in the plane and carries the field
+    let cap: Vec<_> = cut.triangles.chunks_exact(3).filter(|t| t.iter().all(|v| (cut.positions[*v as usize][0] - plane_x).abs() < 1e-5)).collect();
+    assert!(cap.len() > 10, "{} triangles in the plane", cap.len());
+    assert!(cut.validate().is_ok());
+    // the plane is drawn dashed, four sides, and labelled
+    let cam = Camera { yaw: 0.4, pitch: 0.3, zoom: 1.0, aspect: 1.0, pan: [0.0, 0.0] };
+    let overlay = Authoring::overlay(&s, &cam, [800.0, 800.0]);
+    assert_eq!(overlay.iter().filter(|o| o.kind == OverlayKind::Dashes).count(), 4);
+    assert!(overlay.iter().any(|o| o.text.starts_with("cut x = 1")), "{overlay:?}");
+    // the line plot has a curve for the shown result and one more when another is checked
+    let plot = |s: &SolidSession| card_items(s).into_iter().find_map(|i| if let DockItem::Plot(p) = i { Some(p) } else { None }).expect("the line plot");
+    assert_eq!(plot(&s).series.len(), 1);
+    assert!(plot(&s).series[0].points.len() > 10);
+    s.do_action(SolidAction::Multi(MultiAct::PlotEntry(1)));
+    s.do_action(SolidAction::Multi(MultiAct::PlotEntry(2)));
+    assert_eq!(plot(&s).series.len(), 2);
+    // leaving the tab shows the whole model again
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Cases)));
+    assert_eq!(s.build_scene().unwrap().triangles.len(), full.triangles.len());
+}
+
+#[test]
+fn loads_times_k_scale_every_shown_value_and_the_unit_system_is_the_models_own() {
+    let k = 5.0;
+    let base = plate_cases();
+    let mut big = base.clone();
+    big.loads = base.loads.iter().map(|l| l.scaled(k)).collect();
+    let (mut a, mut b) = (SolidSession::new(base, temp("scale-a")), SolidSession::new(big, temp("scale-b")));
+    all_solved(&mut a);
+    all_solved(&mut b);
+    for source in [MultiAct::Show(2), MultiAct::EnvView(EnvView::Max)] {
+        a.do_action(SolidAction::Multi(source));
+        b.do_action(SolidAction::Multi(source));
+        let (sa, sb) = (a.build_scene().unwrap(), b.build_scene().unwrap());
+        for (x, y) in [(sa.range, sb.range)].into_iter().chain(sa.fields.iter().zip(&sb.fields).map(|(f, g)| (f.range, g.range))) {
+            let scale = y[0].abs().max(y[1].abs()).max(1e-30);
+            assert!((k as f32 * x[0] - y[0]).abs() <= 2e-5 * scale && (k as f32 * x[1] - y[1]).abs() <= 2e-5 * scale, "{x:?} x {k} against {y:?}");
+        }
+    }
+    // the cards print in the problem's own system and name it
+    assert!(texts(&a).iter().any(|t| t.contains("Stress in psi")), "{:?}", texts(&a));
+    let mut mm = SolidSession::new(plate_cases(), temp("scale-mm"));
+    mm.problem.convert_units(fea_problem::UnitSystem::MmMpa).unwrap();
+    all_solved(&mut mm);
+    assert!(texts(&mm).iter().any(|t| t.contains("Stress in MPa") && t.contains("displacement in mm")), "{:?}", texts(&mm));
+}
+
+#[test]
+fn the_ribbon_offers_the_multi_case_commands_without_taking_the_name_of_solve() {
+    // Controls are found by label prefix: "Solve" must stay the first control that starts with it.
+    let buttons = |s: &SolidSession| -> Vec<crate::gpu_viewer::menu::Entry> { Authoring::ribbon(s).into_iter().flat_map(|t| t.groups).flat_map(|g| g.buttons).collect() };
+    let s = SolidSession::new(plate_cases(), temp("ribbon"));
+    let all = buttons(&s);
+    let labels: Vec<&str> = all.iter().map(|b| b.label.as_str()).collect();
+    assert_eq!(labels.iter().find(|l| l.starts_with("Solve")), Some(&"Solve"), "{labels:?}");
+    assert!(labels.contains(&"New combination..."));
+    let entry = all.iter().find(|b| b.label == "Solve all load cases").expect("the command");
+    assert!(entry.enabled, "{:?}", entry.reason);
+    // a model without a second case says what to do instead
+    let single = SolidSession::new(fea_problem::templates::templates().remove(0).1, temp("ribbon-single"));
+    let all = buttons(&single);
+    let entry = all.iter().find(|b| b.label == "Solve all load cases").expect("the command");
+    assert!(!entry.enabled && entry.reason.as_deref().is_some_and(|r| r.contains("second load case")), "{:?}", entry.reason);
+}

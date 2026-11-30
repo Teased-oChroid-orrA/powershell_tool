@@ -249,7 +249,7 @@ impl MemberProblem {
             }
             let name = ["x", "y", "z"][axis];
             let first = self.nodes.first().map_or(0.0, |n| n.pos[axis]);
-            let reach = self.nodes.iter().fold(0.0_f64, |a, n| a.max(n.pos.iter().fold(0.0_f64, |m, v| m.max(v.abs())))).max(1.0);
+            let reach = self.nodes.iter().fold(0.0_f64, |a, n| a.max(n.pos.iter().fold(0.0_f64, |m, v| m.max(v.abs())))).max(f64::MIN_POSITIVE); // relative to the model, not to a length of 1
             if self.nodes.iter().any(|n| (n.pos[axis] - first).abs() > 1e-9 * reach) {
                 return Err(format!("planar model: every node must lie in one plane {name} = constant"));
             }

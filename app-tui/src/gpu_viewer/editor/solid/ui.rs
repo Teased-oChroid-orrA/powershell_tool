@@ -38,6 +38,8 @@ pub(super) const T_HEAT_LOADS: u32 = 7;
 pub(super) const T_FEATURE_BASE: u32 = 100;
 pub(super) const T_CASES: u32 = 8;
 pub(super) const T_CONTACTS: u32 = 9;
+pub(super) const T_COMBOS: u32 = 12;
+pub(super) const T_COMBO_BASE: u32 = T_FEATURE_BASE + 9_000;
 pub(super) const T_CASE_BASE: u32 = T_FEATURE_BASE + 6_000;
 pub(super) const T_SURFACE_BASE: u32 = 10_000;
 
@@ -50,6 +52,7 @@ impl SolidSession {
                 entry("Solve", "Ctrl/Cmd+Enter", SolidAction::Solve).when(self.solve_availability()),
                 cancel,
                 entry("Show results", "V", SolidAction::ShowResults).when(self.results_availability()).checked(self.show_results),
+                entry("Solve all load cases", "", SolidAction::Multi(MultiAct::SolveAll)).when(self.multi_availability()),
             ],
             Some(kind) => vec![
                 entry("Run study", "Ctrl/Cmd+Enter", SolidAction::RunStudy(kind)).when(self.study_availability(kind)),
@@ -78,6 +81,7 @@ impl SolidSession {
             entry("New load case", "", SolidAction::NewCase),
             entry("Edit load case...", "", SolidAction::OpenCard(CardForm::Case(active))).when(if cases > 0 { Ok(()) } else { Err("there is only the model's own set of supports and loads: add a second load case first (New load case)".to_string()) }),
             entry("Next load case", "", SolidAction::SetCase((active + 1) % cases.max(1))).when(if cases > 1 { Ok(()) } else { Err("there is one load case at most".to_string()) }),
+            entry("New combination...", "", SolidAction::Multi(MultiAct::NewCombination)).when(if cases > 1 { Ok(()) } else { Err("a combination needs at least two load cases".to_string()) }),
         ]
     }
     /// Part operations: hole tool (click to place), plus the B-rep operations on a selected face.
@@ -195,6 +199,12 @@ impl SolidSession {
             for (i, case) in p.cases.iter().enumerate() {
                 let active = i == p.active_case_index();
                 out.push(TreeNode::new(T_CASE_BASE + i as u32, 2, 'c', format!("{}{}", case.name, if active { " (active)" } else { "" })).selected(active).on_click(ui(SolidAction::SetCase(i))));
+            }
+        }
+        if p.study.is_structural() && !p.combinations.is_empty() {
+            out.push(TreeNode::new(T_COMBOS, 1, '+', format!("Combinations ({})", p.combinations.len())).folder());
+            for (j, c) in p.combinations.iter().enumerate() {
+                out.push(TreeNode::new(T_COMBO_BASE + j as u32, 2, '\u{3a3}', c.name.clone()).on_click(ui(SolidAction::OpenCard(CardForm::Combination(j)))));
             }
         }
         if p.study.is_thermal() {
@@ -315,6 +325,7 @@ impl Authoring for SolidSession {
         self.study_worker
             .progress()
             .or_else(|| self.solve_worker.progress())
+            .or_else(|| self.mc.worker.progress())
             .or_else(|| self.preview_worker.progress())
             .unwrap_or_else(|| self.status.clone())
     }
@@ -351,7 +362,9 @@ impl Authoring for SolidSession {
     fn field_unit(&self, label: &str) -> String {
         let u = self.problem.units;
         let l = label.to_lowercase();
-        if l.contains("strain") {
+        if l.contains("governing result") {
+            String::new()
+        } else if l.contains("strain") {
             "strain".into()
         } else if l.contains("stress") {
             u.stress().into()
@@ -395,7 +408,9 @@ impl Authoring for SolidSession {
         if self.sketching.is_some() {
             self.sketch_overlay(cam, size)
         } else {
-            self.bc_overlay(cam, size)
+            let mut out = self.bc_overlay(cam, size);
+            out.extend(self.multi_overlay(cam, size));
+            out
         }
     }
 

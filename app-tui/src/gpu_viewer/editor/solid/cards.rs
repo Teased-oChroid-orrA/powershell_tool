@@ -37,15 +37,21 @@ pub enum CardForm {
     Units,
     /// Name, supports kept and load factors of load case `.0`.
     Case(usize),
+    /// Name and factors of combination `.0` (`usize::MAX`: a new one).
+    Combination(usize),
+    /// Where the multi-case probe reads.
+    Probe,
+    /// The plane and the line of the section cut.
+    Section,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct CardState {
-    form: CardForm,
+    pub(super) form: CardForm,
     /// The surfaces the card was opened for.
     names: Vec<String>,
     toggles: Vec<bool>,
-    fields: Vec<String>,
+    pub(super) fields: Vec<String>,
     /// Material library: the group filter and the sort key (indices).
     group: usize,
     sort: usize,
@@ -91,6 +97,10 @@ impl SolidSession {
         }
         let comps = |v: &[f64]| v.iter().take(dim).map(|x| format!("{x}")).collect::<Vec<_>>();
         let (toggles, fields) = match form {
+            CardForm::Combination(_) | CardForm::Probe | CardForm::Section => match self.multi_card_open(form) {
+                Some(x) if !x.1.is_empty() => x,
+                _ => return,
+            },
             CardForm::Materials => (Vec::new(), vec![String::new()]),
             CardForm::Units => (Vec::new(), Vec::new()),
             CardForm::Hold => (vec![true; dim], vec!["0".to_string(); dim]),
@@ -173,6 +183,12 @@ impl SolidSession {
         let mut rows = Vec::new();
         let mut width = 270.0;
         let (title, tag, apply_label) = match c.form {
+            CardForm::Combination(_) | CardForm::Probe | CardForm::Section => {
+                let (title, tag, w, r, apply_label) = self.multi_card_rows(c)?;
+                width = w;
+                rows = r;
+                (title, tag, apply_label)
+            }
             CardForm::Units => {
                 width = 380.0;
                 let now = self.problem.units;
@@ -326,6 +342,13 @@ impl SolidSession {
             self.touch();
             return;
         }
+        if matches!(c.form, CardForm::Combination(_) | CardForm::Probe | CardForm::Section) {
+            if self.multi_card_apply(&c) == Some(true) {
+                self.card = None;
+            }
+            self.touch();
+            return;
+        }
         if c.form == CardForm::Materials {
             // Enter in the search takes the first match.
             self.card_apply_first_material();
@@ -348,7 +371,7 @@ impl SolidSession {
             n => format!("{n} surfaces"),
         };
         match c.form {
-            CardForm::Materials | CardForm::Units => unreachable!("handled before the numbers are read"),
+            CardForm::Materials | CardForm::Units | CardForm::Combination(_) | CardForm::Probe | CardForm::Section => unreachable!("handled before the numbers are read"),
             CardForm::Hold | CardForm::EditHold(_) => {
                 if !c.toggles.iter().any(|t| *t) {
                     self.status = "Hold at least one direction.".into();
