@@ -23,10 +23,12 @@ const ZHANG_DATA: &str = include_str!("thread_evidence/zhang-tapped.json");
 const ZHANG_CURVES: &str = include_str!("thread_evidence/zhang-figure5.json");
 const KRAUS_DATA: &str = include_str!("thread_evidence/kraus-blind.json");
 const WU_DATA: &str = include_str!("thread_evidence/wu-sheet.json");
+const WU_CURVES: &str = include_str!("thread_evidence/wu-figure8.json");
 const PLATE_EDGE_PAGE: &str = include_str!("thread_evidence/plate-edge.html");
 const NACA_DATA: &str = include_str!("thread_evidence/naca-bearing.json");
 const MAX_HEAD: usize = 8192;
-const MAX_BODY: usize = 16384;
+// Worst case is every cell edited: ~700 edits of ~50 bytes each.
+const MAX_BODY: usize = 65536;
 
 #[derive(Deserialize)]
 struct SourceRow {
@@ -63,13 +65,13 @@ struct ZhangRow {
 }
 
 #[derive(Deserialize)]
-struct ZhangCurve {
+struct Curve {
     id: String,
-    points: Vec<ZhangPoint>,
+    points: Vec<CurvePoint>,
 }
 
 #[derive(Deserialize)]
-struct ZhangPoint {
+struct CurvePoint {
     travel_in: f64,
     load_lbf: f64,
 }
@@ -116,9 +118,14 @@ fn wu_rows() -> &'static [WuRow] {
     ROWS.get_or_init(|| serde_json::from_str(WU_DATA).expect("bundled Wu evidence data"))
 }
 
-fn zhang_curves() -> &'static [ZhangCurve] {
-    static CURVES: OnceLock<Vec<ZhangCurve>> = OnceLock::new();
+fn zhang_curves() -> &'static [Curve] {
+    static CURVES: OnceLock<Vec<Curve>> = OnceLock::new();
     CURVES.get_or_init(|| serde_json::from_str(ZHANG_CURVES).expect("bundled Zhang curve data"))
+}
+
+fn wu_curves() -> &'static [Curve] {
+    static CURVES: OnceLock<Vec<Curve>> = OnceLock::new();
+    CURVES.get_or_init(|| serde_json::from_str(WU_CURVES).expect("bundled Wu Figure 8 curve data"))
 }
 
 fn zhang_rows() -> &'static [ZhangRow] {
@@ -154,7 +161,7 @@ struct Update {
 }
 
 fn valid_edits(edits: &BTreeMap<String, f64>) -> bool {
-    if edits.len() > source_rows().len() * 10 + tapped_rows().len() * 2 + tulsa_rows().len() * 2 + zhang_rows().len() * 8 + zhang_curves().iter().map(|c| c.points.len() * 2).sum::<usize>() + kraus_rows().len() * 3 + wu_rows().len() * 5 + naca_rows().len() * 4 {
+    if edits.len() > source_rows().len() * 10 + tapped_rows().len() * 2 + tulsa_rows().len() * 2 + zhang_rows().len() * 8 + zhang_curves().iter().chain(wu_curves()).map(|c| c.points.len() * 2).sum::<usize>() + kraus_rows().len() * 3 + wu_rows().len() * 5 + naca_rows().len() * 4 {
         return false;
     }
     edits.iter().all(|(key, value)| {
@@ -212,6 +219,12 @@ fn valid_edits(edits: &BTreeMap<String, f64>) -> bool {
                 let Some(curve) = zhang_curves().iter().find(|curve| curve.id == series) else { return false; };
                 let Some(point) = curve.points.get(index) else { return false; };
                 let max = if kind == "zhang_curve_x" { 1.0 } else { 100_000.0 };
+                (0.0..=max).contains(value) && point.travel_in >= 0.0 && point.load_lbf >= 0.0
+            }
+            "wu_curve_x" | "wu_curve_y" => {
+                let Some(curve) = wu_curves().iter().find(|curve| curve.id == series) else { return false; };
+                let Some(point) = curve.points.get(index) else { return false; };
+                let max = if kind == "wu_curve_x" { 1.0 } else { 100_000.0 };
                 (0.0..=max).contains(value) && point.travel_in >= 0.0 && point.load_lbf >= 0.0
             }
             "kraus_depth" | "kraus_mean" | "kraus_sd" => {
@@ -452,6 +465,7 @@ fn handle(mut stream: TcpStream, port: u16, token: &str, store: &Path) -> io::Re
         ("GET", "zhang/curves") => response(&mut stream, "200 OK", "application/json; charset=utf-8", ZHANG_CURVES.as_bytes()),
         ("GET", "kraus/data") => response(&mut stream, "200 OK", "application/json; charset=utf-8", KRAUS_DATA.as_bytes()),
         ("GET", "wu/data") => response(&mut stream, "200 OK", "application/json; charset=utf-8", WU_DATA.as_bytes()),
+        ("GET", "wu/curves") => response(&mut stream, "200 OK", "application/json; charset=utf-8", WU_CURVES.as_bytes()),
         ("GET", "plate-edge") => response(&mut stream, "200 OK", "text/html; charset=utf-8", PLATE_EDGE_PAGE.as_bytes()),
         ("GET", "naca/data") => response(&mut stream, "200 OK", "application/json; charset=utf-8", NACA_DATA.as_bytes()),
         ("GET", "state") => {
@@ -568,6 +582,7 @@ mod tests {
         assert_eq!(http(&server, "GET", "zhang/curves", "", &origin).0, 200);
         assert_eq!(http(&server, "GET", "kraus/data", "", &origin).0, 200);
         assert_eq!(http(&server, "GET", "wu/data", "", &origin).0, 200);
+        assert_eq!(http(&server, "GET", "wu/curves", "", &origin).0, 200);
         assert_eq!(http(&server, "GET", "plate-edge", "", &origin).0, 200);
         assert_eq!(http(&server, "GET", "naca/data", "", &origin).0, 200);
         let (_, state) = http(&server, "GET", "state", "", &origin);
@@ -590,9 +605,9 @@ mod tests {
         assert_eq!(http(&server, "PUT", "state", &tulsa, &origin).0, 200);
         let (_, latest) = http(&server, "GET", "state", "", &origin);
         let latest: serde_json::Value = serde_json::from_str(&latest).unwrap();
-        let zhang = serde_json::json!({"revision": latest["revision"], "edits": {"load:B1:0": 52000.0, "zhang_fu:MS-D5P0.8:0": 1450.0, "zhang_curve_y:MS-D5P1.1:10": 1500.0, "kraus_mean:M20-S355-17.5:0": 57400.0, "wu_load:S3:0": 980.0, "naca_fbru15:75S-T-1x2:0": 116000.0}}).to_string();
+        let zhang = serde_json::json!({"revision": latest["revision"], "edits": {"load:B1:0": 52000.0, "zhang_fu:MS-D5P0.8:0": 1450.0, "zhang_curve_y:MS-D5P1.1:10": 1500.0, "kraus_mean:M20-S355-17.5:0": 57400.0, "wu_load:S3:0": 980.0, "wu_curve_x:S1:12": 0.0302, "wu_curve_y:S4:39": 25.0, "naca_fbru15:75S-T-1x2:0": 116000.0}}).to_string();
         assert_eq!(http(&server, "PUT", "state", &zhang, &origin).0, 200);
-        for key in ["load:P:0", "other:B1:0", "load:B1:9", "zhang_curve_y:MS-D5P0.8:999", "zhang_curve_x:unknown:0", "kraus_mean:M20-S355-17.5:1", "kraus_mean:unknown:0", "wu_load:S3:1", "wu_load:S9:0", "wu_tau:S3:0:", "naca_fbru15:75S-T-1x2:1", "naca_ftu:unknown:0", "naca_fbru20:75S-T-1x2:0:"] {
+        for key in ["load:P:0", "other:B1:0", "load:B1:9", "zhang_curve_y:MS-D5P0.8:999", "zhang_curve_x:unknown:0", "kraus_mean:M20-S355-17.5:1", "kraus_mean:unknown:0", "wu_load:S3:1", "wu_load:S9:0", "wu_curve_y:S1:43", "wu_curve_y:S4:40", "wu_curve_x:S9:0", "wu_curve_x:S1:0:", "wu_curve_x:S1:0.5", "wu_curve_y:S1:0:1", "wu_tau:S3:0:", "naca_fbru15:75S-T-1x2:1", "naca_ftu:unknown:0", "naca_fbru20:75S-T-1x2:0:"] {
             let body = serde_json::json!({"revision": updated["revision"], "edits": {(key): 1.0}})
                 .to_string();
             assert_eq!(http(&server, "PUT", "state", &body, &origin).0, 400);
@@ -622,8 +637,47 @@ mod tests {
             980.0
         );
         assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&saved).unwrap()["edits"]["wu_curve_x:S1:12"],
+            0.0302
+        );
+        assert_eq!(
             serde_json::from_str::<serde_json::Value>(&saved).unwrap()["edits"]["naca_fbru15:75S-T-1x2:0"],
             116000.0
         );
+    }
+
+    #[test]
+    fn wu_figure8_curves_are_sane_and_peak_within_table3_scatter() {
+        let curves = wu_curves();
+        assert_eq!(curves.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["S1", "S2", "S3", "S4"]);
+        for curve in curves {
+            let row = wu_rows().iter().find(|r| r.id == curve.id).unwrap();
+            assert!(curve.points.len() >= 20, "{}", curve.id);
+            assert_eq!((curve.points[0].travel_in, curve.points[0].load_lbf), (0.0, 0.0));
+            assert!(curve.points.windows(2).all(|w| w[1].travel_in > w[0].travel_in), "{} travel not increasing", curve.id);
+            assert!(curve.points.iter().all(|p| p.travel_in <= 6.0 / 25.4 + 1e-4 && p.load_lbf >= 0.0));
+            let peak = curve.points.iter().map(|p| p.load_lbf).fold(0.0, f64::max);
+            // A representative curve may differ from the Table 3 mean by the test scatter.
+            assert!((peak - row.load_lbf).abs() <= row.sd_lbf, "{}: peak {peak} vs mean {} +/- {}", curve.id, row.load_lbf, row.sd_lbf);
+        }
+    }
+
+    #[test]
+    fn saving_every_curve_cell_fits_the_request_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = Server::start(dir.path().join("thread-evidence.json")).unwrap();
+        let origin = format!("http://127.0.0.1:{}", server.port);
+        let mut edits = serde_json::Map::new();
+        for (kind, curves) in [("zhang", zhang_curves()), ("wu", wu_curves())] {
+            for curve in curves {
+                for i in 0..curve.points.len() {
+                    edits.insert(format!("{kind}_curve_x:{}:{i}", curve.id), 0.012345678901234.into());
+                    edits.insert(format!("{kind}_curve_y:{}:{i}", curve.id), 123.45678901234.into());
+                }
+            }
+        }
+        let body = serde_json::json!({"revision": null, "edits": edits}).to_string();
+        assert!(body.len() > 16384);
+        assert_eq!(http(&server, "PUT", "state", &body, &origin).0, 200);
     }
 }
