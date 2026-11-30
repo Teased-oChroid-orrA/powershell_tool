@@ -88,29 +88,45 @@ impl NlState {
 }
 
 /// `K += w * sum_gp (dH/du_a)^T A (dH/du_b)` for any dimension (and the axisymmetric hoop entry): `A` is the
-/// 9 x 9 `dS/dH` tangent, `dH/du` a 9-vector per dof.
+/// 9 x 9 `dS/dH` tangent, `dH/du` a 9-vector per dof. A dof `(a, i)` moves only the entries `H_ij`, `j < d`, of row `i` (and the
+/// hoop entry `H_22` for the radial dof of an axisymmetric element): at most `d` or `d + 1` of the 9 entries, so the products
+/// run over those columns and rows only. The skipped terms are exact zeros, so the sums are those of the full 9-term form in
+/// the same order.
 #[allow(clippy::too_many_arguments)]
 fn accumulate_tangent_generic(k: &mut [f64], nn: usize, d: usize, nd: usize, gr: &[f64], nsh: &[f64], radius: f64, axisym: bool, tangent: &[[f64; 9]; 9], w: f64) {
-    let mut ba = [[0.0f64; 9]; 3 * MAX_NODES];
+    // The nonzero entries of dH/du of every dof, ascending in the entry index: (entry, value), at most d + 1 of them.
+    let mut nz = [[(0usize, 0.0f64); 4]; 3 * MAX_NODES];
+    let mut cnt = [0usize; 3 * MAX_NODES];
     for a in 0..nn {
         for i in 0..d {
+            let dof = a * d + i;
             for jj in 0..d {
-                ba[a * d + i][3 * i + jj] = gr[a * d + jj];
+                nz[dof][cnt[dof]] = (3 * i + jj, gr[a * d + jj]);
+                cnt[dof] += 1;
             }
             if axisym && i == 0 {
-                ba[a * d][8] = nsh[a] / radius;
+                nz[dof][cnt[dof]] = (8, nsh[a] / radius);
+                cnt[dof] += 1;
             }
         }
     }
+    // The rows of A any dof reads: the union of the entry sets (for d = 2: 0, 1, 3, 4 and the hoop entry 8).
+    let mut rows = [false; 9];
+    for i in 0..d {
+        for jj in 0..d {
+            rows[3 * i + jj] = true;
+        }
+    }
+    rows[8] |= axisym;
     let mut ab = [[0.0f64; 9]; 3 * MAX_NODES];
     for b in 0..nd {
-        for r in 0..9 {
-            ab[b][r] = (0..9).map(|c| tangent[r][c] * ba[b][c]).sum();
+        for r in (0..9).filter(|&r| rows[r]) {
+            ab[b][r] = nz[b][..cnt[b]].iter().map(|&(c, v)| tangent[r][c] * v).sum();
         }
     }
     for a in 0..nd {
         for b in 0..nd {
-            k[a * nd + b] += w * (0..9).map(|r| ba[a][r] * ab[b][r]).sum::<f64>();
+            k[a * nd + b] += w * nz[a][..cnt[a]].iter().map(|&(r, v)| v * ab[b][r]).sum::<f64>();
         }
     }
 }
@@ -147,7 +163,7 @@ fn accumulate_tangent_2d(k: &mut [f64], nn: usize, gr: &[f64], tangent: &[[f64; 
 /// The constitutive update of one plastic Gauss point from its displacement gradient `h` (the hoop entry already set for
 /// axisymmetry) and its state at the start of the step: the single authoritative path of the element kernel and of every
 /// stress read-out of a nonlinear state.
-fn plastic_update_at(blk: &Block, j2: &J2, mo: Moduli, plane_stress: bool, h: &M3, old: &GpState) -> Result<Update, String> {
+fn plastic_update_at(blk: &Block, j2: &J2, mo: Moduli, plane_stress: bool, h: &M3, old: &GpState, want_tangent: bool) -> Result<Update, String> {
     Ok(if j2.large_strain {
         let mut f = *h;
         for (i, row) in f.iter_mut().enumerate() {
@@ -158,7 +174,7 @@ fn plastic_update_at(blk: &Block, j2: &J2, mo: Moduli, plane_stress: bool, h: &M
         } else if plane_stress {
             finite_strain_plane_stress(mo, &j2.law, &f, old, 1.0 - blk.material.nu / (1.0 - blk.material.nu) * (h[0][0] + h[1][1])).map(|r| r.0)
         } else {
-            finite_strain_update(mo, &j2.law, &f, old)
+            finite_strain_update_with(mo, &j2.law, &f, old, want_tangent)
         }
         .ok_or_else(|| "material state failed (inverted element or non-positive stretch)".to_string())?
     } else {
@@ -216,7 +232,7 @@ pub(crate) fn plastic_stress_at(blk: &Block, physics: Physics, xyz: &[[f64; 3]],
         h[2][2] = if r > 1e-12 { ur / r } else { h[0][0] };
     }
     let mo = Moduli::new(blk.material.e, blk.material.nu);
-    let up = plastic_update_at(blk, &j2, mo, matches!(physics, Physics::PlaneStress { .. }), &h, old)?;
+    let up = plastic_update_at(blk, &j2, mo, matches!(physics, Physics::PlaneStress { .. }), &h, old, false)?;
     let s = &up.stress;
     Ok(([s[0][0], s[1][1], s[2][2], s[0][1], s[1][2], s[2][0]], up.state))
 }
@@ -254,7 +270,7 @@ fn plastic_element(blk: &Block, physics: Physics, xyz: &[[f64; 3]], ue: &[f64], 
             let ur: f64 = (0..nn).map(|a| nsh[a] * ue[a * 2]).sum();
             h[2][2] = ur / radius;
         }
-        let up = plastic_update_at(blk, &j2, mo, plane_stress, &h, &old[g])?;
+        let up = plastic_update_at(blk, &j2, mo, plane_stress, &h, &old[g], ke.is_some())?;
         new[g] = up.state;
         let (s, w) = (&up.stress, work.wdet[g]);
         for a in 0..nn {
@@ -2036,6 +2052,46 @@ mod tangent_tests {
         accumulate_tangent_2d(&mut b, nn, &gr, &tangent, 0.7);
         let diff = a.iter().zip(&b).fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
         assert!(diff < 1e-12, "{diff:e}");
+    }
+
+    /// The column-restricted accumulation equals, bit for bit, the full 9-term contraction with the dense `dH/du` it replaced
+    /// (axisymmetric 2D with its hoop entry, and 3D).
+    #[test]
+    fn the_sparse_generic_tangent_accumulation_is_the_dense_contraction() {
+        for (nn, d, axisym) in [(6usize, 2usize, true), (10, 3, false)] {
+            let nd = nn * d;
+            let gr: Vec<f64> = (0..nn * d).map(|i| ((i * 37 + 11) as f64 * 0.731).sin()).collect();
+            let nsh: Vec<f64> = (0..nn).map(|i| 0.05 + 0.01 * i as f64).collect();
+            let (radius, w) = (1.3, 0.7);
+            let mut tangent = [[0.0f64; 9]; 9];
+            for r in 0..9 {
+                for c in 0..9 {
+                    tangent[r][c] = ((r * 13 + c * 7 + 3) as f64 * 0.37).cos();
+                }
+            }
+            // The dense reference: the 9-vector dH/du of every dof written out, all nine terms summed.
+            let mut ba = vec![[0.0f64; 9]; nd];
+            for a in 0..nn {
+                for i in 0..d {
+                    for jj in 0..d {
+                        ba[a * d + i][3 * i + jj] = gr[a * d + jj];
+                    }
+                    if axisym && i == 0 {
+                        ba[a * d][8] = nsh[a] / radius;
+                    }
+                }
+            }
+            let ab: Vec<[f64; 9]> = (0..nd).map(|b| std::array::from_fn(|r| (0..9).map(|c| tangent[r][c] * ba[b][c]).sum())).collect();
+            let mut dense = vec![0.0; nd * nd];
+            for a in 0..nd {
+                for b in 0..nd {
+                    dense[a * nd + b] += w * (0..9).map(|r| ba[a][r] * ab[b][r]).sum::<f64>();
+                }
+            }
+            let mut sparse = vec![0.0; nd * nd];
+            accumulate_tangent_generic(&mut sparse, nn, d, nd, &gr, &nsh, radius, axisym, &tangent, w);
+            assert_eq!(dense, sparse, "nn {nn}, d {d}, axisymmetric {axisym}");
+        }
     }
 }
 

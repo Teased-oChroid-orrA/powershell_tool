@@ -139,55 +139,63 @@ fn voigt_from_sym(m: &M3) -> [f64; 6] {
     [m[0][0], m[1][1], m[2][2], 0.5 * (m[0][1] + m[1][0]), 0.5 * (m[1][2] + m[2][1]), 0.5 * (m[2][0] + m[0][2])]
 }
 
-/// Eigen-decomposition of a symmetric matrix by cyclic Jacobi: eigenvalues and eigenvectors
-/// (`vec[k]` is the unit eigenvector of `val[k]`).
+/// Eigen-decomposition of a symmetric matrix (its upper triangle is read) by cyclic Jacobi: eigenvalues and eigenvectors
+/// (`vec[k]` is the unit eigenvector of `val[k]`). The matrix is kept as its diagonal `d` and its three off-diagonal entries
+/// `o` (`o[r]` couples the two indices other than `r`); a rotation uses the update forms of Numerical Recipes (3rd ed. 11.1),
+/// which keep the diagonal change small, and sets the annihilated entry to exactly zero. A rotation angle below `5e-9` rad is
+/// taken as `t = 1 / (2 theta)`, `c = 1` (the full formulas round to the same numbers there) which skips two square roots and a
+/// division: the late sweeps, whose rotations are all of that size, are the bulk of the sweeps.
 pub fn sym_eig(a: &M3) -> ([f64; 3], [[f64; 3]; 3]) {
-    let mut m = *a;
+    let (mut d, mut o) = ([a[0][0], a[1][1], a[2][2]], [a[1][2], a[0][2], a[0][1]]);
     let mut v = I3; // columns are the eigenvectors
     for _ in 0..40 {
-        let off = m[0][1] * m[0][1] + m[0][2] * m[0][2] + m[1][2] * m[1][2];
-        let scale = m[0][0].abs() + m[1][1].abs() + m[2][2].abs();
+        let off = o[0] * o[0] + o[1] * o[1] + o[2] * o[2];
+        let scale = d[0].abs() + d[1].abs() + d[2].abs();
         if off <= 1e-32 * (scale * scale).max(1e-300) {
             break;
         }
-        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
-            if m[p][q].abs() < 1e-300 {
+        for (p, q, r) in [(0, 1, 2), (0, 2, 1), (1, 2, 0)] {
+            let apq = o[r];
+            if apq.abs() < 1e-300 {
                 continue;
             }
-            let theta = (m[q][q] - m[p][p]) / (2.0 * m[p][q]);
-            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
-            let t = if theta == 0.0 { 1.0 } else { t };
-            let c = 1.0 / (t * t + 1.0).sqrt();
-            let s = t * c;
-            // m <- J^T m J with the rotation in the (p, q) plane.
-            for k in 0..3 {
-                let (mkp, mkq) = (m[k][p], m[k][q]);
-                m[k][p] = c * mkp - s * mkq;
-                m[k][q] = s * mkp + c * mkq;
-            }
-            for k in 0..3 {
-                let (mpk, mqk) = (m[p][k], m[q][k]);
-                m[p][k] = c * mpk - s * mqk;
-                m[q][k] = s * mpk + c * mqk;
-            }
+            let theta = (d[q] - d[p]) / (2.0 * apq);
+            let (t, c, s) = if theta.abs() > 1.0e8 {
+                let t = 0.5 / theta;
+                (t, 1.0, t)
+            } else if theta == 0.0 {
+                (1.0, std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2)
+            } else {
+                let (at, root) = (theta.abs(), (theta * theta + 1.0).sqrt());
+                let t = theta.signum() / (at + root);
+                let c = (0.5 * (1.0 + at / root)).sqrt();
+                (t, c, t * c)
+            };
+            let tau = s / (1.0 + c);
+            d[p] -= t * apq;
+            d[q] += t * apq;
+            let (apr, aqr) = (o[q], o[p]); // m[p][r] and m[q][r]
+            o[q] = apr - s * (aqr + tau * apr);
+            o[p] = aqr + s * (apr - tau * aqr);
+            o[r] = 0.0;
             for k in 0..3 {
                 let (vkp, vkq) = (v[k][p], v[k][q]);
-                v[k][p] = c * vkp - s * vkq;
-                v[k][q] = s * vkp + c * vkq;
+                v[k][p] = vkp - s * (vkq + tau * vkp);
+                v[k][q] = vkq + s * (vkp - tau * vkq);
             }
         }
     }
-    ([m[0][0], m[1][1], m[2][2]], [[v[0][0], v[1][0], v[2][0]], [v[0][1], v[1][1], v[2][1]], [v[0][2], v[1][2], v[2][2]]])
+    (d, [[v[0][0], v[1][0], v[2][0]], [v[0][1], v[1][1], v[2][1]], [v[0][2], v[1][2], v[2][2]]])
 }
 
-/// `(ln a - ln b) / (a - b)` for positive `a`, `b`, stable as `a -> b` (atanh series).
-fn dlog(a: f64, b: f64) -> f64 {
+/// `(ln a - ln b) / (a - b)` for positive `a`, `b` (the logarithms are passed in: the caller has them), stable as `a -> b` (atanh series).
+fn dlog(a: f64, b: f64, ln_a: f64, ln_b: f64) -> f64 {
     let t = (a - b) / (a + b);
     if t.abs() < 1e-3 {
         let t2 = t * t;
         (2.0 / (a + b)) * (1.0 + t2 / 3.0 + t2 * t2 / 5.0 + t2 * t2 * t2 / 7.0)
     } else {
-        (a.ln() - b.ln()) / (a - b)
+        (ln_a - ln_b) / (a - b)
     }
 }
 
@@ -530,37 +538,62 @@ pub fn neo_hookean_update(mo: Moduli, h: &M3, old: &GpState) -> Option<Update> {
 /// Finite-strain Hencky J2 update for the deformation gradient `f` (3 x 3, `det f > 0`).
 /// Returns `None` for a non-positive determinant.
 pub fn finite_strain_update(mo: Moduli, law: &Hardening, f: &M3, old: &GpState) -> Option<Update> {
+    finite_strain_update_with(mo, law, f, old, true)
+}
+
+/// [`finite_strain_update`] that builds the consistent tangent `dP/dF` only when `want_tangent` (about 40 % of the work of a
+/// point): without it `tangent` is all zeros and `stress` and `state` are bit-for-bit those of the full update. A residual-only
+/// evaluation (a line-search trial, a read-out) has no use for the tangent.
+pub fn finite_strain_update_with(mo: Moduli, law: &Hardening, f: &M3, old: &GpState, want_tangent: bool) -> Option<Update> {
     if det(f) <= 0.0 || !det(f).is_finite() {
         return None;
     }
     let finv = inverse(f)?;
     let cinv = sym_from_voigt(&old[..6]);
-    let be = mul(&mul(f, &cinv), &transpose(f));
+    let g = mul(f, &cinv);
+    let be: M3 = std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| g[i][k] * f[j][k]).sum()));
     let (lam, vec) = sym_eig(&be);
     if lam.iter().any(|&l| l <= 0.0 || !l.is_finite()) {
         return None;
     }
     let eps_tr: [f64; 3] = std::array::from_fn(|a| 0.5 * lam[a].ln());
     let pr = return_principal(mo, law, eps_tr, old[6]);
-    // Elastic left Cauchy-Green after the return, Kirchhoff stress and first Piola-Kirchhoff stress.
-    let (mut be_new, mut tau) = ([[0.0; 3]; 3], [[0.0; 3]; 3]);
-    for a in 0..3 {
-        let l = (2.0 * pr.eps_e[a]).exp();
-        for i in 0..3 {
-            for j in 0..3 {
-                be_new[i][j] += l * vec[a][i] * vec[a][j];
-                tau[i][j] += pr.tau[a] * vec[a][i] * vec[a][j];
-            }
+    // Kirchhoff stress (symmetric, from the principal values) and first Piola-Kirchhoff stress.
+    let mut tau = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in i..3 {
+            tau[i][j] = (0..3).map(|a| pr.tau[a] * vec[a][i] * vec[a][j]).sum();
+            tau[j][i] = tau[i][j];
         }
     }
     let finv_t = transpose(&finv);
-    let cinv_new = mul(&mul(&finv, &be_new), &finv_t);
     let p = mul(&tau, &finv_t);
-    let cv = voigt_from_sym(&cinv_new);
+    // The inverse plastic Cauchy-Green tensor after the return: Cp^-1 = F^-1 Be_new F^-T with Be_new the elastic left
+    // Cauchy-Green tensor of the returned principal strains. An elastic point (no plastic increment) keeps Cp^-1 as it was:
+    // that is the same tensor, without rebuilding it from the eigen-decomposition (three exponentials and four 3 x 3 products).
+    let cv = if pr.d == 0.0 {
+        [old[0], old[1], old[2], old[3], old[4], old[5]]
+    } else {
+        let mut be_new = [[0.0; 3]; 3];
+        for a in 0..3 {
+            let l = (2.0 * pr.eps_e[a]).exp();
+            for i in 0..3 {
+                for j in 0..3 {
+                    be_new[i][j] += l * vec[a][i] * vec[a][j];
+                }
+            }
+        }
+        voigt_from_sym(&mul(&mul(&finv, &be_new), &finv_t))
+    };
     let state = [cv[0], cv[1], cv[2], cv[3], cv[4], cv[5], old[6] + pr.d];
-    // Tangent dP/dF, one unit perturbation dF = e_k (x) e_L at a time.
     let mut tangent = [[0.0; 9]; 9];
-    let hs: [[f64; 3]; 3] = std::array::from_fn(|a| std::array::from_fn(|b| if a == b { 0.5 / lam[a] } else { 0.5 * dlog(lam[a], lam[b]) }));
+    if !want_tangent {
+        return Some(Update { stress: p, tangent, state });
+    }
+    // Tangent dP/dF, one unit perturbation dF = e_k (x) e_l at a time, written in the principal frame of Be.
+    // With G = F Cp^-1, W_a = G^T v_a and X_b = F^-1 v_b: d(Be) in the frame is db_ab = v_a[k] W_b[l] + W_a[l] v_b[k]
+    // (symmetric), d tau_ab = A_ab hs_ab d eps_ab as before, and dP = sum_ab v_a (x) (X_b) d tau_ab - P[:, l] (x) F^-T[k, :].
+    let hs: [[f64; 3]; 3] = std::array::from_fn(|a| std::array::from_fn(|b| if a == b { 0.5 / lam[a] } else { 0.5 * dlog(lam[a], lam[b], 2.0 * eps_tr[a], 2.0 * eps_tr[b]) }));
     let ms: [[f64; 3]; 3] = std::array::from_fn(|a| {
         std::array::from_fn(|b| {
             if a == b {
@@ -573,67 +606,26 @@ pub fn finite_strain_update(mo: Moduli, law: &Hardening, f: &M3, old: &GpState) 
             }
         })
     });
+    // Off-diagonal weight of d tau_ab per unit db_ab (symmetric in a, b).
+    let off: [[f64; 3]; 3] = std::array::from_fn(|a| std::array::from_fn(|b| ms[a][b] * hs[a][b]));
+    let w: [[f64; 3]; 3] = std::array::from_fn(|a| std::array::from_fn(|l| (0..3).map(|i| vec[a][i] * g[i][l]).sum()));
+    let x: [[f64; 3]; 3] = std::array::from_fn(|b| std::array::from_fn(|j| (0..3).map(|m| vec[b][m] * finv_t[m][j]).sum()));
     for k in 0..3 {
         for l in 0..3 {
-            // dBe = dF Cp^-1 F^T + F Cp^-1 dF^T with dF = e_k e_l^T.
-            let fcinv = mul(f, &cinv);
-            let mut dbe = [[0.0; 3]; 3];
-            for i in 0..3 {
-                for j in 0..3 {
-                    // (dF Cinv F^T)_ij = delta_ik (Cinv F^T)_lj ; (F Cinv dF^T)_ij = (F Cinv)_il delta_jk.
-                    let cf_lj: f64 = (0..3).map(|m| cinv[l][m] * f[j][m]).sum();
-                    if i == k {
-                        dbe[i][j] += cf_lj;
-                    }
-                    if j == k {
-                        dbe[i][j] += fcinv[i][l];
-                    }
-                }
-            }
-            // Principal-frame components of dBe, then of d eps_tr and d tau.
-            let mut db = [[0.0; 3]; 3];
-            for a in 0..3 {
-                for b in 0..3 {
-                    for i in 0..3 {
-                        for j in 0..3 {
-                            db[a][b] += vec[a][i] * dbe[i][j] * vec[b][j];
-                        }
-                    }
-                }
-            }
-            let de: [f64; 3] = std::array::from_fn(|a| hs[a][a] * db[a][a]);
-            let mut dtau = [[0.0; 3]; 3]; // principal frame
+            let de: [f64; 3] = std::array::from_fn(|a| hs[a][a] * (2.0 * vec[a][k] * w[a][l]));
+            let mut dtau = [[0.0; 3]; 3]; // principal frame, symmetric
             for a in 0..3 {
                 dtau[a][a] = (0..3).map(|b| pr.a[a][b] * de[b]).sum();
-                for b in 0..3 {
-                    if a != b {
-                        dtau[a][b] = ms[a][b] * (hs[a][b] * db[a][b]);
-                    }
+                for b in a + 1..3 {
+                    dtau[a][b] = off[a][b] * (vec[a][k] * w[b][l] + w[a][l] * vec[b][k]);
+                    dtau[b][a] = dtau[a][b];
                 }
             }
-            let mut dt = [[0.0; 3]; 3]; // global
-            for a in 0..3 {
-                for b in 0..3 {
-                    for i in 0..3 {
-                        for j in 0..3 {
-                            dt[i][j] += vec[a][i] * dtau[a][b] * vec[b][j];
-                        }
-                    }
-                }
-            }
-            // dP = dtau F^-T + tau d(F^-T), d(F^-T) = -F^-T dF^T F^-T.
-            let mut dfit = [[0.0; 3]; 3];
+            // y[a][j] = sum_b dtau_ab X_b[j];  dP1[i][j] = sum_a v_a[i] y[a][j]
+            let y: [[f64; 3]; 3] = std::array::from_fn(|a| std::array::from_fn(|j| dtau[a][0] * x[0][j] + dtau[a][1] * x[1][j] + dtau[a][2] * x[2][j]));
             for i in 0..3 {
                 for j in 0..3 {
-                    // (F^-T dF^T F^-T)_ij = sum_m F^-T_im (dF^T)_mn F^-T_nj = F^-1_mi delta_mk ... (dF^T)_mn = dF_nm = delta_nk delta_ml
-                    dfit[i][j] = -finv_t[i][l] * finv_t[k][j];
-                }
-            }
-            let dp1 = mul(&dt, &finv_t);
-            let dp2 = mul(&tau, &dfit);
-            for i in 0..3 {
-                for j in 0..3 {
-                    tangent[3 * i + j][3 * k + l] = dp1[i][j] + dp2[i][j];
+                    tangent[3 * i + j][3 * k + l] = vec[0][i] * y[0][j] + vec[1][i] * y[1][j] + vec[2][i] * y[2][j] - p[i][l] * finv_t[k][j];
                 }
             }
         }
@@ -879,6 +871,40 @@ mod tests {
             let err = max_rel(&up.tangent, &fd);
             assert!(err < 1e-8, "dP/dF error {err:e} for F = {f:?} (ep {})", up.state[6]);
         }
+    }
+
+    #[test]
+    fn tangent_free_finite_strain_update_has_the_bits_of_the_full_update_stress_and_state() {
+        let l = law();
+        let init = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        let hist = finite_strain_update(mo(), &l, &[[1.03, 0.2, 0.0], [0.0, 0.97, 0.0], [0.0, 0.0, 1.0]], &init).unwrap().state;
+        for (old, f) in [
+            (init, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+            (init, [[1.002, 0.001, 0.0], [0.0, 1.001, 0.0], [0.0, 0.0, 1.0015]]),
+            (init, [[1.04, 0.25, 0.0], [0.0, 0.96, 0.1], [0.0, 0.0, 1.0]]),
+            (hist, [[1.05, 0.22, 0.01], [0.01, 0.95, 0.12], [0.0, 0.02, 1.03]]),
+            (hist, [[1.0005, 0.0002, 0.0], [0.0, 0.9995, 0.0001], [0.0, 0.0, 1.0002]]),
+        ] {
+            let full = finite_strain_update(mo(), &l, &f, &old).unwrap();
+            let lean = finite_strain_update_with(mo(), &l, &f, &old, false).unwrap();
+            assert_eq!(full.stress, lean.stress);
+            assert_eq!(full.state, lean.state);
+            assert!(lean.tangent.iter().flatten().all(|&v| v == 0.0));
+        }
+    }
+
+    #[test]
+    fn an_elastic_finite_strain_point_keeps_its_plastic_history_exactly() {
+        let l = law();
+        // A history whose plastic deformation is F0: Cp^-1 = F0^-1 F0^-T, so that F = F0 (I + small) is a small elastic strain.
+        let f0: M3 = [[1.1, 0.1, 0.0], [0.0, 0.95, 0.0], [0.0, 0.0, 1.0]];
+        let f0inv = inverse(&f0).unwrap();
+        let cp = mul(&f0inv, &transpose(&f0inv));
+        let hist = [cp[0][0], cp[1][1], cp[2][2], cp[0][1], cp[1][2], cp[2][0], 0.01];
+        let f = mul(&[[1.0004, 0.0001, 0.0], [0.0, 0.9998, 0.0], [0.0, 0.0, 1.0001]], &f0);
+        let again = finite_strain_update(mo(), &l, &f, &hist).unwrap();
+        assert_eq!(again.state, hist, "no plastic increment: Cp^-1 and ep are unchanged");
+        assert!(again.stress.iter().flatten().any(|&v| v != 0.0));
     }
 
     #[test]
