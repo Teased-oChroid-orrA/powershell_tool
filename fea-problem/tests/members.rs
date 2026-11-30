@@ -253,6 +253,22 @@ fn tiny_and_huge_unit_systems_solve_with_the_same_relative_accuracy() {
     }
 }
 
+/// The planarity check is relative to the model: a node 5e-10 out of the plane of a model 1e-6 across (5e-4 of its size) is refused. It
+/// used to compare with `1e-9 * max(1, extent)`, an absolute length, and accepted it.
+#[test]
+fn the_planarity_check_is_relative_to_the_size_of_the_model() {
+    for k in [1.0, 1.0e-6, 1.0e3] {
+        let mut p = MemberProblem::new("small");
+        let a = p.apply(Edit::AddNode { pos: [0.0; 3] }).unwrap().unwrap();
+        let b = p.apply(Edit::AddNode { pos: [k, 0.0, 0.0] }).unwrap().unwrap();
+        let c = p.apply(Edit::AddNode { pos: [k, k, 5.0e-4 * k] }).unwrap().unwrap();
+        p.apply(Edit::AddMember { a, b, kind: MemberKind::Truss { e: 1.0e7, area: 0.5 } }).unwrap();
+        p.apply(Edit::AddMember { a: b, b: c, kind: MemberKind::Truss { e: 1.0e7, area: 0.5 } }).unwrap();
+        let why = p.apply(Edit::SetPlane { axis: Some(2) }).err().or_else(|| p.validate().err()).unwrap_or_else(|| panic!("size {k}: a node 5e-4 of the size out of the plane was accepted"));
+        assert!(why.contains("planar model"), "size {k}: {why}");
+    }
+}
+
 #[test]
 fn released_end_gives_the_timoshenko_pinned_fixed_beam_and_round_trips() {
     // Pin at the start (translations held, bending released), wall at the end, uniform load q.
