@@ -29,6 +29,7 @@ pub fn preview_problem(bushing: &BushingModel, ui: &EccentricUi) -> Result<Probl
     let phi = i.load_angle_deg.to_radians();
     p.loads = if i.load_lbf > 0.0 { vec![Load::Bearing { hole: 1, fx: i.load_lbf * phi.cos(), fy: i.load_lbf * phi.sin() }] } else { Vec::new() };
     p.cases.clear();
+    p.combinations.clear();
     p.active_case = 0;
     Ok(p)
 }

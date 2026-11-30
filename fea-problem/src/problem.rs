@@ -654,6 +654,13 @@ pub struct Problem {
     /// Index of the case a solve uses.
     #[serde(default, skip_serializing_if = "is_zero_index")]
     pub active_case: usize,
+    /// Factored sums of the cases (see `cases::CaseCombination`); only meaningful while `cases` is not empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combinations: Vec<crate::cases::CaseCombination>,
+    /// Points of supports and loads the active case switches off, kept so the mesh predictor still refines there: `resolved`
+    /// sets it, so every case of a problem meshes alike (results of different cases then share nodes and can be combined).
+    #[serde(skip)]
+    pub case_features: Vec<[f64; 2]>,
     /// The consistent unit system every number of the problem is written in (see `units`).
     #[serde(default, skip_serializing_if = "is_inch_psi")]
     pub units: crate::units::UnitSystem,

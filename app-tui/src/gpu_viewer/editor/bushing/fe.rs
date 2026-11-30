@@ -67,6 +67,7 @@ pub fn housing_problem(model: &BushingModel) -> Result<Problem, String> {
     p.supports = vec![Support::fixed("right")];
     p.loads = if model.load.is_finite() && model.load > 0.0 { vec![Load::Bearing { hole: 1, fx: -model.load, fy: 0.0 }] } else { Vec::new() };
     p.cases.clear();
+    p.combinations.clear();
     p.active_case = 0;
     Ok(p)
 }

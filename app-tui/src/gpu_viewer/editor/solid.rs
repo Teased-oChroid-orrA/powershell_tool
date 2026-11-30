@@ -251,7 +251,7 @@ pub fn removal_of(row: FieldRow) -> Option<FieldRow> {
 
 /// The part of the inputs the mesh depends on (supports, loads and material values do not).
 fn preview_key(p: &Problem) -> Problem {
-    Problem { supports: Vec::new(), loads: Vec::new(), contacts: Vec::new(), cases: Vec::new(), active_case: 0, delta_t: 0.0, name: String::new(), study: fea_problem::Study::default(), thermal: fea_problem::ThermalSpec::default(), ..p.clone() }
+    Problem { supports: Vec::new(), loads: Vec::new(), contacts: Vec::new(), cases: Vec::new(), active_case: 0, combinations: Vec::new(), delta_t: 0.0, name: String::new(), study: fea_problem::Study::default(), thermal: fea_problem::ThermalSpec::default(), ..p.clone() }
 }
 
 /// What the un-meshed body depends on: the geometry and the analysis, not the mesh settings, the loads or the name.
