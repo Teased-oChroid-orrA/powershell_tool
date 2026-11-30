@@ -432,16 +432,26 @@ fn solve_preload_for_corner(inputs: &JointInputs, mu_thread: f64, mu_bearing: f6
         let t_bearing = bearing_torque(f, mu_bearing, bearing_inner_radius, bearing_outer_radius, inputs.friction.bearing_model);
         t_thread + t_bearing + inputs.friction.prevailing_torque - applied_torque
     };
-    let mut hi = 1.0_f64.max(applied_torque);
+    match preload_root(residual, applied_torque, geometry.d) {
+        Ok(sol) => sol.x,
+        Err(_) => f64::NAN,
+    }
+}
+
+/// The preload at which `residual` (installation torque minus the applied torque, increasing in the preload) is zero.
+/// Dimensionless in its own terms: the bracket starts at the force `T / d` (the torque over the thread's major diameter,
+/// the same order as the root, which is about `T / (0.2 d)`), is doubled until it brackets, and the Brent tolerance is a
+/// fraction of the final bracket, so the number of iterations does not depend on the units of the case (it was 1 in N mm,
+/// 2 in in / lbf and 31 for a bolt of 1e-5 of that size, from an absolute floor of 1 on the bracket and its tolerance).
+fn preload_root(residual: impl Fn(f64) -> f64, applied_torque: f64, major_diameter: f64) -> Result<crate::root::RootSolution, RootError> {
+    let guess = applied_torque / major_diameter;
+    let mut hi = if guess.is_finite() && guess > 0.0 { guess } else { applied_torque };
     let mut tries = 0;
     while residual(hi) < 0.0 && tries < 200 {
         hi *= 2.0;
         tries += 1;
     }
-    match brent(0.0, hi, residual, 1e-9 * hi.max(1.0), 200) {
-        Ok(sol) => sol.x,
-        Err(_) => f64::NAN,
-    }
+    brent(0.0, hi, residual, 1e-9 * hi, 200)
 }
 
 fn uncertainty_bounds(inputs: &JointInputs, u: &UncertaintyInputs, applied_torque: f64) -> [Bound; 5] {
@@ -545,13 +555,7 @@ pub fn compute(inputs: &JointInputs) -> Result<JointSolution, ValidationError> {
                     // nominal path re-derives which one it actually was so
                     // `SolverStatus` still distinguishes them for the UI.
                     let residual = |f: f64| torque_residual(f, inputs) - applied_torque;
-                    let mut hi = 1.0_f64.max(applied_torque);
-                    let mut tries = 0;
-                    while residual(hi) < 0.0 && tries < 200 {
-                        hi *= 2.0;
-                        tries += 1;
-                    }
-                    match brent(0.0, hi, residual, 1e-9 * hi.max(1.0), 200) {
+                    match preload_root(residual, applied_torque, inputs.geometry.thread.d) {
                         Ok(sol) => (SolverStatus::Converged, sol.x, applied_torque),
                         Err(RootError::NotBracketed) => (SolverStatus::NotBracketed, 0.0, applied_torque),
                         Err(RootError::MaxIterationsExceeded { best_estimate, .. }) => (SolverStatus::MaxIterationsExceeded, best_estimate, applied_torque),
@@ -741,6 +745,82 @@ mod tests {
             thread_engagement_length: None,
             thread_shear_strength: None,
             fatigue: None,
+        }
+    }
+
+    /// `base_inputs` with every length x `k`, every stress, modulus and strength x `s` (forces then scale by `k^2 s`, torques
+    /// by `k^3 s`) and the torque / preload / service loads given in those units.
+    fn scaled(mode: AnalysisMode, k: f64, s: f64) -> JointInputs {
+        let mut i = base_inputs(mode);
+        let g = &mut i.geometry;
+        g.thread = ThreadGeometry { d: g.thread.d * k, d2: g.thread.d2 * k, d3: g.thread.d3 * k, pitch: g.thread.pitch * k, ..g.thread };
+        g.bearing_inner_radius *= k;
+        g.bearing_outer_radius *= k;
+        i.fastener_segments.iter_mut().for_each(|f| {
+            f.length *= k;
+            f.diameter *= k;
+        });
+        i.fastener_e *= s;
+        for m in &mut i.member_stack.members {
+            m.thickness *= k;
+            m.e *= s;
+            m.hole_diameter *= k;
+        }
+        i.mode = match i.mode {
+            AnalysisMode::TorqueControlled { applied_torque } => AnalysisMode::TorqueControlled { applied_torque: applied_torque * k * k * k * s },
+            AnalysisMode::PreloadControlled { target_preload } => AnalysisMode::PreloadControlled { target_preload: target_preload * k * k * s },
+            other => other,
+        };
+        i
+    }
+
+    /// The torque root used to take 1 Brent iteration in N mm, 2 in in / lbf and 31 for a bolt 1e-5 of that size (an absolute
+    /// floor of 1 on its bracket and tolerance). It is now a count of the case, not of its units, and the preload follows the
+    /// scale (`k^2 s`) to round-off.
+    #[test]
+    fn the_torque_root_costs_the_same_in_any_units() {
+        let base = scaled(AnalysisMode::TorqueControlled { applied_torque: 40_000.0 }, 1.0, 1.0);
+        let root = |i: &JointInputs, k: f64, s: f64| {
+            let t = 40_000.0 * k * k * k * s;
+            let sol = preload_root(|f| torque_residual(f, i) - t, t, i.geometry.thread.d).unwrap();
+            (sol.x / (k * k * s), sol.iterations)
+        };
+        let (f0, n0) = root(&base, 1.0, 1.0);
+        assert!(n0 <= 3, "{n0}");
+        for (k, s) in [(2.0, 3.0), (1.0 / 25.4, 1.0 / 6.894757), (1.0e-3, 1.0), (1.0e-5, 7.0), (1.0e3, 0.01)] {
+            let (f, n) = root(&scaled(AnalysisMode::TorqueControlled { applied_torque: 40_000.0 }, k, s), k, s);
+            // The residual is linear in the preload, so the root is found at the first or second step depending on one rounding.
+            assert!(n <= 3 && n.abs_diff(n0) <= 1, "iterations at ({k}, {s}): {n} against {n0}");
+            assert!((f / f0 - 1.0).abs() < 1e-12, "preload at ({k}, {s}): {f} against {f0}");
+        }
+    }
+
+    /// The solution scales with the case at every unit system, torque and preload mode, and the two modes agree (the
+    /// torque found for a target preload gives that preload back).
+    #[test]
+    fn a_joint_in_other_units_has_the_same_solution() {
+        let (t0, f0) = (40_000.0, 20_000.0);
+        let sol = |mode, k, s| compute(&scaled(mode, k, s)).unwrap();
+        let base = sol(AnalysisMode::TorqueControlled { applied_torque: t0 }, 1.0, 1.0);
+        let by_preload = sol(AnalysisMode::PreloadControlled { target_preload: f0 }, 1.0, 1.0);
+        let back = sol(AnalysisMode::TorqueControlled { applied_torque: by_preload.torque.applied }, 1.0, 1.0);
+        assert!((back.preload / f0 - 1.0).abs() < 1e-9, "{} against {f0}", back.preload);
+        for (k, s) in [(2.0, 3.0), (1.0 / 25.4, 1.0 / 6.894757), (1.0e-3, 1.0), (1.0e-5, 7.0), (1.0e3, 0.01)] {
+            let o = sol(AnalysisMode::TorqueControlled { applied_torque: t0 }, k, s);
+            let (f, t, l) = (k * k * s, k * k * k * s, k);
+            let pairs = [
+                ("preload", o.preload / f, base.preload),
+                ("thread torque", o.torque.thread / t, base.torque.thread),
+                ("bearing torque", o.torque.bearing / t, base.torque.bearing),
+                ("elongation", o.deformation.fastener_elongation / l, base.deformation.fastener_elongation),
+                ("shank von Mises", o.stress.shank.von_mises / s, base.stress.shank.von_mises),
+                ("bearing pressure", o.bearing_contact_pressure / s, base.bearing_contact_pressure),
+            ];
+            for (name, got, want) in pairs {
+                assert!((got / want - 1.0).abs() < 1e-9, "{name} at ({k}, {s}): {got} against {want}");
+            }
+            let p = sol(AnalysisMode::PreloadControlled { target_preload: f0 }, k, s);
+            assert!((p.torque.applied / t / by_preload.torque.applied - 1.0).abs() < 1e-9, "torque for the preload at ({k}, {s})");
         }
     }
 

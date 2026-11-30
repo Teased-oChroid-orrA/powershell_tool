@@ -77,7 +77,9 @@ because it is small, closes the only proven correctness failure and unblocks the
 
 ## Per crate
 
-### `bushing-solver` (STEP 2 PR 1: `compute` converted; see `bushing-solver/AGENTS.md`)
+### `bushing-solver` (STEP 2 PR 1: `compute` converted, merged as b579ead; see `bushing-solver/AGENTS.md`)
+
+Measured result: scale-exact to 1e-9 for k = 1e-4..1e3 (the old solve was wrong by 5.7x at k = 1e-4); differential against the unscaled solve equal over every output field to 1e-9 on straight, countersunk / flanged / assembly-assisted and enforced cases; 165 `app-tui` Bushing tests pass.
 
 Status: `compute` is now a wrapper (scale = bore diameter and housing modulus, `compute_core` on the unit problem, `dimensional` back); floors `1e-6` -> `FLOOR` bore diameters; the capability note multiplies by the length unit. Not converted yet (inches, own floors, called directly by `app-tui`): `geometry`, `countersink`, `tolerance` (`EPS`), `stackup`. The table below is the pre-conversion state.
 
@@ -109,6 +111,8 @@ Status: `compute` is now a wrapper (scale = bore diameter and housing modulus, `
 | `line_run::*`, `line_beam.rs` | "Units are the caller's, consistent" (`line_run/mod.rs:16`) | yes; `BALANCE_LIMIT 1e-9`, `1e-9 * len`, `1e-10` pivots are relative | `line_beam.rs:206,279` `.max(1e-300)` (underflow guard) | `tests/members_cross_check.rs` | none required; document as already class A in form | trivial (add a scaling test) |
 
 ### `fastened-joint-solver` (STEP 2 PR 3; preload and capability, not `thread_contact`)
+
+Status (2026-11-30): the preload torque root is converted (`preload_root`, bracket `T / d`, relative tolerance; iterations now 1-2 in every unit system, were 1 / 2 / 31; tests `the_torque_root_costs_the_same_in_any_units`, `a_joint_in_other_units_has_the_same_solution`). The compliance floors below stay (did not bind in the probe); no full wrapper built. The table below is the pre-conversion state.
 
 | Entry point | Units enter | Unit-free? | Dimensional constants / absolute tolerances | Test | Boundary | Risk |
 |---|---|---|---|---|---|---|
