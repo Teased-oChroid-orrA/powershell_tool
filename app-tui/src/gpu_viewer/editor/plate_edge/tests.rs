@@ -752,3 +752,58 @@ fn each_result_label_sits_on_the_geometry_it_names() {
     let c = label(PIN_TRAVEL);
     assert!(c.px[0] > 0.0 && c.px[0] < size[0] && c.px[1] > 0.75 * size[1] && c.px[1] < size[1]);
 }
+
+/// The 3D solid runs an interference fit only on the meshes whose convergence was measured (3 to 4 layers, 36 to 48 around, one
+/// graded mesh: `docs/plate-edge-workbench.md`, 3D interference table), says why it refuses any other, and labels the result an
+/// advisory guideline. A rigid pin in a line-to-line hole is not restricted.
+#[test]
+fn the_3d_interference_fit_runs_only_on_the_measured_meshes_and_is_advisory() {
+    let mut i = PlateEdgeInputs::default();
+    assert!(i.delta_and_pressure().0 > 0.0, "the default press fit has an interference");
+    i.mesh = inputs::MeshMode::Graded;
+    assert!(i.solid_advisory().is_some());
+    for (layers, around, runs) in [(2, 36, false), (3, 36, true), (3, 48, true), (4, 36, true), (4, 48, true), (5, 36, false), (3, 30, false), (3, 54, false), (1, 18, false)] {
+        i.layers = layers;
+        i.around = around;
+        let why = i.solid_refusal();
+        assert_eq!(why.is_none(), runs, "{layers} layers / {around} around: {why:?}");
+        if let Some(why) = why {
+            assert!(why.contains("3 to 4 layers") && why.contains("36 to 48"), "the refusal names the measured meshes: {why}");
+        }
+    }
+    i.layers = 3;
+    i.around = 36;
+    for mode in [inputs::MeshMode::Converge, inputs::MeshMode::Fine] {
+        i.mesh = mode;
+        assert!(i.solid_refusal().is_some_and(|w| w.contains("one graded mesh")), "{mode:?} would run several much finer 3D meshes");
+    }
+    // A line-to-line hole has no interference: any mesh runs and nothing is advisory.
+    i.fit = inputs::FitKind::Clearance;
+    i.fit_value = 0.0;
+    i.layers = 2;
+    assert!(i.solid_refusal().is_none() && i.solid_advisory().is_none());
+}
+
+/// 2D plus the 3D solid with the default press fit on the measured mesh, end to end (15 to 40 minutes in release, longer in debug):
+/// the 3D line runs, sits between plane stress and plane strain like the rigid pin's, and the report calls it an advisory
+/// guideline. The load itself is pinned by `lug-solver/tests/bracket_interference.rs` (3146.4 lbf for the 7075 reference case).
+#[test]
+#[ignore = "15 to 40 minutes: the 3D elastic pin"]
+fn a_three_d_interference_run_is_an_advisory_guideline() {
+    let mut s = session();
+    s.inputs.mesh = inputs::MeshMode::Graded;
+    s.inputs.layers = 3;
+    s.inputs.around = 36;
+    s.changed();
+    wait(&mut s);
+    s.act(EditorAction::PlateEdge(PlateEdgeAct::Run(run::Kind::ThreeD)));
+    wait_up_to(&mut s, 4 * 3600);
+    let o = s.outcome.as_ref().unwrap();
+    assert!(o.fe_note.is_none(), "{:?}", o.fe_note);
+    let get = |label: &str| o.lines.iter().find(|l| l.label == label).unwrap_or_else(|| panic!("no {label} line")).last().collapse;
+    let (strain, stress, solid) = (get("2D plane strain"), get("2D plane stress"), get("3D solid"));
+    eprintln!("plane strain {strain:.0}, plane stress {stress:.0}, 3D {solid:.0} lbf, {:.0} s", o.secs);
+    assert!(stress < solid && solid < strain, "the 2D idealisations bracket the 3D answer");
+    let report = s.report_text();
+    assert!(report.contains("advisory guideline"), "{report}");
+}

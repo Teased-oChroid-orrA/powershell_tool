@@ -32,16 +32,13 @@ use crate::shear_path::{self, ShearPath, Step};
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::time::Instant;
 
-/// Penalties (in `E / bore radius`) the pin stage tries in turn when Newton stalls. Plane stress with an interference fit is
-/// nearly a mechanism once the wall yields, and before the pin stage held the master face (`stick_slip_guard`) which penalty
-/// converged was not monotone (0.0008 in stalled at 10 and converged at 5 and 3; 0.003 in stalled at 10 and 3 and converged at
-/// 5). With the guard every measured case converges on the first rung; the ladder stays as a fallback for cases not measured.
-const PENALTY_LADDER: [f64; 4] = [10.0, 5.0, 3.0, 30.0];
-
-/// Step cuts a rung other than the last may spend before it is declared stalled. Measured (`docs/plate-edge-workbench.md`):
-/// the converging rungs of six cases needed at most 5 cuts (most 0), a stalled one burned 200 cuts of 25 Newton iterations
-/// (~300 s) before giving up. The last rung keeps the solver default, so a hard case still gets its full budget once.
-const RUNG_CUTS: usize = 10;
+/// Contact penalty of the pin stage, in `E / bore radius`. It used to be a ladder (10, 5, 3, 30) because plane stress of a yielded wall
+/// is nearly a mechanism and Newton converged or stalled with the penalty, not with the physics. The cause was a slave point just past
+/// the end of its master face flipping to the neighbouring face during the line search; with `stick_slip_guard` holding the face
+/// (also for frictionless contact against a deformable master) all 360 cases of the 2026-11-29 sweep (e/D 1.5 to 3, three hole sizes, aluminium and steel,
+/// plane strain and plane stress, no fit and two fits, friction 0 and 0.12, 36 and 54 around) and the 3D runs converge at this
+/// penalty with no step cut (`docs/plate-edge-workbench.md`). A stall is an error, not a retry.
+const PIN_PENALTY: f64 = 10.0;
 
 /// The collapse load is read at this pin travel from first touch, in hole diameters.
 pub const D_OVER_D: f64 = edge_check::contact::COLLAPSE_D_OVER_D;
@@ -130,8 +127,6 @@ pub struct Out {
     /// Mean bushing/housing fit pressure, psi (bushed cases).
     pub fit_pressure: Option<f64>,
     pub secs: f64,
-    /// Penalty (in `E / bore radius`) of the rung of `PENALTY_LADDER` the pin stage converged on.
-    pub pin_penalty: f64,
     pub dofs: usize,
     /// The solved model at the collapse travel, for a picture (`None` for a curve built by hand).
     pub fields: Option<Fields>,
@@ -493,48 +488,37 @@ fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path:
     let master = RigidMaster { shift: [-(r_left - r_pin), 0.0, 0.0], ..RigidMaster::new(shape).with_travel([-cap, 0.0, 0.0]) };
     let steps = ((cap / (Tuning::collapse().step_fraction * a_contact)).ceil() as usize).clamp(6, 80);
     let start = fit_nl.as_ref().map(|nl| start_after_fit(nl, 1));
-    // The pin stage. Newton on a plastic contact problem that is nearly a mechanism (plane stress, a yielded wall) converges
-    // or stalls depending on the penalty, not on the physics (the same case converged at one penalty and stalled at its
-    // neighbour in trials, with the loads of the penalties that did converge within 0.3 %): a stall retries on the next
-    // penalty of the ladder, and only a stall on all of them is an error. An interruption is never retried.
-    let mut stalls = Vec::new();
-    let mut solved = None;
-    for (rung, factor) in PENALTY_LADDER.into_iter().enumerate() {
-        let last = rung + 1 == PENALTY_LADDER.len();
-        let mut tune = Tuning::collapse();
-        tune.penalty_factor = factor;
-        // Hold the master face of a slave point that sits just past the end of the face it started on. Without it the point
-        // flips to the neighbouring face during the line search, the residual jumps there (different master weights and
-        // normal) and Newton ends on a fixed point it cannot leave (`docs/plate-edge-workbench.md`, pin-stage stall).
-        tune.stick_slip_guard = true;
-        let eps_n = tune.eps_n(case.housing.e, a_contact);
-        let mut pin_spec = ContactSpec::rigid("pin", model.mesh.surfaces["bore"].clone(), master, eps_n).with_rule(ContactRule::Reduced);
-        if case.pin_mu > 0.0 && !bushed {
-            pin_spec = pin_spec.with_friction(case.pin_mu, fea_core::fit::EPS_T_RATIO * eps_n);
-        }
-        let mut specs = vec![pin_spec];
-        specs.extend(fit_specs(eps_n));
-        // Every converged step hands its displacements and starting material state over: the shear path's mean shear is read
-        // from them after the solve (the state is a few MB in 3D, kept for the length of the run only).
-        let history: Arc<Mutex<Vec<(Vec<f64>, NlState)>>> = Arc::default();
-        let sink = history.clone();
-        let observer = StepObserver(Arc::new(move |e| sink.lock().expect("the step history is only pushed to").push((e.u.to_vec(), e.before.clone()))));
-        let nl = model.solve_nonlinear_contact_from(&loads, &bc, specs, &NlOptions { interrupt: interrupt.clone(), observer: Some(observer), max_cuts_total: if last { NlOptions::default().max_cuts_total } else { RUNG_CUTS }, ..tune.options(steps) }, start.as_ref()).map_err(|e| e.to_string())?;
-        if trace { eprintln!("[{:.1}s] penalty {factor}: stop {:?}, cuts {}", t0.elapsed().as_secs_f64(), nl.stop, nl.steps.iter().map(|s| s.cuts).sum::<usize>()); }
-        if nl.complete() {
-            solved = Some((nl, std::mem::take(&mut *history.lock().expect("the step history is only pushed to")), factor));
-            break;
-        }
-        if matches!(nl.stop, fea_core::nonlinear::Stop::NoConvergence(_)) {
-            stalls.push(format!("penalty {factor} E/a: {:?}", nl.stop));
-            if trace {
-                eprintln!("[{:.1}s] pin run stalled at penalty {factor}: {:?}", t0.elapsed().as_secs_f64(), nl.stop);
-            }
-            continue;
-        }
-        return Err(format!("the pin run stopped early: {:?}", nl.stop));
+    // The pin stage. Newton on a plastic contact problem that is nearly a mechanism (plane stress, a yielded wall) used to converge
+    // or stall depending on the penalty; the master-face hold below removes the cause, so there is one penalty and a stall is an error.
+    let mut tune = Tuning::collapse();
+    tune.penalty_factor = PIN_PENALTY;
+    // Hold the master face of a slave point that sits just past the end of the face it started on. Without it the point flips to
+    // the neighbouring face during the line search, the residual jumps there (different master weights and normal) and Newton ends
+    // on a fixed point it cannot leave (`docs/plate-edge-workbench.md`, pin-stage stall).
+    tune.stick_slip_guard = true;
+    let eps_n = tune.eps_n(case.housing.e, a_contact);
+    let mut pin_spec = ContactSpec::rigid("pin", model.mesh.surfaces["bore"].clone(), master, eps_n).with_rule(ContactRule::Reduced);
+    if case.pin_mu > 0.0 && !bushed {
+        pin_spec = pin_spec.with_friction(case.pin_mu, fea_core::fit::EPS_T_RATIO * eps_n);
     }
-    let Some((nl, hist, pin_penalty)) = solved else { return Err(format!("the pin run stopped early on every penalty tried ({})", stalls.join("; "))) };
+    let mut specs = vec![pin_spec];
+    specs.extend(fit_specs(eps_n));
+    // Every converged step hands its displacements and starting material state over: the shear path's mean shear is read
+    // from them after the solve (the state is a few MB in 3D, kept for the length of the run only).
+    let history: Arc<Mutex<Vec<(Vec<f64>, NlState)>>> = Arc::default();
+    let sink = history.clone();
+    let observer = StepObserver(Arc::new(move |e| sink.lock().expect("the step history is only pushed to").push((e.u.to_vec(), e.before.clone()))));
+    let nl = model.solve_nonlinear_contact_from(&loads, &bc, specs, &NlOptions { interrupt: interrupt.clone(), observer: Some(observer), ..tune.options(steps) }, start.as_ref()).map_err(|e| e.to_string())?;
+    if trace {
+        eprintln!("[{:.1}s] pin stage: stop {:?}, cuts {}", t0.elapsed().as_secs_f64(), nl.stop, nl.steps.iter().map(|s| s.cuts).sum::<usize>());
+    }
+    if !nl.complete() {
+        return Err(match nl.stop {
+            fea_core::nonlinear::Stop::NoConvergence(why) => format!("the pin run stalled at penalty {PIN_PENALTY} E/a: {why}"),
+            stop => format!("the pin run stopped early: {stop:?}"),
+        });
+    }
+    let hist = std::mem::take(&mut *history.lock().expect("the step history is only pushed to"));
     // Whole-plate force: x2 for the load-line symmetry, x2 again for the mid-plane in 3D.
     let share = if solid { 4.0 } else { 2.0 };
     let pts: Vec<(f64, f64)> = nl.steps.iter().map(|s| (s.lambda * cap / case.dia, share * s.master_force[0][0])).collect();
@@ -553,7 +537,7 @@ fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path:
         balance: if pin_force != 0.0 { (clamp_force.abs() / pin_force.abs() - 1.0).abs() } else { 0.0 },
         penetration: nl.contact.as_ref().map_or(0.0, |c| (-c.min_gap).max(0.0)) / case.dia,
     };
-    Ok(Out { pts, fit_pressure, secs: t0.elapsed().as_secs_f64(), pin_penalty, dofs: model.mesh.n_dofs(), fields: Some(Fields { u: nl.u.clone(), plastic, mesh: model.mesh.clone() }), shear, accounting })
+    Ok(Out { pts, fit_pressure, secs: t0.elapsed().as_secs_f64(), dofs: model.mesh.n_dofs(), fields: Some(Fields { u: nl.u.clone(), plastic, mesh: model.mesh.clone() }), shear, accounting })
 }
 
 #[cfg(test)]

@@ -86,6 +86,14 @@ impl FitKind {
     }
 }
 
+/// Hex27 layers over half the thickness and elements around the bore the 3D interference fit is run on: the measured box
+/// (`PlateEdgeInputs::solid_refusal`).
+pub const FIT_3D_LAYERS: (usize, usize) = (3, 4);
+pub const FIT_3D_AROUND: (usize, usize) = (36, 48);
+
+/// Said beside every 3D result with an interference fit.
+pub const SOLID_FIT_ADVISORY: &str = "The 3D interference-fit result is an advisory guideline: its convergence was measured on one geometry and material (3 layers / 36 around within 0.3 % of 4 layers and of 48 around, 7075 plate, 0.25 in pin, e/D 2, 0.0008 in), and the mesh is not refined for it. The 2D lines and the handbook rows stay governing.";
+
 /// How the FE meshes are chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -483,11 +491,26 @@ impl PlateEdgeInputs {
         pressure.is_some_and(|p| p > 0.0).then(|| "the 2D/3D bracket FE imposes a diametral interference, and a custom contact pressure has none: choose Press-fit or Interference to model the pin pressed in".to_string())
     }
 
-    /// Why the 3D solid is not run, if it is not: an elastic pin pressed into the hole by contact takes 4 to 10 minutes in 3D
-    /// and did not converge with a third layer (`docs/plate-edge-workbench.md`), so only a rigid pin in a clearance or line-to-line hole runs there.
+    /// Why the 3D solid is not run, if it is not. A rigid pin in a clearance or line-to-line hole always runs. An elastic pin pressed
+    /// into the hole by contact runs only on the configurations whose convergence was measured (`docs/plate-edge-workbench.md`,
+    /// 3D interference table, 2026-11-29: 3 layers / 36 around 3146.4 lbf, 3 / 48 3137.3, 4 / 36 3141.3, all within 0.3 % of one
+    /// another, while 2 layers read 1.0 % high): one graded mesh of [`FIT_3D_LAYERS`] layers and [`FIT_3D_AROUND`] elements around.
+    /// Each run is 15 to 40 minutes, so the convergence and fine meshes (three or one much finer ones) are not run for it.
     pub fn solid_refusal(&self) -> Option<String> {
         let (delta, _) = self.delta_and_pressure();
-        (delta > 0.0).then(|| "the 3D solid is not run for an interference fit: the elastic pin pressed into the hole takes minutes in 3D and did not converge with a finer layer count in the trials; the 2D lines stand".to_string())
+        if delta <= 0.0 {
+            return None;
+        }
+        let (l, a) = (FIT_3D_LAYERS, FIT_3D_AROUND);
+        if self.mesh != MeshMode::Graded {
+            return Some(format!("the 3D solid with an interference fit runs one graded mesh only (a run takes 15 to 40 minutes): choose the Graded mesh with {} to {} layers and {} to {} elements around", l.0, l.1, a.0, a.1));
+        }
+        (!(l.0..=l.1).contains(&self.layers) || !(a.0..=a.1).contains(&self.around)).then(|| format!("the 3D solid with an interference fit runs only on the meshes whose convergence was measured, {} to {} layers and {} to {} elements around (2 layers read the load 1 % high; each run takes 15 to 40 minutes): set the layers and the elements around to that range", l.0, l.1, a.0, a.1))
+    }
+
+    /// What a 3D result with an interference fit is: the only FE with a measured but thin evidence base (one geometry and material).
+    pub fn solid_advisory(&self) -> Option<&'static str> {
+        (self.delta_and_pressure().0 > 0.0).then_some(SOLID_FIT_ADVISORY)
     }
 
     /// The FE bracket's case, or why there is none.

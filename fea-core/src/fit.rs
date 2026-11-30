@@ -26,7 +26,7 @@ pub struct Tuning {
     pub stall_tol: f64,
     /// The first load step as a fraction of the regular one (a displacement-driven pin meets its stiffest transition at the first touch).
     pub first_step: f64,
-    /// `NlOptions::stick_slip_guard`: hold the contact active set when a frictional solve cycles at a patch edge.
+    /// `NlOptions::stick_slip_guard`: hold the contact active set when a frictional or deformable-master solve cycles at a patch edge.
     pub stick_slip_guard: bool,
 }
 

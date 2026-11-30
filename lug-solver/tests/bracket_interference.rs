@@ -3,7 +3,7 @@
 //! by two-pass frictional contact and then pushed toward the free edge.
 //!
 //! Default suite: the fit pressure against Lame's and against `edge-check`'s own contact FE; the zero-interference limit
-//! equals the rigid line-to-line pin; collapse barely moves with interference. `#[ignore]`: the plane-stress fit converges on the first penalty.
+//! equals the rigid line-to-line pin; collapse barely moves with interference. `#[ignore]`: the long runs (plane-stress fit, 3D elastic pin).
 //! Case: 7075 plate, pin 0.25 in, edge 0.5 in, plate 0.125 in thick, friction 0.12, 36 elements around the bore.
 
 use edge_check::models::contact_model::flow_stress;
@@ -91,19 +91,51 @@ fn collapse_barely_moves_with_interference_while_the_fit_pressure_grows() {
     }
 }
 
-/// Plane stress of a yielded wall is nearly a mechanism. Newton used to stall at the first penalty of the ladder on both
-/// interferences: a slave point just past the end of its master face flipped faces during the line search and the residual
-/// jumped there. The pin stage now holds the master face (`stick_slip_guard`), so both converge on the first penalty with no
+/// Plane stress of a yielded wall is nearly a mechanism. Newton used to stall at the first penalty of the (since removed)
+/// penalty ladder on both interferences: a slave point just past the end of its master face flipped faces during the line search and the residual
+/// jumped there. The pin stage now holds the master face (`stick_slip_guard`), so both converge on the one penalty with no
 /// step cuts (measured, release: 0.0008 in 17 s at 2691.8 lbf, 0.003 in at 2685.6 lbf, against the rigid line-to-line
 /// 2690.5 lbf; before, 0.0008 in needed the second penalty and 72 s).
 #[test]
 #[ignore = "about 40 s in release"]
-fn a_plane_stress_pin_run_converges_on_the_first_penalty() {
+fn a_plane_stress_pin_run_converges_on_the_one_penalty() {
     let rigid = collapse(0.0, Idealisation::Stress);
     for delta in [0.0008, 0.003] {
         let o = try_run(case(delta), Idealisation::Stress, None).unwrap();
-        eprintln!("plane stress, {delta} in: {:.0} lbf (rigid {rigid:.0}), {:.1} s, penalty {}", o.at_limit(), o.secs, o.pin_penalty);
+        eprintln!("plane stress, {delta} in: {:.0} lbf (rigid {rigid:.0}), {:.1} s", o.at_limit(), o.secs);
         assert!((o.at_limit() / rigid - 1.0).abs() < 0.01, "delta {delta}: {} vs {rigid}", o.at_limit());
-        assert_eq!(o.pin_penalty, 10.0, "delta {delta}: the first penalty of the ladder converges");
+    }
+}
+
+/// The same stall without friction. `stick_slip_guard` used to hold the master face only when some contact had friction, so a
+/// frictionless interference fit (Plate Edge accepts friction 0) still flipped a slave point between master faces and stalled the
+/// first penalty: of the 360 cases of the 2026-11-29 sweep (`docs/plate-edge-workbench.md`) exactly the 6 frictionless fits that
+/// needed the ladder (steel, plane stress, 0.003 in, e/D 2: penalty 3 after 125 s). The guard now also covers a deformable master:
+/// the one penalty, no step cuts, a few seconds, and the load moves 0.03 % (3759.6 on the old rung 3, 3760.9 lbf).
+#[test]
+fn a_frictionless_plane_stress_fit_converges_on_the_one_penalty() {
+    let s = Strengths::from_material(mechanics_core::materials::get_material("steel"));
+    let delta = 0.003;
+    let d = 0.25 - delta;
+    let reach = (3.0 * 0.5f64).max(5.0 * d);
+    let bush = Bush { inner_dia: CORE * d, e: PIN_E, nu: PIN_NU, interference_dia: delta, mu: 0.0 };
+    let c = Case { dia: d, pin_clearance: 0.0, pin_mu: 0.0, ed: 0.5 / d, td: 0.125 / d, width: 2.0 * reach, length: reach, around: 36, housing: Housing { e: s.e, nu: s.nu, flow: flow_stress(&s), law: None }, bush: Some(bush) };
+    let o = try_run(c, Idealisation::Stress, None).unwrap();
+    eprintln!("frictionless plane stress fit: {:.1} lbf, {:.1} s", o.at_limit(), o.secs);
+    assert!((o.at_limit() / 3759.589 - 1.0).abs() < 0.005, "{} against the 3759.6 lbf the ladder's third rung gave", o.at_limit());
+}
+
+/// The elastic pin pressed into a 3D hole (Plate Edge's 3D interference, advisory): 3 layers / 36 around, 14 pin-stage steps
+/// converge with no step cut and read 3146.4 lbf (2026-11-29, `docs/plate-edge-workbench.md`, 3D interference
+/// table: 4 layers / 36 around 3141.3, 3 / 48 3137.3, 2 / 36 3176.7, doubled steps +0.03 %), so the load agrees with the finer
+/// meshes within the window's 0.5 % tolerance and the accounting gate passes. 15 to 40 minutes.
+#[test]
+#[ignore = "15 to 40 minutes in release"]
+fn a_three_d_elastic_pin_on_three_layers_converges_within_the_tolerance() {
+    let o = try_run(case(0.0008), Idealisation::Solid { layers: 3, lock_z: false }, None).unwrap();
+    eprintln!("3D, 3 layers / 36 around: {:.2} lbf, {:.0} s, fit {:.0} psi, accounting {:?}", o.at_limit(), o.secs, o.fit_pressure.unwrap(), o.accounting);
+    assert!(o.accounting.refusal().is_none());
+    for (what, reference) in [("4 layers / 36 around", 3141.29), ("3 layers / 48 around", 3137.26), ("the recorded 3 / 36", 3146.41)] {
+        assert!((o.at_limit() / reference - 1.0).abs() < 0.005, "{} against {what} {reference}", o.at_limit());
     }
 }
