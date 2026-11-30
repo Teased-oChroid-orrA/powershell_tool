@@ -303,3 +303,16 @@ kept in the session notes, not committed):
   power-of-two scaling (the probe is exact: any non-identical run points at a constant), starting with the `1e-12` / `1e-9`
   absolute lengths listed in the row above. Not fixed in this PR: it needs a mesher owner's judgement (golden meshes and
   snapshots depend on the current output).
+
+### Fixes from the scope extension (2026-11-30)
+
+- `fea-problem/src/members.rs`: the planarity check compared with `1e-9 * max(1, extent)`; a node 5e-4 of the model size out of the plane was
+  accepted for a model 1e-6 across. Now relative to the extent (`the_planarity_check_is_relative_to_the_size_of_the_model`, fails on the
+  old code at size 1e-6).
+- `fea-problem/src/advice.rs::outline_corners`: the reflex-corner test `turn * area2 < -1e-12 * max(1, |area2|)` mixed length^4 with length^2
+  and a length of 1, so an outline 1e-6 across had **no reflex corners** (no feature advice). Now `turn * area2 < -1e-12 * area2 |area2|`
+  (`the_reflex_corners_of_an_outline_do_not_depend_on_its_size`, sizes 1e-6..1e6; the old expression returns no corner at 1e-6).
+- Open, not changed (no failing case): the 3D weak ground springs `1e-9 * E * 1.0` (`fea-problem/src/solve.rs:796,938`): the `1.0` is a length in the
+  model's units (plane problems use the thickness, which is consistent), so a 3D model of size 1e-3 gets a spring 1000x stiffer relative to
+  its elements than intended; it only holds the bushing body in place and is checked against `ground_leak`, so the effect is expected at
+  round-off, but it should be a model length (the mesh bounding-box diagonal) once a 3D scaling probe exists.

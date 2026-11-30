@@ -406,7 +406,8 @@ fn outline_corners(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
         .filter(|&i| {
             let (a, b, c) = (pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]);
             let turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-            turn * area2 < -1e-12 * area2.abs().max(1.0)
+            // a reflex corner turns against the orientation of the outline by more than round-off of the outline's own area
+            turn * area2 < -1e-12 * area2 * area2.abs()
         })
         .map(|i| pts[i])
         .collect()
@@ -579,4 +580,21 @@ pub fn add_zones(p: &mut Problem, zones: &[crate::problem::RefineRegion]) -> usi
     let n = zones.len().min(room);
     p.mesh.refine.extend_from_slice(&zones[..n]);
     n
+}
+
+#[cfg(test)]
+mod outline_tests {
+    use super::outline_corners;
+
+    /// An L-shaped outline (counter-clockwise) has one reflex corner whatever its size; with a vertex on a straight edge that is
+    /// not a corner. The test was `turn * area2 < -1e-12 * max(1, |area2|)`, mixing length^4 with length^2 and a length of 1: an
+    /// outline 1e-6 across had no corners at all.
+    #[test]
+    fn the_reflex_corners_of_an_outline_do_not_depend_on_its_size() {
+        for k in [1.0e-6, 1.0e-3, 1.0, 25.4, 1.0e3, 1.0e6] {
+            let l: Vec<[f64; 2]> = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [2.0, 1.0 + 1e-13], [1.0, 1.0], [1.0, 2.0], [0.0, 2.0]].iter().map(|p| [p[0] * k, p[1] * k]).collect();
+            let corners = outline_corners(&l);
+            assert_eq!(corners, vec![l[4]], "size {k}: {corners:?}");
+        }
+    }
 }
