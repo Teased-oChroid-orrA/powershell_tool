@@ -20,6 +20,23 @@ case with all lengths x `k`, all stresses (moduli, strengths, pressures) x `s`, 
 x `k`; the outputs divided back must equal the base case. Probe sources are kept in the session notes folder, not committed
 (each conversion PR commits its own as a regression test).
 
+## Status (2026-11-30)
+
+| Crate / area | State | PR |
+|---|---|---|
+| `bushing-solver::compute` | converted (wrapper, unit problem, relative floors) | #400 |
+| `mechanics-core` shared `Scale` | added; `lame` floors relative | #400, #405 |
+| `fastened-joint-solver` preload torque root | converted (relative bracket and tolerance) | #402 |
+| `fea-core` contact tangent FD step | converted (3-10x fewer factorisations at small scale) | #403 |
+| `pressure-vessel-solver` (+ `lame`, thermal, bisection tolerances) | converted | #405 |
+| `eccentric-bushing` | was done; stress-scaling test added | #408 |
+| `edge-check` legacy estimate path | probed scale-exact, test added, no conversion needed | #409 |
+| `fea-problem` Members planarity, outline corners; units test helper | fixed (two small-scale defects) / test helper corrected | #410, #407 |
+| `lug-solver`, Plate Edge files | queued (3D-evidence session) | not started |
+| `fea-problem` solve paths beyond the above, native editor | queued (load-cases session / owner approval) | not started |
+| `solid-kernel` | out of scope (curved-CAD session) | n/a |
+| `fea-core` kernel floors (`nonlinear.rs:1428`, `dynamics.rs:508,646`, `contact.rs:555`, ...) | **reviewed, left**: each is an acceptance floor that only adds a tiny absolute escape beside a relative test (`rn < 1e-14 max(scale, 1)` next to `rn <= tol * scale`; `1e-12 max(|a_j|, 1)` next to a relative breakdown test), so it cannot change a result that is not already converged to 1e-14 of its scale; the one floor that did change cost (the contact FD step) is fixed | n/a |
+
 ## Classes used below
 
 | Class | Meaning |
