@@ -344,9 +344,11 @@ pub fn remap_faces(old: &SolidCache, new: &SolidCache) -> Vec<Option<usize>> {
 pub enum SolidOp {
     /// Round every edge.
     Fillet { radius: f64 },
-    /// A round hole through the part at the middle of flat face `face` (1-based, `faceN`), perpendicular to it.
+    /// A round hole through the part at the middle of flat face `face` (1-based, `faceN`), perpendicular to it; on a cylindrical
+    /// face, radial at the middle of the face (a quarter turn from the seam of a face that goes once round).
     Hole { face: usize, diameter: f64 },
-    /// A round boss standing on flat face `face`.
+    /// A round boss standing on flat face `face`, or radially on a cylindrical one (its height measured from the surface at the
+    /// boss's axis).
     Boss { face: usize, diameter: f64, height: f64 },
 }
 

@@ -74,6 +74,32 @@ impl Writer {
                 let p = self.placement(*centre, *axis, *xdir);
                 self.add(format!("CIRCLE('',#{p},{})", real(*radius)))
             }
+            Curve::Ellipse { centre, axis, xdir, major, minor } => {
+                let p = self.placement(*centre, *axis, *xdir);
+                self.add(format!("ELLIPSE('',#{p},{},{})", real(*major), real(*minor)))
+            }
+            Curve::Spline { degree, knots, poles, weights, .. } => {
+                let points: Vec<String> = poles.iter().map(|p| format!("#{}", self.point(*p))).collect();
+                // the knot vector as (multiplicity, value) runs
+                let (mut mults, mut values): (Vec<usize>, Vec<f64>) = (Vec::new(), Vec::new());
+                for k in knots {
+                    match values.last() {
+                        Some(last) if last == k => *mults.last_mut().expect("a multiplicity per knot value") += 1,
+                        _ => {
+                            values.push(*k);
+                            mults.push(1);
+                        }
+                    }
+                }
+                let list = |v: Vec<String>| v.join(",");
+                self.add(format!(
+                    "( BOUNDED_CURVE() B_SPLINE_CURVE({degree},({}),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS(({}),({}),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({})) REPRESENTATION_ITEM('') )",
+                    list(points),
+                    list(mults.iter().map(|m| m.to_string()).collect()),
+                    list(values.iter().map(|v| real(*v)).collect()),
+                    list(weights.iter().map(|w| real(*w)).collect())
+                ))
+            }
         }
     }
     fn loop_(&mut self, uses: &[Use], edge_ids: &[usize]) -> usize {

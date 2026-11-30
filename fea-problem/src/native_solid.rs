@@ -144,6 +144,40 @@ pub fn apply_op_native(step: &str, cache: &SolidCache, op: &SolidOp) -> Result<(
             many => many.iter().copied().find(|f| brep.face_holds(*f, c)).map(|f| (f, c)).ok_or_else(|| format!("the middle of face{face} is not on the face (it has a hole there): the native hole / boss needs a spot on the material")),
         }
     };
+    // The face of the B-rep the cache calls `face` when it is a cylinder, and the middle of it (where a hole or boss goes): the
+    // faces that carry its vertices, the nearest middle among several (a cylinder split in two).
+    let cylinder = |face: usize| -> Result<(usize, [f64; 3]), String> {
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        for (t, tf) in cache.triangles.iter().zip(&cache.face) {
+            if *tf + 1 == face {
+                points.extend(t.iter().map(|i| cache.vertices[*i].map(|x| x / scale)));
+            }
+        }
+        let (lo, hi) = cache.vertices.iter().fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), v| (std::array::from_fn(|k| lo[k].min(v[k] / scale)), std::array::from_fn(|k| hi[k].max(v[k] / scale))));
+        let diag = (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt();
+        let mean = points.iter().fold([0.0; 3], |m, p| std::array::from_fn(|k| m[k] + p[k] / points.len() as f64));
+        let carrying = brep.faces_carrying(&points, 1e-6 * diag);
+        let mut best: Option<(f64, usize, [f64; 3])> = None;
+        for f in carrying {
+            if let Ok(spot) = brep.cylinder_face_spot(f) {
+                let d = (0..3).map(|k| (spot[k] - mean[k]).powi(2)).sum::<f64>();
+                if best.as_ref().map_or(true, |b| d < b.0) {
+                    best = Some((d, f, spot));
+                }
+            }
+        }
+        best.map(|(_, f, spot)| (f, spot)).ok_or_else(|| {
+            let kinds: Vec<&str> = brep.faces_carrying(&points, 1e-6 * diag).into_iter().map(|f| solid_kernel::native_brep_cylinder::surface_name(&brep.faces[f].surface)).collect();
+            format!("face{face} is a {} face: the native hole and boss work on flat and cylindrical faces", kinds.first().copied().unwrap_or("curved"))
+        })
+    };
+    // A flat face by its plane, else a cylinder face by its surface.
+    let place = |face: usize| -> Result<(usize, [f64; 3]), String> {
+        match flat(face) {
+            Err(e) if e.contains("is curved") => cylinder(face),
+            other => other,
+        }
+    };
     let result = match *op {
         SolidOp::Fillet { radius } => {
             positive(radius, "fillet radius")?;
@@ -151,13 +185,13 @@ pub fn apply_op_native(step: &str, cache: &SolidCache, op: &SolidOp) -> Result<(
         }
         SolidOp::Hole { face, diameter } => {
             positive(diameter, "hole diameter")?;
-            let (f, c) = flat(face)?;
+            let (f, c) = place(face)?;
             brep.drill(f, c, 0.5 * diameter / scale, None).map_err(|e| refusal("this hole cannot be cut", step, cache, e))?
         }
         SolidOp::Boss { face, diameter, height } => {
             positive(diameter, "boss diameter")?;
             positive(height, "boss height")?;
-            let (f, c) = flat(face)?;
+            let (f, c) = place(face)?;
             brep.boss(f, c, 0.5 * diameter / scale, height / scale).map_err(|e| refusal("this boss cannot be added", step, cache, e))?
         }
     };

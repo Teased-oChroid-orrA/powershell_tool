@@ -14,6 +14,22 @@ pub enum Curve {
     Line { origin: V3, direction: V3 },
     /// A full circle (or the arc from its first to its last vertex; the constructors here only make full circles).
     Circle { centre: V3, axis: V3, xdir: V3, radius: f64 },
+    /// `P(t) = centre + major cos(t) xdir + minor sin(t) (axis x xdir)`; a full ellipse when the edge's vertices coincide.
+    Ellipse { centre: V3, axis: V3, xdir: V3, major: f64, minor: f64 },
+    /// A B-spline curve kept exactly as read or built (`weights` all 1 for a polynomial one); the edge runs from the curve
+    /// parameter `range[0]` to `range[1]` (the whole domain for a closed edge).
+    Spline { degree: usize, knots: Vec<f64>, poles: Vec<V3>, weights: Vec<f64>, range: [f64; 2] },
+}
+
+impl Curve {
+    /// The evaluator of a [`Curve::Spline`] (`None` for any other curve, or a spline the evaluator refuses).
+    pub(crate) fn nurbs(&self) -> Option<crate::nurbs::NurbsCurve> {
+        let Curve::Spline { degree, knots, poles, weights, .. } = self else { return None };
+        let limits = crate::nurbs::Limits::default();
+        crate::nurbs::NurbsCurve::new_clamped(*degree, knots.clone(), poles.clone(), weights.clone(), limits)
+            .or_else(|_| crate::nurbs::NurbsCurve::new_active_domain(*degree, knots.clone(), poles.clone(), weights.clone(), limits))
+            .ok()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
