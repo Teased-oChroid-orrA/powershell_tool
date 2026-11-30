@@ -313,20 +313,18 @@ coordinates and prescribed displacements, `Load::Point` forces), measured on `Pl
 | same, `hole_factor 1` | 992 | 992 | 992 | 1375 | 1232 |
 | Unstructured nodes | 10171 | 10171 | 10171 | not run | 9991 at L x 1.0000001 |
 
-- Scaling by a **power of two is exact in floating point**, so any difference there is an absolute constant, not round-off.
-  The Unstructured path is bit-identical under power-of-two scaling and moves 0.6 % to 2 % under a 1e-7 relative scale change (the
-  Delaunay refinement is chaotic in round-off: ties in a symmetric plate): that is inherent, not a unit dependence.
-- The **Hybrid path is not scale-covariant**: powers of two give 2011 / 2176 / 1952 nodes (8 % spread), with peak von Mises
-  within 0.1 % on the single mesh and up to 3 % after three adaptive passes (`Plate with a hole`: 3.198e4 to 3.291e4 psi at the
-  same 2 % ZZ target). The pin-loaded lug differs by 0.5 %, the bushed lug by 0.4 %.
-- **Tried and rejected:** making the `ceil` / `round` of integer length ratios tolerant (`delaunay.rs:704`, `predictor.rs:85`,
-  `hybrid.rs:272`, a `1e-9` relative nudge) changed the meshes (L x 1e-3: 2054 to 1932) but did not reduce the spread (1932 to 2207):
-  the integer-ratio flips are real but not the cause. Reverted, not committed.
-- **Open:** the absolute constant is in the Hybrid-specific code (`fea-core/src/meshing/{hybrid, partition, transition,
-  smooth, boundary_repair}.rs`), not in `fea-problem/src/build.rs` (its size field is relative). Next step: bisect with
-  power-of-two scaling (the probe is exact: any non-identical run points at a constant), starting with the `1e-12` / `1e-9`
-  absolute lengths listed in the row above. Not fixed in this PR: it needs a mesher owner's judgement (golden meshes and
-  snapshots depend on the current output).
+Powers of two (exact in floating point) give the identical mesh: the meshers contain **no absolute constant**. Other scales give a
+different mesh because discrete decisions (Delaunay ties, cell merges, `ceil` / `round` of length ratios) break differently under
+round-off; the peak stress on the single mesh stays within 0.1 %, and at a 0.5 % ZZ target the answers agree to 4e-4 (von Mises)
+over the plate, the thick cylinder and the bushed lug in `the_solution_does_not_depend_on_the_units` (tolerance tightened from
+1e-2 / 2e-2 to 2e-3). At the default 2 % target the plate's peak differs by 3 % between unit systems because it sits at the point
+support, a singularity whose value follows the mesh: that is discretisation, not units.
+
+Tried and not kept: a `1e-9` relative tolerance on the `ceil` / `round` of integer length ratios (`delaunay.rs:704`,
+`predictor.rs:85`, `hybrid.rs:272`) and on the line-merge tie (`partition.rs::merge_lines`): each moves the mesh counts (mm: 2361 to
+1991, L x 1e-3: 2312 to 2161) without making the unit systems agree, so the meshing stays as it is (round-off sensitivity of discrete
+decisions is inherent to Delaunay refinement; a deterministic tie-break would need a symmetric-geometry canonicalisation, not
+a tolerance). The earlier row of the editor-pipeline table that says the Hybrid path is not scale-covariant is withdrawn.
 
 ### Fixes from the scope extension (2026-11-30)
 
@@ -340,16 +338,3 @@ coordinates and prescribed displacements, `Load::Point` forces), measured on `Pl
   model's units (plane problems use the thickness, which is consistent), so a 3D model of size 1e-3 gets a spring 1000x stiffer relative to
   its elements than intended; it only holds the bushing body in place and is checked against `ground_leak`, so the effect is expected at
   round-off, but it should be a model length (the mesh bounding-box diagonal) once a 3D scaling probe exists.
-
-Powers of two (exact in floating point) give the identical mesh: the meshers contain **no absolute constant**. Other scales give a
-different mesh because discrete decisions (Delaunay ties, cell merges, `ceil` / `round` of length ratios) break differently under
-round-off; the peak stress on the single mesh stays within 0.1 %, and at a 0.5 % ZZ target the answers agree to 4e-4 (von Mises)
-over the plate, the thick cylinder and the bushed lug in `the_solution_does_not_depend_on_the_units` (tolerance tightened from
-1e-2 / 2e-2 to 2e-3). At the default 2 % target the plate's peak differs by 3 % between unit systems because it sits at the point
-support, a singularity whose value follows the mesh: that is discretisation, not units.
-
-Tried and not kept: a `1e-9` relative tolerance on the `ceil` / `round` of integer length ratios (`delaunay.rs:704`,
-`predictor.rs:85`, `hybrid.rs:272`) and on the line-merge tie (`partition.rs::merge_lines`): each moves the mesh counts (mm: 2361 to
-1991, L x 1e-3: 2312 to 2161) without making the unit systems agree, so the meshing stays as it is (round-off sensitivity of discrete
-decisions is inherent to Delaunay refinement; a deterministic tie-break would need a symmetric-geometry canonicalisation, not
-a tolerance). The earlier row of the editor-pipeline table that says the Hybrid path is not scale-covariant is withdrawn.
