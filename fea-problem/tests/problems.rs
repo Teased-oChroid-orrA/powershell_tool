@@ -347,6 +347,16 @@ fn rescaled(p: &Problem, a: f64, b: f64) -> Problem {
             Load::Traction { edge, tx, ty, tz } => Load::Traction { edge: edge.clone(), tx: tx * b, ty: ty * b, tz: tz * b },
             Load::Force { edge, fx, fy, fz } => Load::Force { edge: edge.clone(), fx: fx * b * a * a, fy: fy * b * a * a, fz: fz * b * a * a },
             Load::Bearing { hole, fx, fy } => Load::Bearing { hole: *hole, fx: fx * b * a * a, fy: fy * b * a * a },
+            Load::Point { x, y, z, fx, fy, fz } => Load::Point { x: x * a, y: y * a, z: z * a, fx: fx * b * a * a, fy: fy * b * a * a, fz: fz * b * a * a },
+            other => other.clone(),
+        })
+        .collect();
+    // A point support names where it acts (the node nearest it) and what displacement it prescribes: both are lengths.
+    q.supports = p
+        .supports
+        .iter()
+        .map(|s| match s {
+            Support::Point { x, y, z, ux, uy, uz } => Support::Point { x: x * a, y: y * a, z: z * a, ux: ux.map(|v| v * a), uy: uy.map(|v| v * a), uz: uz.map(|v| v * a) },
             other => other.clone(),
         })
         .collect();
@@ -367,17 +377,20 @@ fn the_solution_does_not_depend_on_the_units() {
         for name in ["Plate with a hole", "Thick cylinder (axisymmetric)", "Lug with an eccentric bushing"] {
             let mut p = template(name);
             if p.bushings.is_empty() && p.mesh.strategy == fea_problem::MeshStrategy::Hybrid {
-                // The hybrid meshes (cells aligned to the unit-dependent grid) end the adaptive loop on different but equally valid
-                // meshes at the default 2 % target; at 0.5 % the two unit systems agree to 1e-4, i.e. the difference is discretisation.
+                // The plate's peak von Mises sits at its point support, a singularity: its value follows the mesh, and the adaptive loop
+                // ends on meshes that differ (1487 against 1826 nodes) by round-off in the cell merges, giving 3 % at the default 2 %
+                // target. At 0.5 % the unit systems agree to 4e-4: the difference is discretisation, not units.
                 p.mesh.target_error = 0.005;
             }
             let (s0, s1) = (solve(&p, None).unwrap(), solve(&rescaled(&p, a, b), None).unwrap_or_else(|e| panic!("{name} at ({a}, {b}): {e}")));
             let vm = s1.summary.max_von_mises.value / b / s0.summary.max_von_mises.value - 1.0;
             let u = s1.summary.max_displacement.value / a / s0.summary.max_displacement.value - 1.0;
             eprintln!("{name} at ({a}, {b}): von Mises {vm:+.2e}, displacement {u:+.2e}, equilibrium {:.1e}, mesh {}x{} nodes/elements vs {}x{}", s1.summary.equilibrium_error, s1.summary.nodes, s1.summary.elements, s0.summary.nodes, s0.summary.elements);
-            // The Delaunay refinement is invariant in exact arithmetic; its float round-off breaks ties differently in other units
-            // (9992 against 10171 nodes), so the answers agree to the discretisation error, not to round-off.
-            let tol = if p.bushings.is_empty() { 1e-2 } else { 2e-2 };
+            // The mesh is invariant in exact arithmetic but its discrete decisions (Delaunay ties, cell merges) break differently in
+            // other units under round-off, so the answers agree to the discretisation error: measured 4e-4 (von Mises) and 8e-5
+            // (displacement) over these cases and unit systems. (Before the point support and point load coordinates were scaled
+            // here the tolerance had to be 1e-2: the helper moved the geometry and not the support.)
+            let tol = 2e-3;
             assert!(vm.abs() < tol && u.abs() < tol, "{name} at ({a}, {b}): von Mises {vm:e}, displacement {u:e}");
         }
     }

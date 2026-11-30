@@ -108,6 +108,10 @@ fn bilinear_foot(q: &[V3; 4], p: V3) -> ([f64; 2], f64) {
 }
 /// Cells per parameter a surface's search grid is refined to, at most.
 const MAX_GRID: usize = 192;
+/// The size (mm) at and above which the millimetre constants below hold as written. A surface whose bounding diagonal is
+/// smaller gets them scaled by `diagonal / REFERENCE_MM`, so a small model behaves as a scaled copy of a larger one (a
+/// tolerance that is a fixed number of millimetres is a quarter of a 5 micron part). They never grow beyond their values.
+const REFERENCE_MM: f64 = 100.;
 /// A nearest-point search that ends farther than this from the point (mm) is repeated from the grid's local minima of the
 /// distance (a point 1e-4 off its surface is on it for every purpose; the repeat costs about a dozen more descents).
 const MINIMA_MM: f64 = 1e-4;
@@ -725,6 +729,8 @@ pub struct SplineSurface {
     grid: Vec<([f64; 2], V3)>,
     /// cells of `grid` along each parameter
     grid_n: [usize; 2],
+    /// the diagonal of the box around the grid's points (mm): the model scale of the millimetre constants (`REFERENCE_MM`)
+    diagonal: f64,
     /// the parameter a linear band closes in (see `closed_band`): its chart is unwrapped, so chart coordinates are
     /// folded back into the domain
     periodic: Option<usize>,
@@ -981,9 +987,21 @@ impl SplineSurface {
         if !(scale[0].is_finite() && scale[1].is_finite() && scale[0] > 0. && scale[1] > 0.) {
             return Err(fail(ErrorKind::Geometry, "a degenerate spline surface (zero metric)"));
         }
-        let mut this = Self { surface, domain, scale, grid, grid_n, periodic: None };
-        this.periodic = this.closed_band(1e-3);
+        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for (_, q) in &grid {
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        let diagonal = norm(sub(hi, lo));
+        let mut this = Self { surface, domain, scale, grid, grid_n, diagonal, periodic: None };
+        this.periodic = this.closed_band(this.mm(1e-3));
         Ok(this)
+    }
+    /// `mm` millimetres, scaled down for a surface smaller than `REFERENCE_MM`.
+    fn mm(&self, mm: f64) -> f64 {
+        mm * (self.diagonal / REFERENCE_MM).min(1.)
     }
     fn param_of_chart(&self, c: [f64; 2]) -> [f64; 2] {
         let mut uv = [self.domain[0][0] + c[0] / self.scale[0], self.domain[1][0] + c[1] / self.scale[1]];
@@ -1092,11 +1110,11 @@ impl SplineSurface {
         let mut leaves: Vec<Cell> = Vec::new();
         for _ in 0..EXPANSIONS {
             let Some(c) = heap.pop() else { break };
-            if c.lb > ub + 1e-3 {
+            if c.lb > ub + self.mm(1e-3) {
                 // every cell left has a larger bound: none comes within a micron of the best distance seen
                 break;
             }
-            if c.depth >= MAX_DEPTH || c.span < 1e-7 {
+            if c.depth >= MAX_DEPTH || c.span < self.mm(1e-7) {
                 leaves.push(c);
                 continue;
             }
@@ -1156,7 +1174,7 @@ impl SplineSurface {
         // parameterization far from arc length folds the surface over p many times): a point that is not (nearly) on the
         // surface is searched again, first from the grid's local minima of the distance, one per valley, and then from the
         // subdivided grid, before it counts as off the surface.
-        if found[0].1 > MINIMA_MM {
+        if found[0].1 > self.mm(MINIMA_MM) {
             let (nu, nv) = (self.grid_n[0] + 1, self.grid_n[1] + 1);
             let dist: Vec<f64> = self.grid.iter().map(|g| norm(sub(g.1, p))).collect();
             let mut minima: Vec<(f64, [f64; 2])> = Vec::new();
@@ -1180,7 +1198,7 @@ impl SplineSurface {
                 found.push(self.refine(p, uv, d)?);
             }
             found.sort_by(|a, b| a.1.total_cmp(&b.1));
-            if found[0].1 > CELLS_MM {
+            if found[0].1 > self.mm(CELLS_MM) {
                 for (d, uv) in self.cell_starts(p) {
                     found.push(self.refine(p, uv, d)?);
                 }
@@ -1192,7 +1210,7 @@ impl SplineSurface {
         let mut out: Vec<([f64; 2], f64)> = Vec::new();
         for f in found {
             let distinct = out.iter().all(|o| (o.0[0] - f.0[0]).abs() > 1e-7 * span[0] || (o.0[1] - f.0[1]).abs() > 1e-7 * span[1]);
-            if f.1 <= best + 1e-3 && distinct {
+            if f.1 <= best + self.mm(1e-3) && distinct {
                 out.push(f);
             }
         }
@@ -1218,7 +1236,7 @@ impl SplineSurface {
                 let nearest = found[0].1;
                 let pick = found
                     .iter()
-                    .filter(|f| f.1 <= nearest + 1e-3)
+                    .filter(|f| f.1 <= nearest + self.mm(1e-3))
                     .map(|f| self.chart_of_param(f.0))
                     .flat_map(|c| {
                         (-1..=1).map(move |m| {

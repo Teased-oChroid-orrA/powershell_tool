@@ -112,7 +112,7 @@ const _: () = assert!(QUADRATURE_PANELS % 2 == 0, "Simpson's rule requires an ev
 
 fn radial_temperature_moment(r: f64, geometry: &CylinderGeometry, delta_t: f64) -> f64 {
     let a = geometry.inner_radius;
-    if (r - a).abs() < 1e-15 {
+    if (r - a).abs() < 1e-15 * geometry.outer_radius {
         return 0.0;
     }
     let n = QUADRATURE_PANELS;
@@ -152,8 +152,8 @@ pub fn thermal_stress_at_radius(geometry: &CylinderGeometry, r: f64, delta_t: f6
     let b = geometry.outer_radius;
     let a2 = a * a;
     let b2 = b * b;
-    let denom = (b2 - a2).max(1e-12);
-    let r2 = (r * r).max(1e-12);
+    let denom = (b2 - a2).max(1e-12 * b2);
+    let r2 = (r * r).max(1e-12 * b2);
 
     let j_r = radial_temperature_moment(r, geometry, delta_t);
     let j_b = radial_temperature_moment(b, geometry, delta_t);
