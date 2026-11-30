@@ -165,7 +165,7 @@ pub fn feature_points(p: &Problem) -> Vec<[f64; 2]> {
         crate::problem::Load::Point { x, y, .. } => Some([*x, *y]),
         _ => None,
     });
-    supports.chain(loads).collect()
+    supports.chain(loads).chain(p.case_features.iter().copied()).collect()
 }
 
 /// Size multiplier of the refinement zones at `x` (1 outside them).

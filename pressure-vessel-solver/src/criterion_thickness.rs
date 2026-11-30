@@ -213,7 +213,8 @@ fn solve_row(inputs: &PerCriterionInputs, req: &CriterionRequirement, max_iterat
 }
 
 /// Minimum wall thickness at each requirement row, separately. `max_iterations` / `radius_tolerance`
-/// are the bisection controls of [`crate::thickness::solve_minimum_thickness`] (never loosened to pass).
+/// are the bisection controls of [`crate::thickness::solve_minimum_thickness`] (never loosened to pass); `radius_tolerance`
+/// is a fraction of the inner radius.
 pub fn solve_per_criterion(inputs: &PerCriterionInputs, max_iterations: u32, radius_tolerance: f64) -> Result<PerCriterionSolution, RequirementError> {
     if !(inputs.inner_radius.is_finite() && inputs.inner_radius > 0.0) {
         return Err(RequirementError::InvalidInnerRadius);
@@ -308,7 +309,7 @@ fn pick(margins: &[(Criterion, f64)], criterion: Criterion) -> Option<f64> {
 }
 
 /// Minimum wall of a supported tube (outer diameter, supports and loads fixed, wall varied) at each
-/// requirement row. Errors (unsupported class, bad loads) are those of [`analyze`].
+/// requirement row. `wall_tolerance` is a fraction of the outer radius. Errors (unsupported class, bad loads) are those of [`analyze`].
 pub fn solve_line_run_walls(
     run: &LineRun,
     class: &MaterialClass,
@@ -349,7 +350,7 @@ pub fn solve_line_run_walls(
                     let (mut lo, mut hi) = (walls[k], walls[k + 1]);
                     let mut hi_margin = scan[k + 1];
                     let mut iterations = 0;
-                    while hi - lo > wall_tolerance && iterations < max_iterations {
+                    while hi - lo > wall_tolerance * ro && iterations < max_iterations {
                         let mid = 0.5 * (lo + hi);
                         let m = margin_at(mid)?.expect("criterion evaluated at the scan samples");
                         if m >= req.required_ms {

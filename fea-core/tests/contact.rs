@@ -754,6 +754,53 @@ fn a_contact_solution_does_not_depend_on_where_the_model_sits() {
     }
 }
 
+/// The same shrink fit with every length x `k` (so the penalty, a pressure per gap, is `1e9 / k`): the answer scales and the work does
+/// not change. The contact tangent was a central difference with the step `1e-6 (1 + |x|)`, an absolute length of 1, so for a model of
+/// size 1e-3 the step was a tenth of a face and the tangent poor: the bushed lug of the FEA Workbench took 120 to 530 factorisations
+/// at that size against 20 to 45 at size 1 (measured, `docs/dimensionless-audit.md`).
+#[test]
+fn a_contact_fit_costs_the_same_in_any_length_unit() {
+    use fea_core::geometry::{Curve, Segment};
+    let (a, b, delta) = (0.5f64, 1.0f64, 0.001f64);
+    let run = |k: f64| -> (f64, usize) {
+        let seg = |curve, name: &str| Segment { curve, name: name.to_string() };
+        let p = |x: f64, y: f64| [k * x, k * y];
+        let rs = k * (a + delta);
+        let half = std::f64::consts::FRAC_PI_2;
+        let shaft = Loop::new(vec![seg(Curve::line(p(0.0, 0.0), [rs, 0.0]), "xaxis"), seg(Curve::arc(p(0.0, 0.0), rs, 0.0, half), "iface"), seg(Curve::line([0.0, rs], p(0.0, 0.0)), "yaxis")]).unwrap();
+        let hub = Loop::new(vec![seg(Curve::line(p(a, 0.0), p(b, 0.0)), "xaxis"), seg(Curve::arc(p(0.0, 0.0), k * b, 0.0, half), "outer"), seg(Curve::line(p(0.0, b), p(0.0, a)), "yaxis"), seg(Curve::arc(p(0.0, 0.0), k * a, half, 0.0), "iface")]).unwrap();
+        let mat = Elastic::new(E, NU);
+        let physics = Physics::PlaneStrain { thickness: k };
+        let m_shaft = mesh_region(&Region::new(shaft, vec![], mat).unwrap(), physics, ElementKind::Quad9, &|_| 0.05 * k, MeshOptions::default()).unwrap();
+        let m_hub = mesh_region(&Region::new(hub, vec![], mat).unwrap(), physics, ElementKind::Quad9, &|_| 0.07 * k, MeshOptions::default()).unwrap();
+        let mut mesh = m_shaft;
+        mesh.append(&m_hub, "hub_").unwrap();
+        let model = Model::new(mesh).unwrap();
+        let mut bc = model.dirichlet();
+        for prefix in ["", "hub_"] {
+            for &n in model.mesh.node_set(&format!("{prefix}xaxis")).unwrap() {
+                bc.fix(n, 1, 0.0);
+            }
+            for &n in model.mesh.node_set(&format!("{prefix}yaxis")).unwrap() {
+                bc.fix(n, 0, 0.0);
+            }
+        }
+        let (slave, master) = (model.mesh.surfaces["iface"].clone(), model.mesh.surfaces["hub_iface"].clone());
+        let specs: Vec<ContactSpec> = ContactSpec::two_pass("fit", slave, master, 1.0e9 / k).into_iter().map(|s| s.with_margin(0.1 * k)).collect();
+        let sol = model.solve_nonlinear_contact(&Loads::default(), &bc, specs, &NlOptions { steps: 1, ..NlOptions::default() }).unwrap();
+        assert!(sol.complete(), "k {k}: {:?}", sol.stop);
+        let mean: f64 = (0..2).map(|j| { let ps: Vec<f64> = sol.state.contact[j].iter().filter(|s| s.active).map(|s| s.p).collect(); ps.iter().sum::<f64>() / ps.len() as f64 }).sum();
+        (mean, sol.factorisations)
+    };
+    let (p1, f1) = run(1.0);
+    for k in [1.0e-3, 1.0e3] {
+        let (p, f) = run(k);
+        eprintln!("k {k}: pressure {p:.1} against {p1:.1}, {f} factorisations against {f1}");
+        assert!((p / p1 - 1.0).abs() < 1.5e-2, "k {k}: mean pressure {p} against {p1}");
+        assert!(f <= f1 + f1 / 4 + 2, "k {k}: {f} factorisations against {f1} at size 1");
+    }
+}
+
 /// `stick_slip_guard` only acts on a solve that stagnates: a well-behaved frictional contact (sliding and sticking blocks)
 /// takes the identical path with and without it.
 #[test]

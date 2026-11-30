@@ -84,7 +84,9 @@ pub struct LameSample {
 pub fn lame_constants(inner_radius: f64, outer_radius: f64, p_inner: f64, p_outer: f64) -> (f64, f64) {
     let a2 = inner_radius.powi(2);
     let b2 = outer_radius.powi(2);
-    let denom = (b2 - a2).max(1e-12);
+    // Floors are fractions of the outer radius squared (never a length of 1 in the caller's units): a vessel of any size has
+    // the same degenerate cases.
+    let denom = (b2 - a2).max(1e-12 * b2);
     let c1 = (a2 * p_inner - b2 * p_outer) / denom;
     let c2 = (a2 * b2 * (p_inner - p_outer)) / denom;
     (c1, c2)
@@ -95,7 +97,7 @@ pub fn lame_constants(inner_radius: f64, outer_radius: f64, p_inner: f64, p_oute
 /// constants from [`lame_constants`] substituted back in.
 pub fn lame_stress_at_radius(r: f64, inner_radius: f64, outer_radius: f64, p_inner: f64, p_outer: f64) -> (f64, f64) {
     let (c1, c2) = lame_constants(inner_radius, outer_radius, p_inner, p_outer);
-    let rr = r.powi(2).max(1e-12);
+    let rr = r.powi(2).max(1e-12 * outer_radius.powi(2));
     (c1 - c2 / rr, c1 + c2 / rr)
 }
 

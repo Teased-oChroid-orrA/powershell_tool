@@ -15,6 +15,7 @@ fn problem(analysis: Analysis, load: f64, len: f64, thick: f64, layers: usize) -
     p.supports = vec![Support::fixed("right")];
     p.loads = if load > 0.0 { vec![Load::Bearing { hole: 1, fx: -load, fy: 0.0 }] } else { Vec::new() };
     p.cases.clear();
+    p.combinations.clear();
     p.active_case = 0;
     p
 }

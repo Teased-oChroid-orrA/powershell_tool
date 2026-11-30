@@ -15,7 +15,7 @@ use crate::geometry::{compute_minimum_bushing_wall, resolve_bushing_section_para
 pub use crate::geometry::{BushingType, IdType};
 use mechanics_core::materials::Material;
 use crate::tolerance::{
-    build_od_tolerance, clamp, containment_violations, enforce_bore_band_for_target, make_range, resolve_tolerance, BoreCapability, EnforcementPolicy,
+    build_od_tolerance, clamp, containment_violations, enforce_bore_band_for_target_in, make_range, resolve_tolerance, BoreCapability, EnforcementPolicy,
     ResolveToleranceInput, ToleranceMode, ToleranceRange, ToleranceStatus,
 };
 
@@ -375,6 +375,22 @@ fn end_constraint_factor(ec: EndConstraint) -> f64 {
 /// (`toOutput`'s `hoop`/`edgeDistance`/`physics`/`governing` sections) for
 /// the original this mirrors.
 pub fn compute(input: &BushingInputs) -> BushingOutput {
+    match crate::dimensionless::scale_of(input) {
+        Ok(sc) => crate::dimensionless::dimensional(compute_core(&crate::dimensionless::nondimensional(input, sc), sc.len), sc),
+        // No usable bore or modulus: nothing to scale by, solve as entered.
+        Err(_) => compute_core(input, 1.0),
+    }
+}
+
+/// Floor of every guarded geometric quantity in the solve below, as a fraction of the bore diameter (of its square for an
+/// area): the solve runs on the unit problem of `dimensionless.rs`, so a length of `FLOOR` is `1e-6` bore diameters, not
+/// `1e-6 in`. A degenerate wall, a housing with no material around the bore, is the only case that ever reaches it.
+const FLOOR: f64 = 1e-6;
+
+/// The straight-bushing physics, in whatever consistent units `input` is in: [`compute`] calls it with the unit problem
+/// (`len_unit` = the bore diameter in inches, used only to print inch values in notes) and, for a case with no usable
+/// scale, with the inputs as entered (`len_unit` = 1).
+pub(crate) fn compute_core(input: &BushingInputs, len_unit: f64) -> BushingOutput {
     let mat_housing: &Material = &input.mat_housing;
     let mat_bushing: &Material = &input.mat_bushing;
 
@@ -388,7 +404,7 @@ pub fn compute(input: &BushingInputs) -> BushingOutput {
         minus: input.bore_tol_minus,
         lower: None,
         upper: None,
-        min_floor: Some(1e-6),
+        min_floor: Some(FLOOR),
     });
     let interference_tol = resolve_tolerance(ResolveToleranceInput {
         mode: ToleranceMode::NominalTol,
@@ -410,7 +426,7 @@ pub fn compute(input: &BushingInputs) -> BushingOutput {
         if input.enforcement.lock_bore {
             od_fit.notes.push("Strict interference enforcement is blocked because bore is locked (reamer-fixed).".to_string());
         } else {
-            let enforced = enforce_bore_band_for_target(bore_tol, interference_tol, input.bore_capability.as_ref(), &input.enforcement);
+            let enforced = enforce_bore_band_for_target_in(bore_tol, interference_tol, input.bore_capability.as_ref(), &input.enforcement, len_unit);
             if enforced.changed {
                 bore_tol = enforced.adjusted;
                 od_fit = build_od_tolerance(bore_tol, interference_tol);
@@ -613,7 +629,7 @@ pub fn compute(input: &BushingInputs) -> BushingOutput {
     let r_sat = bore_tol.nominal * 2.0;
     let w_eff = input.housing_width.min(r_sat * 2.0);
     let e_eff = input.edge_dist.min(r_sat);
-    let area_housing = (w_eff * (e_eff * 2.0) - (std::f64::consts::PI * bore_tol.nominal.powi(2)) / 4.0).max(1e-6);
+    let area_housing = (w_eff * (e_eff * 2.0) - (std::f64::consts::PI * bore_tol.nominal.powi(2)) / 4.0).max(FLOOR);
     let d_equivalent = ((4.0 * area_housing) / std::f64::consts::PI + bore_tol.nominal.powi(2)).sqrt();
     let lambda = (e_eff / (d_equivalent / 2.0)).min(1.0);
     let psi = 1.0 + 0.2 * (1.0 - lambda);
@@ -638,7 +654,7 @@ pub fn compute(input: &BushingInputs) -> BushingOutput {
     let (_, stress_hoop_housing) = mechanics_core::lame::lame_stress_at_radius(bore_tol.nominal / 2.0, bore_tol.nominal / 2.0, effective_od_housing / 2.0, pressure, 0.0);
     let (_, stress_hoop_bushing) = mechanics_core::lame::lame_stress_at_radius(bore_tol.nominal / 2.0, input.id_bushing / 2.0, bore_tol.nominal / 2.0, 0.0, pressure);
     let axial_constraint_factor = end_constraint_factor(input.end_constraint);
-    let axial_length_factor = clamp(input.housing_len / (4.0 * wall_straight).max(1e-6), 0.0, 1.0);
+    let axial_length_factor = clamp(input.housing_len / (4.0 * wall_straight).max(FLOOR), 0.0, 1.0);
     // solveEngine.ts:443-444 - this is where `end_constraint` actually
     // does something: `axial_constraint_factor`/`axial_length_factor`
     // were computed above but never previously multiplied into a real

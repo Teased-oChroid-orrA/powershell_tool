@@ -100,7 +100,7 @@ pub(crate) fn bisect_outer_radius(inner_radius: f64, required_ms: f64, max_itera
     }
 
     let mut iterations = 0;
-    while (upper - lower) > radius_tolerance && iterations < max_iterations {
+    while (upper - lower) > radius_tolerance * a && iterations < max_iterations {
         let mid = (lower + upper) / 2.0;
         match margin_at(mid) {
             Some(m) if m >= required_ms => upper = mid,
@@ -116,6 +116,7 @@ pub(crate) fn bisect_outer_radius(inner_radius: f64, required_ms: f64, max_itera
 /// modes, via [`bisect_outer_radius`] on the governing margin. For the
 /// minimum at each criterion separately see
 /// [`crate::criterion_thickness`].
+/// `radius_tolerance` is a fraction of the inner radius (the result is the same for a vessel of any size).
 pub fn solve_minimum_thickness(inputs: &ThicknessSolverInputs, max_iterations: u32, radius_tolerance: f64) -> ThicknessSolverOutcome {
     let a = inputs.inner_radius;
     let search = bisect_outer_radius(a, inputs.required_minimum_ms, max_iterations, radius_tolerance, |ro| {
