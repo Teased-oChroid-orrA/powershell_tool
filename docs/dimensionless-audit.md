@@ -101,6 +101,8 @@ Status: `compute` is now a wrapper (scale = bore diameter and housing modulus, `
 
 ### `pressure-vessel-solver` (STEP 2 PR 2)
 
+Status (2026-11-30): floors in `mechanics-core::lame` and `thermal.rs` are fractions of the outer radius squared, the bisection tolerances are fractions of the radius, `tests/scaling.rs` pins margins, thermal stress, minimum wall (both bisections) and the junction FE to 1e-9 / 1e-8 for k from 1e-7 to 1e3 (the old floors failed at 1e-7: margin 3.4 against 2414). `line_run` was already relative. The table below is the pre-conversion state.
+
 | Entry point | Units enter | Unit-free? | Dimensional constants / absolute tolerances | Test | Boundary | Risk |
 |---|---|---|---|---|---|---|
 | `stress::*`, `failure::evaluate_failure_modes*` (Lame, von Mises / Tresca, margins) | `CylinderGeometry` any length, pressures psi, `Material` ksi (`failure.rs:170-171`, `criterion_thickness.rs:146-147` `* 1000.0`) | homogeneous; relies on `mechanics-core::lame` floors | inherited `lame.rs:87,98` | none | scale by inner radius and `E` | low |

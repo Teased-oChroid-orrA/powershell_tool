@@ -32,6 +32,7 @@ buckling, UG-27 heads, the axisymmetric shell-to-head junction FE (on `fea-core`
 - Never loosen the `tests/junction.rs` tolerances to pass; they are tied to measured errors that fall with `R/t`.
 
 ## Pitfalls
+- **Scale-free by construction** (measured exact to 9e-11 down to a vessel of 1e-5 and now 1e-7 in `tests/scaling.rs`): the Lame / thermal floors are fractions of the outer radius squared (`mechanics-core/src/lame.rs`, `thermal.rs`; they were `1e-12` / `1e-15` in the caller's length unit and made a vessel of 1e-7 report a margin of 3.4 against 2414), and the bisection tolerances `radius_tolerance` (`thickness.rs`, `solve_per_criterion`) / `wall_tolerance` (`solve_line_run_walls`) are **fractions** of the inner / outer radius (the app passes `1e-9`; they were absolute lengths). Do not put an absolute length, pressure or stress in a floor or tolerance here.
 - The closed-form Geckeler estimate for a cylinder-ellipsoid junction underestimates the head-side peak bending (35 % at R/t 50, 7 % at 400; `docs/pressure-vessel-heads.md`). Do not quote it as conservative.
 - The Lame hoop stress is not uniform through the wall, so a far-field "bending" hoop of about 1 % at `R/t` = 50 is real, not an error.
 - The first release build of `fea-core` in a fresh worktree takes ~15 minutes.
