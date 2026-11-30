@@ -3,6 +3,7 @@
 
 pub mod bearing;
 pub mod countersink;
+pub(crate) mod dimensionless;
 pub mod drills;
 pub mod friction;
 pub mod geometry;

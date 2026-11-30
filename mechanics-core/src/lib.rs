@@ -7,3 +7,4 @@ pub mod handbook;
 pub mod hardening;
 pub mod lame;
 pub mod materials;
+pub mod scale;

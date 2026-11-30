@@ -77,7 +77,9 @@ because it is small, closes the only proven correctness failure and unblocks the
 
 ## Per crate
 
-### `bushing-solver` (STEP 2 PR 1)
+### `bushing-solver` (STEP 2 PR 1: `compute` converted; see `bushing-solver/AGENTS.md`)
+
+Status: `compute` is now a wrapper (scale = bore diameter and housing modulus, `compute_core` on the unit problem, `dimensional` back); floors `1e-6` -> `FLOOR` bore diameters; the capability note multiplies by the length unit. Not converted yet (inches, own floors, called directly by `app-tui`): `geometry`, `countersink`, `tolerance` (`EPS`), `stackup`. The table below is the pre-conversion state.
 
 | Entry point | Where units enter | Internal solve unit-free? | Hard-coded dimensional constants / absolute tolerances | Scaling test | Boundary | Risk / size |
 |---|---|---|---|---|---|---|

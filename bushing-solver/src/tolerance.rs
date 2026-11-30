@@ -190,6 +190,17 @@ pub fn enforce_bore_band_for_target(
     capability: Option<&BoreCapability>,
     policy: &EnforcementPolicy,
 ) -> EnforceBoreBandResult {
+    enforce_bore_band_for_target_in(bore, target_interference, capability, policy, 1.0)
+}
+
+/// [`enforce_bore_band_for_target`] for lengths measured in units of `len_unit` inches: the note quotes inches.
+pub fn enforce_bore_band_for_target_in(
+    bore: ToleranceRange,
+    target_interference: ToleranceRange,
+    capability: Option<&BoreCapability>,
+    policy: &EnforcementPolicy,
+    len_unit: f64,
+) -> EnforceBoreBandResult {
     let bore_width = (bore.upper - bore.lower).max(0.0);
     let target_width = (target_interference.upper - target_interference.lower).max(0.0);
     if bore_width <= target_width + EPS {
@@ -201,7 +212,9 @@ pub fn enforce_bore_band_for_target(
             adjusted: bore,
             changed: false,
             note: Some(format!(
-                "Strict interference enforcement is blocked by bore process capability floor ({min_achievable:.4} > target width {target_width:.4})."
+                "Strict interference enforcement is blocked by bore process capability floor ({:.4} > target width {:.4}).",
+                min_achievable * len_unit,
+                target_width * len_unit
             )),
         };
     }
