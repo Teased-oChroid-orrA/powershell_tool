@@ -2,7 +2,7 @@
 //! closed forms, a recorded OpenCascade solid, and the scale of the model.
 use solid_kernel::analytic_step::{AnalyticModel, Options};
 use solid_kernel::cad::{Loop, Profile};
-use solid_kernel::native_brep::{Curve, NativeBrep, Surface};
+use solid_kernel::native_brep::{Curve, Edge, Face, NativeBrep, Surface, Use};
 use solid_kernel::native_surface::{Limits as SurfaceLimits, SampledSurface};
 use solid_kernel::step::{inventory, Limits};
 use std::f64::consts::PI;
@@ -130,4 +130,95 @@ fn a_straight_or_an_elliptic_edge_between_a_plane_and_a_cylinder_is_refused_by_n
     b.edges[circle].curve = Curve::Ellipse { centre: [0., 0., h], axis: [0., 0., 1.], xdir: [1., 0., 0.], major: 5., minor: 5. };
     let e = b.fillet_rim(circle, 0.5).unwrap_err();
     assert!(e.contains("ellipse") && e.contains("pipe surface"), "{e}");
+}
+
+/// A R10 x 20 rod (axis z) cut flat by the plane x = 6 (parallel to its axis): its straight edges at y = +-8. Returns the solid and
+/// the indices of the two straight plane-to-cylinder edges.
+fn d_rod(l: f64, r: f64, h0: f64) -> (NativeBrep, usize, usize) {
+    let s = (r * r - h0 * h0).sqrt();
+    let theta = (h0 / r).acos();
+    let mut b = NativeBrep::default();
+    b.vertices = vec![[h0, -s, 0.], [h0, s, 0.], [h0, -s, l], [h0, s, l]];
+    let (p0b, p1b, p0t, p1t) = (0, 1, 2, 3);
+    let line = |a: usize, c: usize, v: &[[f64; 3]]| {
+        let d = [v[c][0] - v[a][0], v[c][1] - v[a][1], v[c][2] - v[a][2]];
+        let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        Curve::Line { origin: v[a], direction: [d[0] / n, d[1] / n, d[2] / n] }
+    };
+    let v = b.vertices.clone();
+    let _ = theta;
+    b.edges = vec![
+        Edge { curve: line(p0b, p1b, &v), start: p0b, end: p1b },                                                    // 0: bottom line
+        Edge { curve: line(p0t, p1t, &v), start: p0t, end: p1t },                                                    // 1: top line
+        Edge { curve: line(p1b, p1t, &v), start: p1b, end: p1t },                                                    // 2: the straight edge at y = +s
+        Edge { curve: line(p0b, p0t, &v), start: p0b, end: p0t },                                                    // 3: the straight edge at y = -s
+        Edge { curve: Curve::Circle { centre: [0., 0., 0.], axis: [0., 0., 1.], xdir: [1., 0., 0.], radius: r }, start: p1b, end: p0b }, // 4: bottom arc
+        Edge { curve: Curve::Circle { centre: [0., 0., l], axis: [0., 0., 1.], xdir: [1., 0., 0.], radius: r }, start: p1t, end: p0t },  // 5: top arc
+    ];
+    let u = |edge: usize, forward: bool| Use { edge, forward };
+    b.faces = vec![
+        Face { surface: Surface::Plane { origin: [h0, 0., 0.], normal: [1., 0., 0.], xdir: [0., 1., 0.] }, same_sense: true, outer: vec![u(0, true), u(2, true), u(1, false), u(3, false)], holes: vec![] },
+        Face { surface: Surface::Cylinder { origin: [0., 0., 0.], axis: [0., 0., 1.], xdir: [1., 0., 0.], radius: r }, same_sense: true, outer: vec![u(4, true), u(3, true), u(5, false), u(2, false)], holes: vec![] },
+        Face { surface: Surface::Plane { origin: [0., 0., 0.], normal: [0., 0., 1.], xdir: [1., 0., 0.] }, same_sense: false, outer: vec![u(4, false), u(0, false)], holes: vec![] },
+        Face { surface: Surface::Plane { origin: [0., 0., l], normal: [0., 0., 1.], xdir: [1., 0., 0.] }, same_sense: true, outer: vec![u(5, true), u(1, true)], holes: vec![] },
+    ];
+    (b, 2, 3)
+}
+
+/// The area a fillet of radius `rho` removes at the corner (h0, s) between the line x = h0 and the circle of radius `r`
+/// (material x < h0, inside the circle), by a polygon around the corner from independent geometry.
+fn line_corner(r: f64, h0: f64, rho: f64) -> f64 {
+    let s = (r * r - h0 * h0).sqrt();
+    let cx = h0 - rho;
+    let cy = ((r - rho).powi(2) - cx * cx).sqrt();
+    let (tp, tc) = ([h0, cy], [cx * r / (r - rho), cy * r / (r - rho)]);
+    let mut pts = vec![[h0, s], tp];
+    let (a0, a1) = ((tp[1] - cy).atan2(tp[0] - cx), (tc[1] - cy).atan2(tc[0] - cx));
+    let n = 200_000;
+    for i in 1..n {
+        let a = a0 + (a1 - a0) * i as f64 / n as f64;
+        pts.push([cx + rho * a.cos(), cy + rho * a.sin()]);
+    }
+    pts.push(tc);
+    let (b0, b1) = (tc[1].atan2(tc[0]), s.atan2(h0));
+    for i in 1..n {
+        let a = b0 + (b1 - b0) * i as f64 / n as f64;
+        pts.push([r * a.cos(), r * a.sin()]);
+    }
+    let m = pts.len();
+    (0..m).map(|i| pts[i][0] * pts[(i + 1) % m][1] - pts[(i + 1) % m][0] * pts[i][1]).sum::<f64>().abs() / 2.
+}
+
+#[test]
+fn the_straight_edges_between_a_plane_and_a_cylinder_round_by_the_corner_area() {
+    let (r, h0, l, rho) = (10., 6., 20., 3.);
+    let (b, ea, eb) = d_rod(l, r, h0);
+    let theta = (h0 / r).acos();
+    let area = PI * r * r - r * r * (theta - theta.sin() * theta.cos());
+    let chord = 0.0005;
+    let flat = sample_with(&b, 1., chord).unwrap_or_else(|e| panic!("the D rod does not read: {e}"));
+    within(flat.signed_volume_mm3, area * l, 1e-3, "the D rod");
+    let corner = line_corner(r, h0, rho) * l;
+    // the volume each fillet removes is a few thousandths of the rod: compare the differences, on a fine chord
+    let one = b.fillet_edge(ea, rho).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(one.faces.len(), b.faces.len() + 1);
+    let v1 = sample_with(&one, 1., chord).unwrap_or_else(|e| panic!("one filleted edge does not read: {e}")).signed_volume_mm3;
+    within(flat.signed_volume_mm3 - v1, corner, 3e-3, "the first straight edge removes the corner");
+    let both = one.fillet_edge(eb, rho).unwrap_or_else(|e| panic!("{e}"));
+    let v2 = sample_with(&both, 1., chord).unwrap_or_else(|e| panic!("{e}")).signed_volume_mm3;
+    within(flat.signed_volume_mm3 - v2, 2. * corner, 3e-3, "both straight edges");
+    // a radius that would reach the cap's other edges is refused by name
+    assert!(b.fillet_edge(ea, 9.).is_err());
+}
+
+#[test]
+fn the_straight_edge_fillet_scales_with_the_model() {
+    let mut base = None;
+    for k in [1e-2, 1., 1e2] {
+        let (b, ea, _) = d_rod(20. * k, 10. * k, 6. * k);
+        let f = b.fillet_edge(ea, 3. * k).unwrap_or_else(|e| panic!("scale {k}: {e}"));
+        let v = sample_with(&f, k, 0.002).unwrap_or_else(|e| panic!("scale {k}: {e}")).signed_volume_mm3 / (k * k * k);
+        let base = *base.get_or_insert(v);
+        assert!((v / base - 1.).abs() < 1e-4, "scale {k}: {v} against {base}");
+    }
 }

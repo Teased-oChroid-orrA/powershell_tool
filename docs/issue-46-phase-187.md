@@ -6,7 +6,7 @@ Date 2026-11-30. ADR-023 accepted that native fillets act on convex polyhedra on
 
 - `solid-kernel/src/native_brep_rim.rs`: `NativeBrep::fillet_rim(edge, radius)` rolls a ball along the rim. The ball's centre circle lies `rho` into the material (a convex edge) or the void (a concave one) from the plane and `rho` off the cylinder (`R_ball = R + delta rho`, outside it when the void is outside): the fillet is the torus of major radius `R_ball` and minor `rho`. The old rim circle moves onto the cylinder (the seam shortens), the flat face takes the circle of radius `R_ball`, and the torus is bounded by the two and a meridian arc. All four cases (outer rim, bore mouth, boss foot, bore floor) share the code; `same_sense` follows the edge's convexity.
 - `NativeBrep::fillet_all(radius)`: all-flat faces use `fillet_all_convex` (unchanged), anything else rounds every non-seam edge in turn by `fillet_rim` (a stepped shaft: the big rim convex, the shoulder concave). `fea-problem::native_solid::apply_op_native` calls it.
-- Refusals, each naming the edge and its faces (the editor renames `face N` to the cache's `faceN`): the radius too big for the cylinder (`R_ball <= rho`), for the flat face's other boundaries (a bore close by), for the cylinder's length (two fillets would meet); an edge between two flat faces of a body that is not a convex polyhedron; a straight edge (plane parallel to the axis) and an ellipse edge (plane tilted to it), with the reason.
+- Refusals, each naming the edge and its faces (the editor renames `face N` to the cache's `faceN`): the radius too big for the cylinder (`R_ball <= rho`), for the flat face's other boundaries (a bore close by), for the cylinder's length (two fillets would meet); an edge between two flat faces of a body that is not a convex polyhedron; an ellipse edge (plane tilted to the axis), with the reason; a straight edge is rounded by `fillet_line` (below).
 
 ## Evidence (debug build)
 
@@ -17,11 +17,15 @@ Date 2026-11-30. ADR-023 accepted that native fillets act on convex polyhedra on
 - Scale 1e-2 .. 1e2: volumes `k^3` to 1e-4.
 - Refusals named (radius, a short cylinder, a flat-flat edge, an ellipse edge, a negative radius). Editor: `fea-problem/tests/native_solid.rs::the_editor_rounds_the_rims_of_a_cylinder`.
 
+## The straight edge (`fillet_line`, `fillet_edge`)
+
+The edge between a plane parallel to the cylinder's axis and the cylinder (a D cut, a flat on a shaft) is rounded by a cylinder of radius `rho` about the line of the ball's centres (`n . c = d + eps rho`, `|c| = R + delta rho`, the root on the edge's side). Each end of the edge must be cut by one face (a flat cap): the cap's line and arc at that corner are shortened to the tangent points and a new arc of radius `rho` joins them; the fillet face is the cylinder bounded by the two edges and the two arcs. `fillet_edge` dispatches circles to `fillet_rim` and lines to `fillet_line`; `fillet_all` uses it. Evidence: `the_straight_edges_between_a_plane_and_a_cylinder_round_by_the_corner_area` (R10 rod cut by x = 6, rho 3, two edges): the volume each fillet removes equals the corner area (a polygon built from independent geometry, 200 000 points per arc) times the length within 3e-3 of that volume, scale 1e-2 .. 1e2 within 1e-4. Refused by name: a cap that is not bounded by a line and a circle at the corner, a face count other than one at an end, a radius that reaches the cap's other edges.
+
 ## Not built (stated)
 
-- A straight edge between a plane and a cylinder (plane parallel to the axis): the fillet is a cylinder along it, but it ends on the neighbouring faces (end caps, other walls), whose boundaries need new arcs and shortened edges; with a general neighbour this is a corner patch (a rolling ball there is not a torus or a cylinder). Refused by name; the case of end caps perpendicular to the edge is the next increment.
 - A plane tilted to the axis (an ellipse edge): the fillet surface is a pipe along the ellipse, a rational spline surface of two parameters; refused by name.
-- Fillets on a single selected edge are `NativeBrep::fillet_rim`; the editor rounds every edge (`SolidOp::Fillet`) as before.
+- Fillets between two curved faces (the OpenCascade `cross-bore-filleted`: degree 2 x 13 rational surfaces along an intersection curve) and any fillet at a corner where three or more faces meet other than a flat cap: refused by name.
+- Fillets on a single selected edge are `NativeBrep::fillet_edge`; the editor rounds every edge (`SolidOp::Fillet`) as before.
 
 ## Addendum: holes and bosses across a cylinder (`drill_along`, `boss_along`)
 
