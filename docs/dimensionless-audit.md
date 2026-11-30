@@ -260,3 +260,44 @@ Factorisations per adaptive pass (fit / loaded), same case, `fea-core` before an
 | moduli x 1e6, x 1e-6 | identical to inch / psi | not rerun |
 
 So the cost depended on the **length** scale only, through an absolute `1` in the finite-difference step; the peak von Mises agrees to 2e-6 after the fix (it is a convergence aid, not part of the answer). The earlier hypothesis (the weak ground spring `1e-9 E t`) was wrong: that spring is dimensionally consistent for plane problems.
+
+
+## Scope extension (owner clarification 2026-11-30): every workbench computation
+
+Rule as relayed: every workbench's computations are dimensionless internally and convert only at the output boundary, **including**
+geometry and meshing where they belong to a workbench's computation. Pure CAD file import and B-rep topology tolerances stay
+model-relative as they are unless a probe shows a unit dependence. Rows added:
+
+| Area | Entry points | Unit-free? | Dimensional constants / absolute floors | Scaling test / probe | Efficiency / finding | Risk, size |
+|---|---|---|---|---|---|---|
+| Native Solid / FEA editor: 2D sketch to mesh | `fea-problem/src/build.rs`, `problem.rs` (sketch, outlines), `fea-core::{geometry, delaunay, meshing::{hybrid, partition, predictor}}` | **Unstructured (Delaunay) path: yes** (measured, below). **Hybrid path: no.** | `problem.rs:164` spline knot `.max(1e-12)`; `fea-core/src/generate.rs:232,271` `|param - target| < 1e-12`; `meshing/boundary_repair.rs:257` `EPS = 1e-9` and `smooth.rs:57` `< 1e-12` (lengths); the rest of the mesher is relative (`1e-9 diag`, `1e-6 h`, `1e-8 diag` snaps); `delaunay.rs:704` and `hybrid.rs:272` take `ceil()` / `round()` of length ratios that are exact integers in some unit systems | `fea-problem/tests/problems.rs::the_solution_does_not_depend_on_the_units` (1e-2 only) | **measured below** | medium |
+| Members (truss, frame) | `fea-problem/src/members.rs`, `fea-core::structural` | yes | `members.rs:252` `reach.max(1.0)` (the planarity tolerance `1e-9 reach` becomes absolute below a model of size 1); `RESIDUAL_LIMIT 1e-8`, `BALANCE_LIMIT 1e-6` are ratios | `members.rs::tiny_and_huge_unit_systems_solve_with_the_same_relative_accuracy` (SI against mm / MPa, 1e-9) | no iteration (linear) | trivial: the floor is a planarity check |
+| Thermal studies (steady heat + thermal stress) | `fea-problem/src/thermal.rs`, `fea-core/src/thermal.rs` | yes in form (`solve_heat_steady(.., 1e-10)` is relative; residual and balance errors divide by flow scales) | none absolute found; temperatures are a separate dimension (absolute F / C conversion is in `units.rs`, correct) | `units.rs::thermal_units_convert_absolute_temperatures_and_heat_dimensions` | not probed | none expected |
+| Load cases, combinations, envelopes (#401) | `fea-problem/src/cases.rs`, `solve.rs` case sets, `tests/case_set.rs` | yes: factors are dimensionless; superposition is linear | none | `tests/case_set.rs` (existing) | not probed | none |
+| Material Lookup | `app-tui/src/toolboxes/material_lookup`, `mechanics-core::{materials, handbook}` | data and display: ksi / in / microstrain per degF library; `fbru_at_edge_ratio` is a ratio | `ksi -> psi` factors at display and input | n/a | n/a | the shared `Material` psi accessor (cross-cutting finding 3) is the only change |
+| Search | `search-core`, `native-search` | n/a (no physical computation) | | | | out of scope |
+
+### Mesh dependence on units (measured, `Plate with a hole`, single mesh, no adaptive passes)
+
+The same problem with all lengths x `a`, moduli x `b` (the `fea-problem/tests/problems.rs::rescaled` transformation; probe
+kept in the session notes, not committed):
+
+| Strategy | inch / psi | L x 2^10 | L x 2^-10 (E x 2^20 changes nothing) | L x 1e3 | L x 1.0000001 | mm / MPa |
+|---|---|---|---|---|---|---|
+| Unstructured (Delaunay) nodes | 10171 | 10171 | 10171 | 10114 | 9991 | not run |
+| Hybrid nodes (the default) | 2011 | 2176 | 1952 | 2184 | 2287 | 2231 |
+
+- Scaling by a **power of two is exact in floating point**, so any difference there is an absolute constant, not round-off.
+  The Unstructured path is bit-identical under power-of-two scaling and moves 0.6 % to 2 % under a 1e-7 relative scale change (the
+  Delaunay refinement is chaotic in round-off: ties in a symmetric plate): that is inherent, not a unit dependence.
+- The **Hybrid path is not scale-covariant**: powers of two give 2011 / 2176 / 1952 nodes (8 % spread), with peak von Mises
+  within 0.1 % on the single mesh and up to 3 % after three adaptive passes (`Plate with a hole`: 3.198e4 to 3.291e4 psi at the
+  same 2 % ZZ target). The pin-loaded lug differs by 0.5 %, the bushed lug by 0.4 %.
+- **Tried and rejected:** making the `ceil` / `round` of integer length ratios tolerant (`delaunay.rs:704`, `predictor.rs:85`,
+  `hybrid.rs:272`, a `1e-9` relative nudge) changed the meshes (L x 1e-3: 2054 to 1932) but did not reduce the spread (1932 to 2207):
+  the integer-ratio flips are real but not the cause. Reverted, not committed.
+- **Open:** the absolute constant is in the Hybrid-specific code (`fea-core/src/meshing/{hybrid, partition, transition,
+  smooth, boundary_repair}.rs`), not in `fea-problem/src/build.rs` (its size field is relative). Next step: bisect with
+  power-of-two scaling (the probe is exact: any non-identical run points at a constant), starting with the `1e-12` / `1e-9`
+  absolute lengths listed in the row above. Not fixed in this PR: it needs a mesher owner's judgement (golden meshes and
+  snapshots depend on the current output).
