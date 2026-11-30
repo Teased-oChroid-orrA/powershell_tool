@@ -134,3 +134,5 @@ The root `CLAUDE.md` now authorizes qualified PR creation, squash merge and shor
 **2026-11-19 closed B-spline bands (Phase 184):** [Phase 184](issue-46-phase-184.md): ctc_02 ap203 imports, native import 33 of 33 NIST files; refusal wording; mesher profile.
 
 **2026-11-19 tangent-face heals and tessellated solids:** [Phase 182](issue-46-phase-182.md): native import reads 32 of 33 NIST files (ctc_02 rc, ctc_05 e1 via heal-limit tolerances; ftc_08 e1-tg via a `TESSELLATED_SOLID` reader in `fea-problem/src/native_tessellated.rs`). Left: ctc_02 ap203 (v-closed spline band, needs a seam-cut chart). Same-size OCCT vs native meshes match; no native-only failure.
+
+**2026-11-30 closed spline bands scale-free (Phase 185, #396):** [Phase 185](issue-46-phase-185.md): #396 was already delivered by Phase 184; committed closed-band fixture and scale test (k = 1e-3..1e5) found and fixed absolute-mm constants in `SplineSurface`.
