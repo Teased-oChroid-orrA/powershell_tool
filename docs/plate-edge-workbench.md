@@ -33,7 +33,7 @@ governing ones is shown as "Governing". Each failure mode is asked of the shared
 (`edge_check::runner::mode_capacities`, the same bisection `capacity()` the report uses).
 
 FE bearing response (`lug_solver::bracket`, the driver of the 3D bracket study moved out of the test): a rigid pin driven toward
-the edge in a clearance or line-to-line hole, or an elastic pin (a ring of the pin's `E`, `nu` around a rigid core of 0.4 of the hole radius) pressed in by interference in 2D, as 2D plane strain, 2D plane stress and a 3D Hex27 solid (quarter model), the
+the edge in a clearance or line-to-line hole, or an elastic pin (a ring of the pin's `E`, `nu` around a rigid core of 0.4 of the hole radius) pressed in by interference (in 3D only on the measured meshes, as an advisory guideline), as 2D plane strain, 2D plane stress and a 3D Hex27 solid (quarter model), the
 housing elastic-perfectly-plastic at `contact_model::flow_stress`. Each gives three loads from its load-travel curve: the
 onset of yielding (secant stiffness 5 % below its initial value), the 2 % D offset load, and the collapse load at 0.1 D of
 travel, plus the deformed model coloured by equivalent plastic strain. The Results step shows them as a load against pin
@@ -151,8 +151,9 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   `edge-check`'s contact FE 19561 (+0.28 %). Zero-interference limit (1e-5 in) against the rigid line-to-line pin: plane strain
   4127 against 4128 lbf (-0.03 %), plane stress 2694 against 2690 (+0.14 %). Collapse at 1e-5 / 0.0008 / 0.003 in: 4127 / 4132 /
   4146 lbf in plane strain (fit 244 / 19616 / 64449 psi), 2694 / 2693 / 2685 in plane stress: collapse barely moves with the
-  fit. Tests: `lug-solver/tests/bracket_interference.rs`. 3D with interference is refused: the pin stage did not finish in 25
-  minutes at 24420 dof (the fit stage took 5.1 s).
+  fit. Tests: `lug-solver/tests/bracket_interference.rs`. 3D with interference was refused when first measured (the pin stage did
+  not finish in 25 minutes at 24420 dof, the fit stage took 5.1 s); it now runs on the measured meshes only, as an advisory
+  guideline (last bullet of this list, 2026-11-29).
   **3D profile (2026-11-28, release, loaded machine, 2 layers, 36 around, 0.0008 in, penalty 10, 420 s deadline,
   `NL_PROFILE=1 BRACKET_TRACE=1 NL_TRACE=1`).** Fit stage 13.4 s, 9 factorisations (evaluation 4.2 s, 3.3 s of it element
   assembly; factorisation 8.0 s). Pin stage: the first 9 load steps converge in about 5 Newton iterations each; the 10th stalls
@@ -255,14 +256,52 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   stalled at penalty 10 (6 cuts) and converged at 5 with 2693.0 lbf in 72 s, now converges at penalty 10, 0 cuts, 2691.8 lbf,
   3.8 s (the regression test) to 17 s; 0.003 in 6 cuts and 2686.0 lbf before, 0 cuts and 2685.6 lbf now. The loads moved 0.04 %
   and 0.015 %. Negative results: a value-only friction-history point carried across a face change did not cure the stall (0.0008 in
-  still stuck after 7 cuts), and ungating the hold from its plausibility test without the guard changed nothing. **The ladder
-  stays as a fallback** (it did not fire on any of the six cases or the 3D run), because one geometry and material is not
-  enough evidence to delete it; simplify only with a broader sweep.
+  still stuck after 7 cuts), and ungating the hold from its plausibility test without the guard changed nothing. The ladder
+  was kept as a fallback then, until a broader sweep (the 360-case bullet below, which removed it).
   **3D with the guard, 3 layers / 36 around, 0.0008 in (34188 dof, release):** converges at penalty 10 with 0 cuts, collapse
   3146.41 lbf (fit stage 32 s, whole run 1084 s; the 2-layer reference is 3176.73 lbf, so the third layer moves the load
   -0.95 %). That is outside the 0.5 % convergence tolerance and the layers direction was not shown convergent (a fourth layer
-  would run well over half an hour), so **the 3D-interference refusal stays**; it now rests on cost and layer convergence, not
-  on a stall. Step convergence in 3D was not measured.
+  would run well over half an hour), so the refusal stayed at that point (cost and layer convergence, not a stall); the
+  3D interference bullet below measured the fourth layer and lifted it for one box. Step convergence in 3D was measured there.
+* **Frictionless contact needs the guard too: the 360-case ladder sweep and the ladder's removal (measured 2026-11-29, release,
+  8 cores shared with other runs, so times are indicative).** 360 plane cases: {7075, 2024, steel, 4340} x {plane strain, plane
+  stress} x {D 0.1875 / t 0.0625, D 0.25 / t 0.125, D 0.5 / t 0.25 in} x e/D {1.5, 2, 3} x fit {0, 0.0008, 0.003 in} x {36 around
+  mu 0.12, 54 around mu 0.12, 36 around mu 0 (D 0.25 only)}; throwaway driver, raw logs kept in the session notes, not in the repo.
+  Three states of `fea-core`: (a) guard off in the pin stage (main before #393): 20 cases left penalty 10 (rungs 5 / 3), up to 9
+  to 10 cuts, 6706 s in total; (b) `stick_slip_guard` on (main after #393): all 360 converge, but 6 cases still needed rung 5 or 3,
+  and **all six were frictionless (mu 0) interference fits** (2024 stress e/D 2 at 0.003; steel strain e/D 2 at 0.003; steel stress
+  e/D 1.5, 2 (rung 3, 125 s) and 3 at 0.003; 4340 strain e/D 3 at 0.0008), up to 7 cuts on others; (c) the gate fix below: **all
+  360 converge at penalty 10 with 0 step cuts**. Root cause of the six: `Ctx::solve` in `fea-core/src/nonlinear.rs` enabled the
+  stick-slip hold only when some contact spec has `mu > 0`, so a frictionless fit never got it, although the mechanism (a slave
+  point just past the end of its master face flips to the neighbouring face, different normal and node weights, no consistent
+  branch solution) is not friction specific and Plate Edge accepts friction 0 to 1. The gate is now `mu > 0 || the master is a
+  deformable face set` (`Master::Faces`); a frictionless contact against a rigid master has neither mechanism and is unchanged.
+  Loads: (c) against (b) differ by at most 0.073 % (only the 45 frictionless fits moved, all 315 friction cases are bit
+  identical); against (a) at most 0.218 % (4340 stress D 0.5 e/D 3 at 0.003 in: 32960 against 33032 lbf), 3 cases above 0.1 %. The
+  six cases moved 0.005 / 0.020 / 0.059 / 0.034 / 0.009 / 0.011 % and run 2 to 8 times faster (steel stress e/D 2 at 0.003 mu 0:
+  3759.6 lbf on rung 3 in 125 s against 3760.9 lbf on rung 10 in 13.6 s); the sweep total is unchanged (3698 s against 3590 s with
+  the guard on). **Decision: the ladder is removed.** `lug-solver::bracket` runs the pin stage once at penalty 10 `E / a`
+  (`PIN_PENALTY`), with the solver's default cut budget; a stall is an error that names the penalty and the residual
+  (`the pin run stalled at penalty 10 E/a: ...`), never a retry and never a looser tolerance. `Out::pin_penalty` was removed.
+  Regression tests: `a_frictionless_plane_stress_fit_converges_on_the_one_penalty` (default, 15 s in debug) and the ignored
+  `a_plane_stress_pin_run_converges_on_the_one_penalty`.
+* **3D elastic pin pressed in by interference: convergence measured, refusal lifted for one box (2026-11-29, release).** 7075
+  plate, pin 0.25 in, e 0.5, t 0.125, friction 0.12, 0.0008 in, penalty 10, guard on, collapse load at 0.1 D, 14 pin-stage steps
+  unless noted: 2 layers / 36 around (24420 dof) 3176.73 lbf in 241 s (#389 re-measure); same at 28 steps 3177.54 lbf (+0.026 %,
+  780 s, 0 cuts); 2 / 48 (33810 dof) 3171.57 lbf (-0.16 % against 2 / 36, 573 s); **3 / 36 (34188 dof) 3146.41 lbf (-0.95 % against
+  2 layers, 1084 s, 0 cuts); 3 / 48 (47334 dof) 3137.26 lbf (-0.29 % against 3 / 36, 2403 s); 4 / 36 (43956 dof) 3141.29 lbf
+  (-0.16 % against 3 / 36, 2116 s)**. Fit pressure 18580 psi throughout; force balance <= 1.3e-4 and penetration <= 2.5e-4 D (gate
+  1e-3). Tolerance 0.5 %, the window's own default `tol_percent` and its rule of two consecutive meshes within it: the step count
+  (0.03 %), the around direction (0.29 %) and the layers 3 to 4 (0.16 %) pass; 2 layers read 1 % high. The three fine meshes
+  agree within 0.3 % of each other. So 3 to 4 layers by 36 to 48 around on the graded mesh is converged within 0.5 %, at 15 to 40
+  minutes a run. The app now runs a 3D interference fit only for the Graded mesh with 3 to 4 layers and 36 to 48 around
+  (`PlateEdgeInputs::solid_refusal`, `FIT_3D_LAYERS`, `FIT_3D_AROUND`; the refusal message names the box) and prints
+  `SOLID_FIT_ADVISORY` beside the 3D result and in the report: **an advisory guideline, not a verified result**, because the
+  evidence is one geometry and one material, and the 2D lines and the handbook rows stay governing. Not run, so not claimed: 5 or
+  more layers, more than 48 around, the Convergence and Fine meshes (three or one much finer 3D meshes at this cost), other
+  materials, e/D or fits in 3D. Tests: fast `the_3d_interference_fit_runs_only_on_the_measured_meshes_and_is_advisory`; ignored
+  `a_three_d_elastic_pin_on_three_layers_converges_within_the_tolerance` (lug-solver, 15 to 40 minutes) (passed in release: 3 / 36 read 3138.69 lbf in 604 s, 0.25 % from the table's 3146.41, accounting 9.4e-5 and 3.4e-5 D) and
+  `a_three_d_interference_run_is_an_advisory_guideline` (app-tui, 2D and 3D end to end).
 * **Evidence tables (2026-11-28).** The window's File menu opens "Evidence tables" in the browser: the NACA TN 1503 pin-bearing
   tests (R. L. Moore, Alcoa, 1948; six rolled bars, Ftu, Fty and Fbru at e/D 1.5 and 2.0, psi) as editable working copies
   beside the published values, with a plot and CSV export, served by the same loopback server as the Thread Workbench evidence
@@ -274,9 +313,10 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
 
 ## Limits
 
-* The FE models a rigid pin in a clearance or line-to-line hole, or (2D only) an elastic pin pressed in by interference. 3D with
-  interference is refused with the measured reason: the elastic-pin run takes 4 to 18 minutes and the third layer moves the load
-  0.95 % (see the 3D study), so it is never faked. A custom contact pressure has no diametral interference to impose and is not
+* The FE models a rigid pin in a clearance or line-to-line hole, or an elastic pin pressed in by interference. In 3D the elastic
+  pin runs only on the graded mesh with 3 to 4 layers and 36 to 48 around (15 to 40 minutes a run), as an advisory guideline whose
+  convergence was measured on one geometry and material; any other 3D interference run is refused with that reason, so it is never
+  faked. A custom contact pressure has no diametral interference to impose and is not
   modelled by the FE (converting it by Lame would give a pressure 7 % off what was typed).
 * Plane strain runs 12 to 36 % above the 3D model at e/D 1.5 to 2.0 and plane stress below it: read the 2D numbers as a bracket.
 * The fastener classes are specification ratings (tension and double shear), not allowables of any program; verify them. Pin

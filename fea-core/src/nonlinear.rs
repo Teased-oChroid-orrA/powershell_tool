@@ -544,7 +544,8 @@ pub struct NlOptions {
     pub ep_step: f64,
     /// Give up early on a deadline or a cancel request (`Stop::Interrupted`).
     pub interrupt: Interrupt,
-    /// Frictional contact that cycles between stick and slip (the residual alternates or plateaus far above `tol`):
+    /// Frictional contact that cycles between stick and slip, or contact against a deformable master whose slave points
+    /// flip between faces (the residual alternates or plateaus far above `tol`):
     /// (1) a Newton step that had to be backtracked sets the fraction of the next ones, which recovers by doubling;
     /// (2) 8 iterations without a 3 % gain of the best residual end the solve as stagnated: the lowest iterate is
     /// accepted when `stall_tol` allows it (counted in `NlSolution::stalled_solves`), else the solve fails at once
@@ -1413,8 +1414,11 @@ impl Ctx<'_> {
         let mut creeping = 0usize;
         // With `stall_tol` the iterate of the lowest residual is kept, to be accepted when the iteration stalls.
         let mut lowest: Option<(f64, Vec<f64>, Vec<f64>, NlState)> = None;
-        // Only a frictional contact cycles between stick and slip: `NlOptions::stick_slip_guard` is for it.
-        let frictional = self.opt.stick_slip_guard && self.contacts.as_ref().is_some_and(|cs| cs.specs.iter().any(|s| s.mu > 0.0));
+        // Only a contact whose discrete state can chatter needs `NlOptions::stick_slip_guard`: a frictional one (stick and slip) or
+        // one against a deformable master (a slave point past the end of its face flips to the neighbour, whose normal and node
+        // weights differ, and no consistent branch solution exists: Plate Edge's frictionless interference fit, 6 of 360 cases
+        // stalled on the first penalty without it). A frictionless contact against a rigid master has neither.
+        let guarded = self.opt.stick_slip_guard && self.contacts.as_ref().is_some_and(|cs| cs.specs.iter().any(|s| s.mu > 0.0 || matches!(s.master, Master::Faces(_))));
         let (mut iteration, mut budget) = (0usize, self.opt.max_iter);
         while iteration <= budget {
             iteration += 1;
@@ -1448,7 +1452,7 @@ impl Ctx<'_> {
             // that active set "converged" to a pin carrying none of its load (3D partial-slip GMRES steps exposed it:
             // `eccentric-bushing` seed 77), so the stagnation stands and the step is cut.
             let hold_plausible = state0.contact.iter().zip(&ev.state.contact).all(|(start, now)| 2 * now.iter().filter(|c| c.active).count() >= start.iter().filter(|c| c.active).count());
-            if frictional && since_best >= STAGNATION_ITERATIONS && hold_plausible {
+            if guarded && since_best >= STAGNATION_ITERATIONS && hold_plausible {
                 if let Some(cs) = self.contacts.as_ref().filter(|cs| !cs.active_set_held()) {
                     cs.hold_active_set(&ev.state.contact);
                     self.held.set(self.held.get() + 1);
@@ -1468,7 +1472,7 @@ impl Ctx<'_> {
                     continue;
                 }
             }
-            if frictional && since_best >= STAGNATION_ITERATIONS && self.opt.stall_tol > 0.0 {
+            if guarded && since_best >= STAGNATION_ITERATIONS && self.opt.stall_tol > 0.0 {
                 if let Some((_, lu, lq, mut lst)) = lowest.take().filter(|l| l.0 <= self.opt.stall_tol * self.scale(&ev, lambda)) {
                     lst.rigid_q = lq;
                     self.stalled.set(self.stalled.get() + 1);
@@ -1507,7 +1511,7 @@ impl Ctx<'_> {
             if self.opt.drop_stagnant_passes && self.in_pass.get() && since_best >= STAGNATION_ITERATIONS {
                 return Err(format!("pass stagnated (residual {rn:.3e}, best {best_rn:.3e})"));
             }
-            if frictional && since_best >= STAGNATION_ITERATIONS {
+            if guarded && since_best >= STAGNATION_ITERATIONS {
                 return Err(format!("{STAGNATED} (residual {rn:.3e}, best {best_rn:.3e})"));
             }
             // Backtrack when the last full step increased the residual.
