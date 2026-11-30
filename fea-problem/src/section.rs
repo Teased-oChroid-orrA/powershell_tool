@@ -51,11 +51,18 @@ impl Plane {
         (0..3).map(|i| (x[i] - self.origin[i]) * self.normal[i]).sum()
     }
 
-    /// Two unit vectors that span the plane and make a right-handed frame with the normal. The first is the one a coordinate axis
-    /// most nearly gives (for an axis-normal plane the two other axes in order, so `u`, `v` of an x-plane are y, z).
+    /// Two unit vectors that span the plane and make a right-handed frame with the normal (`u x v = normal`). For a plane normal
+    /// to a coordinate axis they are the two other axes in cyclic order (an x-plane has `u = y`, `v = z`; a y-plane `u = z`,
+    /// `v = x`; a z-plane `u = x`, `v = y`, with `v` reversed when the normal points to the negative axis); otherwise the
+    /// first is the coordinate axis least aligned with the normal, projected into the plane.
     pub fn axes(&self) -> ([f64; 3], [f64; 3]) {
         let n = self.normal;
-        // the coordinate axis least aligned with the normal seeds the first in-plane direction
+        if let Some(k) = (0..3).find(|k| (0..3).all(|i| i == *k || n[i] == 0.0)) {
+            let (mut u, mut v) = ([0.0; 3], [0.0; 3]);
+            u[(k + 1) % 3] = 1.0;
+            v[(k + 2) % 3] = if n[k] > 0.0 { 1.0 } else { -1.0 };
+            return (u, v);
+        }
         let k = (0..3).min_by(|a, b| n[*a].abs().total_cmp(&n[*b].abs())).unwrap_or(0);
         let mut seed = [0.0; 3];
         seed[k] = 1.0;
@@ -63,7 +70,6 @@ impl Plane {
         let ul = dot(u, u).sqrt();
         u = u.map(|v| v / ul);
         let v = cross(n, u);
-        // right-handed: u x v = n
         (u, v)
     }
 

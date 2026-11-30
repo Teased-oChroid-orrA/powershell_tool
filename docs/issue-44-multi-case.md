@@ -43,6 +43,22 @@ tolerances are relative to the field or natural coordinates. Scaling tests: load
 extreme and probe value x k with the same governing entries; node coordinates x k leave probe weights and section values
 unchanged and scale positions by k and the cut area by k^2.
 
+## Editor UI (2026-11-30, layout approved by the owner from `.audit/load-cases-envelopes-mockup.html`)
+`app-tui` solid editor: `solid/multi.rs` (state, actions, result-source scenes, probe marker and cut-plane overlays),
+`multi_cards.rs` (the "Load cases" inspector card with the tabs Cases / Envelope / Probe / Section; value cards for a combination,
+the probe and the cut), `multi_cut.rs` (clips the scene's surface at the plane and adds the cut face), tests `multi_tests.rs`,
+render `multicase_snapshot`. Notes:
+- A set of cases is solved with **adaptive refinement off** (`CaseSet::notes` says so): adaptive passes refine each case on its
+  own result, so the cases would mesh differently and nothing could be added, compared or enveloped (found with the default
+  templates, which ask for two passes).
+- Editing only the combinations recombines the solved cases without a solve (`CaseSet::recombine`); any other edit makes the
+  results stale. A combination that needs its own solve (contact, plasticity) needs Solve all cases again.
+- Elements are drawn smoothed to the nodes (an element envelope is the mean of its nodes); the governing result is drawn as its
+  number (1-based, cases then combinations) with the shares in the Envelope tab.
+- `Plane::axes` of an axis plane gives the other two axes in cyclic order (x plane: u = y, v = z), so the card's line coordinates
+  read naturally; the default line runs along the longer side of the cut through the middle of the other.
+- Everything prints in the model's own unit system; no conversion exists anywhere on the path.
+
 ## Limits (stated)
 - Each case is a separate solve (no factorisation reuse across cases yet); nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.

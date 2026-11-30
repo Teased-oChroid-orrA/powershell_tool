@@ -380,6 +380,85 @@ fn solid_snapshot() {
     });
 }
 
+/// The multi-case views (cases table, envelope, probe, section cut) as raw RGBA dumps:
+/// `FEA_SNAPSHOT_EDITOR_OUT=/dir cargo test ... multicase_snapshot -- --ignored`.
+#[test]
+#[ignore = "needs a graphics adapter and FEA_SNAPSHOT_EDITOR_OUT"]
+fn multicase_snapshot() {
+    use crate::gpu_viewer::editor::solid::{EnvView, MultiAct, MultiTab, ProbeKind, SectionAxis, SolidAction, SolidSession, SourceKind};
+    let Ok(dir) = std::env::var("FEA_SNAPSHOT_EDITOR_OUT") else {
+        return;
+    };
+    let _guard = headless_guard();
+    let solved_all = |session: &mut SolidSession| {
+        session.do_action(SolidAction::Multi(MultiAct::SolveAll));
+        let t = std::time::Instant::now();
+        while session.solving() {
+            session.poll();
+            assert!(t.elapsed().as_secs() < 300, "cases did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        session.poll();
+    };
+    let mut plate = fea_problem::templates::templates().remove(0).1;
+    plate.mesh.size = 0.5;
+    plate.loads.push(fea_problem::Load::Pressure { edge: "top".into(), p: 3000.0 });
+    plate.add_case("Pull");
+    plate.add_case("Pressure");
+    plate.cases[1].set_factor(1, 0.0);
+    plate.cases[2].set_factor(0, 0.0);
+    let mut c = fea_problem::CaseCombination::new("1.4 Pull + 1.7 Pressure");
+    c.set_factor(1, 1.4);
+    c.set_factor(2, 1.7);
+    plate.combinations.push(c);
+    let mut p2d = SolidSession::new(plate, "demo-multicase.json".into());
+    solved_all(&mut p2d);
+    let mut block = fea_problem::templates::templates().remove(5).1;
+    block.mesh.size = 0.35;
+    block.loads.push(fea_problem::Load::Pressure { edge: "top".into(), p: 1500.0 });
+    block.add_case("Pull");
+    block.add_case("Pressure");
+    block.cases[1].set_factor(1, 0.0);
+    block.cases[2].set_factor(0, 0.0);
+    let mut p3d = SolidSession::new(block, "demo-multicase-3d.json".into());
+    solved_all(&mut p3d);
+    pollster::block_on(async {
+        let adapter = test_adapter().await.expect("adapter required");
+        let (w, h) = (1600u32, 900u32);
+        let first = p2d.scene().unwrap();
+        let mut r = Renderer::new(&adapter, wgpu::TextureFormat::Rgba8Unorm, &first, w, h).await.unwrap();
+        let texture = target(&r, w, h);
+        let mut gui = Gui::new();
+        let mut frame = |r: &mut Renderer, session: &mut SolidSession, name: &str, camera: [f32; 2], dark: bool| {
+            gui.ctx().set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+            let scene = session.scene().unwrap();
+            r.set_scene(&scene).unwrap();
+            let view = ViewState::new(&scene);
+            let scenes = [scene];
+            let input = GuiInput { view: &view, scenes: &scenes, selected: 0, editor: Some(&*session as &dyn Authoring), error: None, box_drag: None, overlay: &[] };
+            gui.select_tab_named(&input, "Simulation");
+            draw(r, &mut gui, &texture, &input, camera, false);
+            gui.select_tab_named(&input, "Simulation");
+            draw(r, &mut gui, &texture, &input, camera, false);
+            std::fs::write(format!("{dir}/{name}.rgba"), read_back(r, &texture)).unwrap();
+        };
+        p2d.do_action(SolidAction::Multi(MultiAct::Source(SourceKind::Combination)));
+        frame(&mut r, &mut p2d, "multi-cases", [0.0, 0.0], true);
+        p2d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Envelope)));
+        p2d.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Governing)));
+        frame(&mut r, &mut p2d, "multi-envelope", [0.0, 0.0], true);
+        p2d.do_action(SolidAction::Multi(MultiAct::Source(SourceKind::Combination)));
+        p2d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Probe)));
+        p2d.do_action(SolidAction::Multi(MultiAct::ProbeKind(ProbeKind::Node)));
+        frame(&mut r, &mut p2d, "multi-probe", [0.0, 0.0], true);
+        p3d.do_action(SolidAction::Multi(MultiAct::Show(1)));
+        p3d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+        p3d.do_action(SolidAction::Multi(MultiAct::SectionAxis(SectionAxis::X)));
+        frame(&mut r, &mut p3d, "multi-section", [0.7, 0.45], true);
+        frame(&mut r, &mut p3d, "multi-section-light", [0.7, 0.45], false);
+    });
+}
+
 /// The failure-guidance card and the status-bar fix after a failed solve (ADR-020).
 #[test]
 #[ignore = "needs a graphics adapter and FEA_SNAPSHOT_EDITOR_OUT"]
