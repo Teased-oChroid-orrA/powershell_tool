@@ -124,8 +124,11 @@ Status (2026-11-30): the preload torque root is converted (`preload_root`, brack
 
 ### `eccentric-bushing`
 
-Class **A, done** (`scaling.rs`: length = bore radius, stress = housing modulus, force `E r^2`, every public entry point). Left
-open: (1) a scaling test for stresses (a modulus x `s` case, forces x `s`); only the geometric-similarity test exists;
+Class **A, done** (`scaling.rs`: length = bore radius, stress = housing modulus, force `E r^2`, every public entry point). Status
+(2026-11-30): the stress-scaling test now exists (`a_bushing_of_stiffer_material_under_proportionally_larger_load_has_the_same_margin`,
+moduli and load x s with lengths x 0.5..2, 1e-9); the private `Scale` stays (its constructor is infallible after input validation,
+the shared one refuses unusable scales: not worth the risk for a three-line struct). Left
+open: (1) was: a scaling test for stresses;
 (2) it keeps its own private `Scale`, a third copy of the idea (see "shared `Scale`"); (3) the absolute pieces below it are
 `fea-core` floors. Size: small (one test, one dedupe).
 

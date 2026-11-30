@@ -466,6 +466,36 @@ fn a_geometrically_similar_bushing_has_the_same_margin_and_pressures() {
     assert!((rb.wall_thin / ra.wall_thin - k).abs() < 1e-9);
 }
 
+/// Elastic similarity: every modulus and the load x `s` (forces go as E l^2) is the same problem, so the margin is the same and every
+/// pressure and torque is x `s`. With the lengths x 2 as well (`a_geometrically_similar_bushing_...` above) this is the whole scaling
+/// group of the solve.
+#[test]
+fn a_bushing_of_stiffer_material_under_proportionally_larger_load_has_the_same_margin() {
+    let a = Inputs { mesh_size: Some(0.07), offset: 0.03, load_lbf: 1500.0, ..base() };
+    for (k, s) in [(1.0, 3.0), (2.0, 0.145), (0.5, 1.0e3)] {
+        let scale = |m: Elasticity| Elasticity { e_psi: m.e_psi * s, ..m };
+        let b = Inputs {
+            bore_dia: a.bore_dia * k,
+            housing_od: a.housing_od * k,
+            bushing_id: a.bushing_id * k,
+            offset: a.offset * k,
+            interference_dia: a.interference_dia * k,
+            thickness: a.thickness * k,
+            pin_clearance_dia: a.pin_clearance_dia * k,
+            load_lbf: a.load_lbf * k * k * s,
+            mesh_size: a.mesh_size.map(|m| m * k),
+            housing: scale(a.housing),
+            bushing: scale(a.bushing),
+            pin: scale(a.pin),
+            ..a
+        };
+        let (ra, rb) = (analyze(&a).unwrap(), analyze(&b).unwrap());
+        assert!((ra.margin / rb.margin - 1.0).abs() < 1e-9, "({k}, {s}): margins {} vs {}", ra.margin, rb.margin);
+        assert!((rb.fit_pressure_max / ra.fit_pressure_max / s - 1.0).abs() < 1e-9 && (rb.pin_peak_pressure / ra.pin_peak_pressure / s - 1.0).abs() < 1e-9, "({k}, {s}): pressures");
+        assert!((rb.torque_capacity / ra.torque_capacity / (k * k * k * s) - 1.0).abs() < 1e-9, "({k}, {s}): capacity {} vs {}", rb.torque_capacity, ra.torque_capacity);
+    }
+}
+
 /// The mesh error estimate is reported and small on the default mesh of the Bushing Workbench defaults.
 #[test]
 fn the_default_mesh_reports_a_small_error_estimate() {
