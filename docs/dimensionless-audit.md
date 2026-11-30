@@ -150,6 +150,8 @@ open: (1) a scaling test for stresses (a modulus x `s` case, forces x `s`); only
 
 ### `edge-check` (STEP 2 PR 5, "remaining")
 
+Status (2026-11-30): **probed, no conversion needed.** `tests/estimate_scaling.rs` runs the shared estimate (`runner::run`, `estimate`, `matrix`, the stress, allowable, analytic, plane-stress FE models, and with `deep` the contact FE of a bare pin) with lengths x k and stresses / load x s and finds every margin, capacity and minimum edge distance scale-exact to 1e-9 (9e-8 at k = 1e-5, the bisection tolerance of the edge search) for k from 1e-5 to 1e3 and s from 0.01 to 7 (the deep run varies the length only: the bare pin's steel is a material constant). The `max(1.0)` floors listed below never bound at k = 1e-5. The table below is the reading-only classification.
+
 | Entry point | Units enter | Unit-free? | Dimensional constants / absolute tolerances | Test | Boundary | Risk |
 |---|---|---|---|---|---|---|
 | `modes::analyse` (Plate Edge) | in / psi | **A, done** (`Scale{bore_dia, plate E}`, reference load `1e-3 E D^2`) | none left in the path | `tests/modes.rs` (1e-9) | done | none |
