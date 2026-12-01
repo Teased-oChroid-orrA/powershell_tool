@@ -91,8 +91,35 @@ impl FitKind {
 pub const FIT_3D_LAYERS: (usize, usize) = (3, 4);
 pub const FIT_3D_AROUND: (usize, usize) = (36, 48);
 
-/// Said beside every 3D result with an interference fit.
-pub const SOLID_FIT_ADVISORY: &str = "The 3D interference-fit result is an advisory guideline: its convergence was measured on one geometry and material (3 layers / 36 around within 0.3 % of 4 layers and of 48 around, 7075 plate, 0.25 in pin, e/D 2, 0.0008 in), and the mesh is not refined for it. The 2D lines and the handbook rows stay governing.";
+/// The cases the 3D interference fit was measured on (`docs/plate-edge-workbench.md`, "3D interference box"). The solve is
+/// dimensionless (hole diameter, plate modulus), so a case is its ratios: edge distance over pin diameter, thickness over pin
+/// diameter, diametral interference over pin diameter, the pin's modulus over the plate's, the plate's flow stress over its
+/// modulus, and the friction. Anything else is not measured, so it is refused.
+pub struct Fit3dBox {
+    /// Edge distance over pin diameter, the extremes measured (the cases between them were not).
+    pub edge: (f64, f64),
+    /// Thickness over pin diameter.
+    pub thickness: f64,
+    /// Diametral interference over pin diameter.
+    pub interference: (f64, f64),
+    /// Measured material pairs: the pin's modulus over the plate's, and the plate's flow stress over its modulus.
+    pub pairs: &'static [(&'static str, f64, f64)],
+    /// A case matches a pair within this relative tolerance on both ratios.
+    pub pair_tol: f64,
+    /// Poisson ratios of plate and pin lie in this range (measured 0.29 to 0.33).
+    pub nu: (f64, f64),
+    pub friction: f64,
+}
+
+pub const FIT_3D_BOX: Fit3dBox = Fit3dBox {
+    edge: (1.5, 3.0),
+    thickness: 0.5,
+    interference: (0.0032, 0.012),
+    pairs: &[("steel pin in 7075-T6", 29.0 / 10.3, 73.5 / 10300.0), ("steel pin in 2024-T3", 29.0 / 10.5, 55.5 / 10500.0), ("7075 aluminium pin in 4340 steel", 10.3 / 29.0, 225.2 / 29000.0)],
+    pair_tol: 0.12,
+    nu: (0.28, 0.34),
+    friction: 0.12,
+};
 
 /// How the FE meshes are chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -491,26 +518,68 @@ impl PlateEdgeInputs {
         pressure.is_some_and(|p| p > 0.0).then(|| "the 2D/3D bracket FE imposes a diametral interference, and a custom contact pressure has none: choose Press-fit or Interference to model the pin pressed in".to_string())
     }
 
+    /// The case's ratios the 3D interference box is stated in: edge and thickness over pin diameter, interference over pin diameter, the
+    /// pin's modulus over the plate's, the plate's flow stress over its modulus, and both Poisson ratios.
+    pub fn fit_3d_ratios(&self) -> (f64, f64, f64, f64, f64, f64, f64) {
+        let (plate, _, _) = self.plate_strengths();
+        let pin = self.pin_spec();
+        let d = self.pin_diameter();
+        (self.edge / d, self.thickness / d, self.delta_and_pressure().0 / d, pin.e / plate.e, flow_stress(&plate) / plate.e, plate.nu, pin.nu)
+    }
+
     /// Why the 3D solid is not run, if it is not. A rigid pin in a clearance or line-to-line hole always runs. An elastic pin pressed
-    /// into the hole by contact runs only on the configurations whose convergence was measured (`docs/plate-edge-workbench.md`,
-    /// 3D interference table, 2026-11-29: 3 layers / 36 around 3146.4 lbf, 3 / 48 3137.3, 4 / 36 3141.3, all within 0.3 % of one
-    /// another, while 2 layers read 1.0 % high): one graded mesh of [`FIT_3D_LAYERS`] layers and [`FIT_3D_AROUND`] elements around.
-    /// Each run is 15 to 40 minutes, so the convergence and fine meshes (three or one much finer ones) are not run for it.
+    /// into the hole by contact runs only inside [`FIT_3D_BOX`], the cases whose mesh dependence was measured
+    /// (`docs/plate-edge-workbench.md`, "3D interference box"): one graded mesh of [`FIT_3D_LAYERS`] layers and [`FIT_3D_AROUND`]
+    /// elements around (3 / 36, 4 / 36 and 3 / 48 agree within 0.3 %, while 5 layers read 1.7 % low and 6 layers 0.6 % low, so more
+    /// layers are not converged but scattered), on a measured edge distance, thickness, interference, material pair and friction.
+    /// Each run is 15 to 40 minutes and the Converge and Fine meshes are 3 to 10 times that, so they are refused.
     pub fn solid_refusal(&self) -> Option<String> {
         let (delta, _) = self.delta_and_pressure();
         if delta <= 0.0 {
             return None;
         }
-        let (l, a) = (FIT_3D_LAYERS, FIT_3D_AROUND);
+        let (l, a, b) = (FIT_3D_LAYERS, FIT_3D_AROUND, &FIT_3D_BOX);
         if self.mesh != MeshMode::Graded {
-            return Some(format!("the 3D solid with an interference fit runs one graded mesh only (a run takes 15 to 40 minutes): choose the Graded mesh with {} to {} layers and {} to {} elements around", l.0, l.1, a.0, a.1));
+            return Some(format!("the 3D solid with an interference fit runs one graded mesh only (a run takes 15 to 40 minutes; the Converge and Fine meshes were measured to take hours and the load does not converge with the layers): choose the Graded mesh with {} to {} layers and {} to {} elements around", l.0, l.1, a.0, a.1));
         }
-        (!(l.0..=l.1).contains(&self.layers) || !(a.0..=a.1).contains(&self.around)).then(|| format!("the 3D solid with an interference fit runs only on the meshes whose convergence was measured, {} to {} layers and {} to {} elements around (2 layers read the load 1 % high; each run takes 15 to 40 minutes): set the layers and the elements around to that range", l.0, l.1, a.0, a.1))
+        if !(l.0..=l.1).contains(&self.layers) || !(a.0..=a.1).contains(&self.around) {
+            return Some(format!("the 3D solid with an interference fit runs only on the meshes that were measured, {} to {} layers and {} to {} elements around (2 layers read the load 1 % high, 5 layers 1.7 % low and 6 layers 0.6 % low against 3 layers; each run takes 15 to 40 minutes): set the layers and the elements around to that range", l.0, l.1, a.0, a.1));
+        }
+        let (ed, td, dd, ep, fe, nu_plate, nu_pin) = self.fit_3d_ratios();
+        let within = |v: f64, (lo, hi): (f64, f64)| v >= lo * (1.0 - 1e-6) && v <= hi * (1.0 + 1e-6);
+        let outside = |what: &str, got: f64, range: String| Some(format!("the 3D solid with an interference fit runs only on the cases that were measured ({}): {what} is {got:.4}, measured {range}", self.fit_3d_box_text()));
+        if !within(ed, b.edge) {
+            return outside("edge distance over pin diameter", ed, format!("{} to {}", b.edge.0, b.edge.1));
+        }
+        if !within(td, (b.thickness, b.thickness)) {
+            return outside("thickness over pin diameter", td, format!("{}", b.thickness));
+        }
+        if !within(dd, b.interference) {
+            return outside("interference over pin diameter", dd, format!("{} to {}", b.interference.0, b.interference.1));
+        }
+        if !within(nu_plate, b.nu) || !within(nu_pin, b.nu) {
+            return Some(format!("the 3D solid with an interference fit runs only on the cases that were measured ({}): the Poisson ratios are {nu_plate:.2} (plate) and {nu_pin:.2} (pin), measured {} to {}", self.fit_3d_box_text(), b.nu.0, b.nu.1));
+        }
+        if (self.friction - b.friction).abs() > 1e-9 {
+            return outside("the friction", self.friction, format!("{}", b.friction));
+        }
+        let close = |got: f64, want: f64| (got / want - 1.0).abs() <= b.pair_tol;
+        if !b.pairs.iter().any(|&(_, p, q)| close(ep, p) && close(fe, q)) {
+            return Some(format!("the 3D solid with an interference fit runs only on the material pairs that were measured ({}): pin modulus over plate modulus is {ep:.3} and plate flow stress over modulus {fe:.5}", self.fit_3d_box_text()));
+        }
+        None
     }
 
-    /// What a 3D result with an interference fit is: the only FE with a measured but thin evidence base (one geometry and material).
-    pub fn solid_advisory(&self) -> Option<&'static str> {
-        (self.delta_and_pressure().0 > 0.0).then_some(SOLID_FIT_ADVISORY)
+    /// The measured box in words, for the refusal and the advisory.
+    pub fn fit_3d_box_text(&self) -> String {
+        let (l, a, b) = (FIT_3D_LAYERS, FIT_3D_AROUND, &FIT_3D_BOX);
+        let pairs = b.pairs.iter().map(|p| p.0).collect::<Vec<_>>().join(", ");
+        format!("graded mesh of {} to {} layers and {} to {} elements around; edge {} to {} pin diameters, thickness {} pin diameter, interference {} to {} of the pin diameter, friction {}, pairs: {pairs}", l.0, l.1, a.0, a.1, b.edge.0, b.edge.1, b.thickness, b.interference.0, b.interference.1, b.friction)
+    }
+
+    /// What a 3D result with an interference fit is: a guideline with a thin evidence base, said beside it with the exact box.
+    pub fn solid_advisory(&self) -> Option<String> {
+        (self.delta_and_pressure().0 > 0.0).then(|| format!("The 3D interference-fit result is an advisory guideline, not a verified result. It was measured on {} only; between 3 and 6 layers at 36 around the collapse load scatters by 1.7 % (3138.7, 3132.8, 3084.6 and 3118.7 lbf for 3, 4, 5 and 6 layers on the reference case), and the mesh is not refined for it. The 2D lines and the handbook rows stay governing.", self.fit_3d_box_text()))
     }
 
     /// The FE bracket's case, or why there is none.
