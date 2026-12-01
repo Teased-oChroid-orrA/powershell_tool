@@ -391,6 +391,10 @@ impl NativeBrep {
                     Ok((p0, axis, Some(x0)))
                 }
             },
+            Some(Surface::Cone { .. } | Surface::Sphere { .. } | Surface::Torus { .. }) => Err(format!(
+                "a hole or boss on {} face {face}: the native STEP reader takes a cone, sphere or torus face with one boundary only (`sampled_periodic_trims`), so a face with a hole could not be read back; flat and cylindrical faces are supported",
+                crate::native_brep_cylinder::surface_name(&self.faces[face].surface)
+            )),
             _ => {
                 let (origin, n) = self.planar(face)?;
                 if let Some(d) = direction {

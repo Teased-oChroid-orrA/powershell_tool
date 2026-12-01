@@ -286,3 +286,12 @@ fn a_chordal_hole_across_a_rod_off_its_axis_removes_the_chord_volume() {
     let e = b.boss_along(side, [0., 0., 10.], Some([0., 0., 1.]), r, 3.).unwrap_err();
     assert!(e.contains("parallel") || e.contains("misses"), "{e}");
 }
+
+#[test]
+fn a_hole_or_boss_on_a_cone_is_refused_naming_the_reader() {
+    let b = NativeBrep::lathe(&[[0., 0.], [6., 0.], [2., 10.], [0., 10.]]).unwrap();
+    let side = b.faces.iter().position(|f| matches!(f.surface, Surface::Cone { .. })).expect("the cone");
+    for e in [b.drill(side, [0., 4., 5.], 0.8, Some(1.)).unwrap_err(), b.boss(side, [0., 4., 5.], 0.8, 1.).unwrap_err()] {
+        assert!(e.contains("conical face") && e.contains("one boundary only"), "{e}");
+    }
+}

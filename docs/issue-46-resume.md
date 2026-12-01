@@ -140,3 +140,5 @@ The root `CLAUDE.md` now authorizes qualified PR creation, squash merge and shor
 **2026-11-30 holes and bosses on cylinders, spline/ellipse edge edits (Phase 186, #397):** [Phase 186](issue-46-phase-186.md): native `drill`/`boss` on cylinder faces (saddle curve as a measured C1 spline), solids with ellipse and spline edges read/edited/written, editor support for cylinder faces.
 
 **2026-11-30 rim fillets (Phase 187, #397):** [Phase 187](issue-46-phase-187.md): native fillet of the circle between a flat face and a coaxial cylinder (torus), all four convex/concave cases, straight plane-cylinder edges with flat caps, `drill_along`/`boss_along`; elliptic plane-cylinder edges refused by name.
+
+**2026-11-30 what #397 leaves (Phase 188):** [Phase 188](issue-46-phase-188.md): holes/bosses on cone, sphere, torus faces need hole loops in the native reader (`sampled_periodic_trims`); fillets between two curved faces need a spline-surface kind in `NativeBrep`. Both refused by name.
