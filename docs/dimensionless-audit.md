@@ -143,8 +143,11 @@ Status (2026-11-30): the preload torque root is converted (`preload_root`, brack
 
 ### `eccentric-bushing`
 
-Class **A, done** (`scaling.rs`: length = bore radius, stress = housing modulus, force `E r^2`, every public entry point). Left
-open: (1) a scaling test for stresses (a modulus x `s` case, forces x `s`); only the geometric-similarity test exists;
+Class **A, done** (`scaling.rs`: length = bore radius, stress = housing modulus, force `E r^2`, every public entry point). Status
+(2026-11-30): the stress-scaling test now exists (`a_bushing_of_stiffer_material_under_proportionally_larger_load_has_the_same_margin`,
+moduli and load x s with lengths x 0.5..2; margin, fit pressure and capacity 1e-9; the pointwise peak is an open question, below); the
+private `Scale` stays (its constructor is infallible after input validation, the shared one refuses unusable scales: not worth the risk
+for a three-line struct). Left open: (1) was: a scaling test for stresses;
 (2) it keeps its own private `Scale`, a third copy of the idea (see "shared `Scale`"); (3) the absolute pieces below it are
 `fea-core` floors. Size: small (one test, one dedupe).
 
@@ -338,3 +341,28 @@ a tolerance). The earlier row of the editor-pipeline table that says the Hybrid 
   model's units (plane problems use the thickness, which is consistent), so a 3D model of size 1e-3 gets a spring 1000x stiffer relative to
   its elements than intended; it only holds the bushing body in place and is checked against `ground_leak`, so the effect is expected at
   round-off, but it should be a model length (the mesh bounding-box diagonal) once a 3D scaling probe exists.
+
+### Open question: the pointwise contact peak under a change of the stress scale (eccentric bushing, 2026-11-30)
+
+`a_bushing_of_stiffer_material_under_proportionally_larger_load_has_the_same_margin` first asserted the pin's peak pressure at 1e-9 and
+failed on ubuntu CI at (k, s) = (2, 0.145) (the size of the miss was not logged). Sweep, macOS, relative difference from the base case
+(`offset 0.03`, load 1500 lbf, mesh 0.07; margin, fit pressure, capacity, friction torque, net force):
+
+| Scaling | margin | fit pressure | **pin peak pressure** | capacity | friction torque |
+|---|---|---|---|---|---|
+| repeat of the base case | 0 | 0 | 0 | 0 | 0 |
+| powers of two: (2,1), (1,2), (2,2), (1,8), (1/2,1/2), (32,1/32), (2,1/8) | 0 | 0 | 0 | 0 | 0 |
+| length alone, not a power of two: k = 1.7, 0.0254 | 0 | 0 | 0 | <= 2e-16 | 0 |
+| stress alone, s = 3 | 0 | 1e-16 | 0 | 0 | 0 |
+| s = 0.145 (any k), s = 1/6.894757 | 8e-12 | 2e-16 | **1.0e-10** | 7e-12 | 3e-12 |
+
+- Length alone never breaks it and powers of two (exact arithmetic) reproduce bit for bit, so there is no absolute length, mesh floor or
+  penalty tied to the units. What differs is round-off: dividing by an `E` that is not a power of two changes the last bits of the
+  unit problem, and the Newton iteration, which stops at its tolerance (not at the exact solution), lands on a slightly different iterate.
+- The integrals (margin, capacity, fit pressure, torque) stay at 1e-11 or better; the pointwise peak, a Gauss-point value of a contact
+  traction (`eccentric-bushing/AGENTS.md`: "pointwise values scatter"), moves by 1e-10 on macOS and by more than 1e-9 on ubuntu.
+- The ubuntu magnitude is unknown (the first run did not print it). The test therefore no longer asserts the peak: it asserts the
+  integrals at 1e-9 (they passed on all three CI platforms) and prints the peak ratio so a CI log records it. To close the question:
+  read that line in the ubuntu log; if it is below the loaded stage's Newton tolerance (`Tuning::friction`, `newton_tol` 1e-4) it is the
+  convergence tolerance and a bound of 10x that is justified; if it is larger, look for a real dependence (an iteration-count flip that
+  holds or releases an active set).
