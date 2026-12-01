@@ -12,5 +12,5 @@ A rolling ball between two curved faces (two cylinders at a cross bore, a plane 
 
 ## Also recorded
 
-- Boss on a concave cylinder wall (a pin on a bore) works when the footprint is inside the face (`a hole through a tube` tests cover the crossing; the boss from a bore is refused by the `lower` rule only when too low).
+- Correction to Phase 186's limits: a boss on a concave cylinder wall (a pin standing on a bore) is built (the section is the same saddle; the top must lie beyond the surface's rise across the boss, refused as `lower` otherwise, `what_a_cylinder_cannot_take_is_refused_with_the_reason`); only a hole into a cone, sphere or torus is not.
 - A footprint may not meet the seam of a cylinder face; rotating the seam (re-cutting the face) is not built.
