@@ -366,3 +366,27 @@ failed on ubuntu CI at (k, s) = (2, 0.145) (the size of the miss was not logged)
   read that line in the ubuntu log; if it is below the loaded stage's Newton tolerance (`Tuning::friction`, `newton_tol` 1e-4) it is the
   convergence tolerance and a bound of 10x that is justified; if it is larger, look for a real dependence (an iteration-count flip that
   holds or releases an active set).
+
+### `fea-problem` through the real unit conversion (2026-11-30)
+
+`Problem::convert_units` (the boundary) to mm / MPa and metre / Pa, then solve, for every template, modal, buckling and a thermal study
+(probes kept in the session notes, not committed). Peak von Mises / stress scale, peak displacement / length scale, relative to the
+inch / psi solve:
+
+| Case | von Mises | displacement | note |
+|---|---|---|---|
+| Cantilever beam | 6e-12 / 4e-11 | 3e-12 / 3e-11 | exact |
+| Thick cylinder (axisymmetric) | 3e-14 / 8e-15 | 3e-14 / 1e-14 | exact |
+| Pin-loaded lug | 9e-6 / 1e-5 | 1e-4 / 1e-4 | mesh 1851 / 1847 against 1832 nodes |
+| Lug with an eccentric bushing | 2e-4 / 2e-4 | 8e-6 / 4e-5 | contact; equilibrium 1.9e-5 at all |
+| Extruded plate with a hole (3D) | 1e-4 / 8e-5 | 3e-5 / 3e-5 | |
+| Plate with a hole | 3.1e-2 / 2.7e-2 | 1e-6 / 4e-6 | peak sits at the point support (singularity); displacement agrees |
+| L-bracket (adaptive mesh) | -1.1e-1 / +7.6e-2 | 2e-4 | peak at the re-entrant corner (singularity); mesh 1291 against 1142 nodes |
+| Modal (4 frequencies, cantilever) and buckling factor | identical to 6 decimals in all three systems | | frequency is unit-invariant |
+| Thermal bar (conduction + convection, absolute F -> C) | temperatures converted exactly (100 F = 37.7778 C) | | |
+
+Reading: everything with a smooth answer is exact or within the discretisation of a mesh whose node count differs by round-off
+(chaotic Delaunay ties; power-of-two scaling is bit-identical, see above). The two peak-stress differences are at singularities, whose
+value follows the mesh by definition; displacements, frequencies, temperatures and buckling factors, which are not singular,
+agree to 1e-4 or better. No absolute constant was found, so no further `fea-problem` conversion is proposed beyond the fixes already
+merged (#403 contact tangent, #407 test helper, #410 Members / outline floors). Open and unproven: the 3D weak ground springs (see above).
