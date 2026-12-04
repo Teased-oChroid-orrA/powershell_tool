@@ -298,3 +298,40 @@ fn the_ribbon_offers_the_multi_case_commands_without_taking_the_name_of_solve() 
     let entry = all.iter().find(|b| b.label == "Solve all load cases").expect("the command");
     assert!(!entry.enabled && entry.reason.as_deref().is_some_and(|r| r.contains("second load case")), "{:?}", entry.reason);
 }
+
+#[test]
+fn the_margin_of_safety_colours_the_model_and_a_missing_allowable_is_said_not_defaulted() {
+    use fea_problem::margin::{Strength, MARGIN_SHOWN_MAX};
+    let mut s = SolidSession::new(plate_cases(), temp("margin"));
+    all_solved(&mut s);
+    let set = s.multi_current().expect("solved").clone();
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Envelope)));
+    s.do_action(SolidAction::Multi(MultiAct::Margin(Strength::Yield)));
+    assert_eq!(s.mc.kind, SourceKind::Margin);
+    let scene = s.build_scene().unwrap();
+    assert!(scene.field_label.contains("Yield margin of safety"), "{}", scene.field_label);
+    let lowest = set.margins(Strength::Yield, &[]).unwrap().governing.unwrap().margin;
+    assert!((scene.range[0] as f64 - lowest).abs() <= 1e-5 * (1.0 + lowest.abs()), "{:?} against {lowest}", scene.range);
+    assert!(scene.range[1] <= MARGIN_SHOWN_MAX as f32 + 1e-6, "{:?}", scene.range);
+    // the card lists every result and the lowest margin, and the stress fields stay selectable
+    let items = card_items(&s);
+    let table = items.iter().filter_map(|i| if let DockItem::Compare(c) = i { Some(c) } else { None }).last().expect("the margin table");
+    assert_eq!(table.rows.len(), 4);
+    assert!(table.rows.iter().filter(|r| r.governing).count() == 1);
+    assert!(texts(&s).iter().any(|t| t.starts_with("Lowest margin")), "{:?}", texts(&s));
+    assert!(!scene.fields.is_empty());
+    // the template steel has no Ftu: the card says so, the viewport leaves the margin source, nothing is made up
+    s.do_action(SolidAction::Multi(MultiAct::Margin(Strength::Ultimate)));
+    assert!(s.status.contains("Ftu"), "{}", s.status);
+    assert_ne!(s.mc.kind, SourceKind::Margin);
+    assert!(texts(&s).iter().any(|t| t.contains("has no tensile ultimate strength")), "{:?}", texts(&s));
+    s.build_scene().unwrap();
+}
+
+#[test]
+fn a_heat_only_study_with_cases_says_cases_do_not_apply() {
+    let mut p = plate_cases();
+    p.study = fea_problem::Study::Thermal;
+    let s = SolidSession::new(p, temp("heat-cases"));
+    assert!(texts(&s).iter().any(|t| t.contains("Thermal") && t.contains("not worked out here")), "{:?}", texts(&s));
+}

@@ -59,6 +59,21 @@ render `multicase_snapshot`. Notes:
   read naturally; the default line runs along the longer side of the cut through the middle of the other.
 - Everything prints in the model's own unit system; no conversion exists anywhere on the path.
 
+## Follow-up 1: margin-of-safety envelope (2026-11-30)
+`fea_problem::margin` (`CaseSet::margins`): `MS = allowable / demand - 1` at every node for every entry, the smallest over all
+cases and combinations, the result that governs it (first of equal), and the smallest margin of each result. Checks and demands:
+**Yield** von Mises against `yield_stress`; **Ultimate** the maximum principal stress (tension only: a node in compression has
+no tensile demand) against `ftu`; **Shear** `(s1 - s3) / 2` against `fsu`. Allowables are the material's own, per region
+(`region_materials`, the bushings' own); nothing is defaulted: a material without the allowable makes the check an error that
+names the material. A node shared by two materials takes the lower allowable. No factor of safety is applied (the cases are
+the loads to check). `fbru` is not a field (it needs the bearing stress at a fastener or pin; Bushing and Plate Edge work it
+out) and the check says so. Margins above 10 are drawn as 10 (a node with no demand is infinite and would flatten the scale).
+Dimensionless: a ratio of two stresses in the problem's unit; proof `tests/margin.rs`: loads and strengths times `k` leave every
+margin unchanged, loads alone times `k` give `(m + 1) / k - 1`, same governing result and node.
+UI: Envelope tab, section "Margin of safety" (strength selector, table, lowest margin with place and source,
+`Colour the model by it`). A heat-only study with load cases shows a card saying cases do not apply (not silently hidden);
+modal studies use no loads and so no cases.
+
 ## Limits (stated)
 - Each case is a separate solve (no factorisation reuse across cases yet); nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.

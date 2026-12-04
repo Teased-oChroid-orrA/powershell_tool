@@ -13,6 +13,7 @@ fn materials_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_MATERIALS_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut session = MaterialsSession::with_report(None);
     session.document_field(INPUT_SEARCH, "7075".into());
@@ -95,6 +96,7 @@ fn eccentric_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_ECC_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let ui = EccentricUi {
         offset: 0.04,
@@ -160,6 +162,7 @@ fn body_styles_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_BODY_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut problem = fea_problem::templates::templates()
         .into_iter()
@@ -270,6 +273,7 @@ fn solid_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_EDITOR_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut problem = fea_problem::templates::templates().remove(0).1;
     problem.mesh.size = 0.4;
@@ -386,9 +390,11 @@ fn solid_snapshot() {
 #[ignore = "needs a graphics adapter and FEA_SNAPSHOT_EDITOR_OUT"]
 fn multicase_snapshot() {
     use crate::gpu_viewer::editor::solid::{EnvView, MultiAct, MultiTab, ProbeKind, SectionAxis, SolidAction, SolidSession, SourceKind};
+    use fea_problem::margin::Strength;
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_EDITOR_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let solved_all = |session: &mut SolidSession| {
         session.do_action(SolidAction::Multi(MultiAct::SolveAll));
@@ -447,6 +453,8 @@ fn multicase_snapshot() {
         p2d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Envelope)));
         p2d.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Governing)));
         frame(&mut r, &mut p2d, "multi-envelope", [0.0, 0.0], true);
+        p2d.do_action(SolidAction::Multi(MultiAct::Margin(Strength::Yield)));
+        frame(&mut r, &mut p2d, "multi-margin", [0.0, 0.0], true);
         p2d.do_action(SolidAction::Multi(MultiAct::Source(SourceKind::Combination)));
         p2d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Probe)));
         p2d.do_action(SolidAction::Multi(MultiAct::ProbeKind(ProbeKind::Node)));
@@ -467,6 +475,7 @@ fn guidance_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_EDITOR_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut problem = fea_problem::templates::templates().remove(0).1;
     problem.mesh.size = 0.4;
@@ -528,6 +537,7 @@ fn fix_preview_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_EDITOR_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut problem = fea_problem::templates::templates().remove(0).1;
     problem.mesh.size = 0.4;
@@ -587,6 +597,7 @@ fn sketch_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_EDITOR_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut problem = fea_problem::templates::templates().remove(0).1;
     let mut sk = Sketch::default();
@@ -689,6 +700,7 @@ fn editor_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_EDITOR_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let template: usize = std::env::var("FEA_SNAPSHOT_TEMPLATE")
         .ok()
