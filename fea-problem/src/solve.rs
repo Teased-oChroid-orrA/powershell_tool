@@ -8,7 +8,7 @@ use fea_core::adapt::{refine, AdaptOptions};
 use fea_core::kernel::von_mises;
 use fea_core::loads::{self, FaceField, Loads, SurfaceLoad};
 use fea_core::fit::{interference_contacts, start_from, Tuning};
-use fea_core::{Dirichlet, ElementKind, Mesh, Model, Physics};
+use fea_core::{Dirichlet, ElementKind, Mesh, Model, Physics, Solution};
 
 /// A scalar result field, per node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -616,7 +616,12 @@ struct StaticSolve {
     fallback: Option<String>,
 }
 
-pub(crate) fn solve_mesh(p: &Problem, mut mesh: Mesh) -> Result<Pass, String> {
+pub(crate) fn solve_mesh(p: &Problem, mesh: Mesh) -> Result<Pass, String> {
+    solve_mesh_with_solution(p, mesh, None)
+}
+
+/// Use a solution from `Model::solve_static_many` while keeping the same per-case validation, checks and recovery.
+pub(crate) fn solve_mesh_with_solution(p: &Problem, mut mesh: Mesh, precomputed: Option<Solution>) -> Result<Pass, String> {
     if p.study.is_thermal() && (!p.bushings.is_empty() || !p.contacts.is_empty()) {
         return Err("a thermal study does not support bushings or contact pairs".into());
     }
@@ -673,7 +678,11 @@ pub(crate) fn solve_mesh(p: &Problem, mut mesh: Mesh) -> Result<Pass, String> {
             }
         })
     };
-    let mut sol = solve(&model)?;
+    let shared_ms = precomputed.as_ref().map_or(0.0, |s| s.timings.assemble_ms + s.timings.symbolic_ms + s.timings.factor_ms + s.timings.solve_ms);
+    let mut sol = match precomputed {
+        Some(s) => StaticSolve { u: s.u, reactions: s.reactions, rel_residual: s.rel_residual, fallback: s.fallback },
+        None => solve(&model)?,
+    };
     let d = model.mesh.dim();
     let f = loads::assemble(&model.mesh, &loads)?;
     let (mut reaction, mut applied) = totals(d, &sol.reactions, &f);
@@ -701,7 +710,7 @@ pub(crate) fn solve_mesh(p: &Problem, mut mesh: Mesh) -> Result<Pass, String> {
         }
         warnings.push(format!("A solve failed its own checks (residual {:.1e}, force imbalance {:.1e}) and was recomputed on one thread; the result shown passed them.", first.0, first.1));
     }
-    let solve_ms = t0.elapsed().as_secs_f64() * 1e3;
+    let solve_ms = shared_ms + t0.elapsed().as_secs_f64() * 1e3;
     let field = loads.temperature.as_deref();
     let gauss = model.gauss_stresses_field(&sol.u, p.delta_t, field)?;
     let nodal = match recover_nodal(&model, &gauss) {

@@ -11,10 +11,11 @@
 
 use crate::build::sketch_mesh;
 use crate::problem::{AdaptMode, Problem};
-use crate::solve::{adapt_options, analysis_mesh, finish_solved, info, solve_mesh, Pass, PassInfo, Solved};
+use crate::solve::{adapt_options, analysis_mesh, apply_supports, build_loads, finish_solved, info, solve_mesh, solve_mesh_with_solution, Pass, PassInfo, Solved};
+use crate::thermal::Study;
 use fea_core::adapt::{refine, Pass as _};
 use fea_core::recover::ZzEstimate;
-use fea_core::Mesh;
+use fea_core::{Mesh, Model, Solution};
 
 /// Why a set of cases cannot share one adaptive mesh (so it is solved on one non-adaptive mesh), or `None`. Goal-oriented
 /// adaptivity refines for the compliance of one load, and an elastic-plastic problem adapts on its own indicator: neither has an
@@ -115,6 +116,28 @@ fn envelope(zzs: &[&ZzEstimate]) -> ZzEstimate {
     ZzEstimate { eta, total, norm }
 }
 
+/// Reuse one direct factorization only when every case has the same constraints and a linear structural model. Any refusal
+/// returns to the usual independent path, which preserves each case's own error and solver fallback.
+fn batch_solutions(cases: &[Problem], mesh: &Mesh) -> Option<Vec<Solution>> {
+    // A 3D Auto solve may choose PCG/AMG, so do not replace that strategy with direct factorization.
+    if mesh.dim() != 2 || cases.is_empty() || cases.iter().any(|q| q.study != Study::Structural || q.any_plastic() || !q.bushings.is_empty() || !q.contacts.is_empty() || !q.fasteners.is_empty() || !q.ties.is_empty()) {
+        return None;
+    }
+    let mut common = None;
+    let mut loads = Vec::with_capacity(cases.len());
+    for q in cases {
+        let bc = apply_supports(mesh, &q.supports).ok()?;
+        match &common {
+            None => common = Some(bc),
+            Some(first) if first.fixed == bc.fixed && first.value == bc.value => {}
+            Some(_) => return None,
+        }
+        let mut m = mesh.clone();
+        loads.push(build_loads(&mut m, q).ok()?);
+    }
+    Model::new(mesh.clone()).ok()?.solve_static_many(&loads, &common?).ok()
+}
+
 /// Solve `n_cases` load cases of `base` (case `k` is `base` with `active_case = k`) on one mesh, refined on the envelope of
 /// their error estimates for up to `base.mesh.adapt_passes` passes. `step(k, total, name)` is called before each solve and may
 /// stop the run; `observe` is the stage observer. A case that cannot be solved keeps its reason and the others still solve.
@@ -154,6 +177,8 @@ pub(crate) fn solve_cases_adaptive(
     };
 
     // first pass: every valid case on the first mesh
+    observe("Assembling and solving equilibrium")?;
+    let mut batch = valid.iter().all(Result::is_ok).then(|| batch_solutions(&resolved, &first_mesh)).flatten().map(Vec::into_iter);
     let mut first = Vec::with_capacity(n_cases);
     for k in 0..n_cases {
         step(k, total, &names[k])?;
@@ -161,7 +186,7 @@ pub(crate) fn solve_cases_adaptive(
             Err(why) => Err(why.clone()),
             Ok(()) => {
                 observe("Assembling and solving equilibrium")?;
-                solve_mesh(&resolved[k], first_mesh.clone())
+                solve_mesh_with_solution(&resolved[k], first_mesh.clone(), batch.as_mut().and_then(Iterator::next))
             }
         });
     }
@@ -180,6 +205,8 @@ pub(crate) fn solve_cases_adaptive(
         &opt,
         |field| {
             let mesh = sketch_mesh(&resolved[lead], Some(field))?;
+            observe("Assembling and solving equilibrium")?;
+            let mut batch = failed.iter().all(Option::is_none).then(|| batch_solutions(&resolved, &mesh)).flatten().map(Vec::into_iter);
             let mut passes = Vec::with_capacity(n_cases);
             for k in 0..n_cases {
                 passes.push(match &failed[k] {
@@ -187,7 +214,7 @@ pub(crate) fn solve_cases_adaptive(
                     None => {
                         step(k, total, &format!("{}, refinement", names[k]))?;
                         observe("Assembling and solving equilibrium")?;
-                        solve_mesh(&resolved[k], mesh.clone())
+                        solve_mesh_with_solution(&resolved[k], mesh.clone(), batch.as_mut().and_then(Iterator::next))
                     }
                 });
             }
@@ -218,7 +245,7 @@ pub(crate) fn solve_cases_adaptive(
             })
         })
         .collect();
-    let note = format!("Adaptive refinement follows the envelope of the error estimates of all {n_cases} cases: one common mesh of {nodes} nodes after {passes} refinement passes.");
+    let note = if base.mesh.adapt_passes == 0 { String::new() } else { format!("Adaptive refinement follows the envelope of the error estimates of all {n_cases} cases: one common mesh of {nodes} nodes after {passes} refinement passes.") };
     Ok(AdaptiveCases { solved, mesh: Some(mesh), note })
 }
 
@@ -289,6 +316,21 @@ mod tests {
         let pass = SetPass::new(mesh, vec![Err("candidate failed".into())], &[None]);
         assert_eq!(pass.mesh().n_dofs(), 0);
         assert!(pass.zz().relative().is_nan());
+    }
+
+    #[test]
+    fn linear_cases_share_one_factorization() {
+        let mut p = crate::templates::templates().remove(0).1;
+        p.add_case("Second");
+        let cases: Vec<_> = (0..p.cases.len()).map(|k| { let mut q = p.clone(); q.active_case = k; q.resolved() }).collect();
+        let mesh = analysis_mesh(&cases[0], None, &mut Vec::new()).unwrap();
+        let solved = batch_solutions(&cases, &mesh).unwrap();
+        assert_eq!(solved.len(), 2);
+        assert!(solved[0].timings.factor_ms > 0.0);
+        assert_eq!(solved[1].timings.factor_ms, 0.0);
+        p.cases[1].set_support(0, false);
+        let changed: Vec<_> = (0..p.cases.len()).map(|k| { let mut q = p.clone(); q.active_case = k; q.resolved() }).collect();
+        assert!(batch_solutions(&changed, &mesh).is_none());
     }
 
     #[test]

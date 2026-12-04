@@ -16,6 +16,7 @@ use crate::cases::{CaseCombination, LoadCase};
 use crate::probe::Probe;
 use crate::problem::{Analysis, Geometry, Problem, Support};
 use crate::solve::{field_values, node_moduli, solve_observed, Field, Solved};
+use crate::thermal::Study;
 use fea_core::Mesh;
 
 /// A solve plus what the entry is.
@@ -271,6 +272,10 @@ pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usiz
         if common.is_none() {
             base.mesh.adapt_passes = 0;
         }
+    } else if n_cases > 1 && matches!(base.geometry, Geometry::Sketch { .. }) && base.analysis != Analysis::Solid && base.mesh.adapt_passes == 0 && base.study == Study::Structural && !base.any_plastic() && base.bushings.is_empty() && base.contacts.is_empty() && base.fasteners.is_empty() && base.ties.is_empty() {
+        let r = solve_cases_adaptive(&base, n_cases, total, import_text, step, observe)?;
+        adapted = r.solved;
+        common = r.mesh;
     }
     let mut adapted = adapted.into_iter();
     for k in 0..n_cases {
