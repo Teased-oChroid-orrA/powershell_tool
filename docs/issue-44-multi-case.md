@@ -18,10 +18,11 @@ between cases" (#44) and "Load-case envelopes, result probe, section cut" (#234)
   (the von Mises of a sum is not the sum of von Mises). Proof: `tests/case_set.rs` against a direct solve of the combined load
   case, 2D and 3D, to 1e-9 of the field maximum.
 - **One mesh per problem.** The mesh predictor refines at Point supports/loads, so a case that switched one off used to mesh
-  differently from the others and nothing could be added or enveloped. `resolved()` now sets `Problem::case_features` (the
-  feature points of the whole problem, serde-skipped) and `build::feature_points` includes them. Cases still differing
-  (adaptive passes follow each case's own result) are refused node-by-node with a message naming the entries
-  (`case_set::same_mesh`).
+  differently from the others and nothing could be added or enveloped. `resolved()` sets `Problem::case_features` (the
+  feature points of the whole problem, serde-skipped) and `build::feature_points` includes them. For a structural 2D sketch,
+  adaptive passes follow the dimensionless envelope of all cases' ZZ element error estimates on one mesh (`case_adapt`).
+  Goal-oriented and elastic-plastic adaptivity still use the first-pass mesh for a case set, with a reason in `CaseSet::notes`.
+  Cases on differing meshes are refused node-by-node with a message naming the entries (`case_set::same_mesh`).
 
 ## Compare, envelope, probe, section
 - `CaseSet::difference(a, b, field)`: `a - b` node by node (for derived fields: the difference of the two fields).
@@ -48,9 +49,9 @@ unchanged and scale positions by k and the cut area by k^2.
 `multi_cards.rs` (the "Load cases" inspector card with the tabs Cases / Envelope / Probe / Section; value cards for a combination,
 the probe and the cut), `multi_cut.rs` (clips the scene's surface at the plane and adds the cut face), tests `multi_tests.rs`,
 render `multicase_snapshot`. Notes:
-- A set of cases is solved with **adaptive refinement off** (`CaseSet::notes` says so): adaptive passes refine each case on its
-  own result, so the cases would mesh differently and nothing could be added, compared or enveloped (found with the default
-  templates, which ask for two passes).
+- A structural 2D sketch case set uses one adaptive mesh refined on the worst dimensionless ZZ element estimate across cases.
+  Each pass solves every case on that mesh. A failed refinement pass cannot replace a mesh on which more cases solved.
+  Goal-oriented or elastic-plastic case sets use one first-pass mesh and state why adaptivity is off in `CaseSet::notes`.
 - Editing only the combinations recombines the solved cases without a solve (`CaseSet::recombine`); any other edit makes the
   results stale. A combination that needs its own solve (contact, plasticity) needs Solve all cases again.
 - Elements are drawn smoothed to the nodes (an element envelope is the mean of its nodes); the governing result is drawn as its
