@@ -266,6 +266,8 @@ pub enum Look {
     Ruled,
     /// Rounded cards on the page, the views and the field as segmented switches (Plate Edge).
     Boxed,
+    /// Rounded cards with a second toolbar row for a workbench with four views and three fields (Bushing).
+    BoxedTwoRow,
 }
 
 /// Which views the centre pane shows.
