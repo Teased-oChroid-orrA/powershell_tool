@@ -575,7 +575,14 @@ impl Gui {
             }
         }
 
-        let wb = input.editor.and_then(|e| e.workbench());
+        let mut wb = input.editor.and_then(|e| e.workbench());
+        if let Some(wb) = &mut wb {
+            for entry in &mut wb.switches {
+                if matches!(entry.action, UiAction::Command(Command::ToggleMesh)) {
+                    entry.checked = Some(input.view.show_mesh);
+                }
+            }
+        }
         let document = input.editor.and_then(|e| e.document());
         let is_search_page = document.as_ref().is_some_and(|d| d.sidebar.is_some());
         let sidebar = document.as_ref().and_then(|d| d.sidebar.as_ref());

@@ -1,8 +1,9 @@
 use super::*;
 use crate::gpu_viewer::controller::UiAction;
+use crate::gpu_viewer::controller::Command;
 use crate::gpu_viewer::editor::authoring::Authoring;
-use crate::gpu_viewer::editor::session::{EditorAction, Key, Mods};
-use crate::gpu_viewer::ui::CardRow;
+use crate::gpu_viewer::editor::session::{EditorAction, Key, Mods, Tone};
+use crate::gpu_viewer::ui::{CardRow, DockItem, Look};
 use crate::toolboxes::bushing::model::{BushingModel, NumberTarget};
 use std::time::{Duration, Instant};
 
@@ -55,7 +56,7 @@ fn verdict_actions(s: &BushingSession) -> Vec<String> {
 }
 
 #[test]
-fn it_opens_on_three_panes_with_install_force_first_and_no_tree_ribbon_or_inspector() {
+fn it_opens_on_three_panes_with_governing_margin_first_and_no_tree_ribbon_or_inspector() {
     let s = session();
     assert_eq!(s.title(), "Bushing | wing fitting");
     assert!(s.benches().is_empty() && s.tree().is_empty() && s.ribbon().is_empty() && s.inspector().is_empty());
@@ -63,15 +64,20 @@ fn it_opens_on_three_panes_with_install_force_first_and_no_tree_ribbon_or_inspec
     let w = s.workbench().expect("the three panes");
     assert_eq!(w.chips[0].0, cards::UNITS_CHIP);
     assert!(w.chips.iter().any(|(c, _)| c.starts_with("REVIEW")), "the default case fails edge sequencing: {:?}", w.chips);
+    assert_eq!(w.look, Look::BoxedTwoRow);
+    assert!(w.view_status.as_ref().is_some_and(|(text, tone)| text.contains("governing") && *tone == Tone::Warn));
     // Every section of the input form is a card of the inputs pane.
     for id in ["bushing-bore-fit", "bushing-housing-geometry", "bushing-materials-friction", "bushing-load"] {
         card(&w.inputs, id);
     }
     assert!(texts(&w.inputs).contains("Bore Diameter  0.5000 in"));
-    // Results: the verdict, then install force.
+    // Results: decision, repair, governing margins, then the install load.
     let ids: Vec<_> = w.results.iter().map(|c| c.id.as_str()).collect();
-    // The default case fails a check, so the ways to fix come right under the verdict; install force follows.
-    assert_eq!(&ids[..3], ["bushing-verdict", "bushing-fixes", "bushing-install"]);
+    assert_eq!(&ids[..4], ["bushing-verdict", "bushing-fixes", "bushing-margins", "bushing-install"]);
+    for id in ["bushing-fit", "bushing-edge", "bushing-stress", "bushing-through-wall", "bushing-edge-check", "bushing-quick-fe"] {
+        card(&w.results, id);
+    }
+    assert!(w.switches.iter().any(|e| e.label == "Mesh edges" && e.action == UiAction::Command(Command::ToggleMesh)));
     assert_eq!(w.sketches.len(), 2, "the axial section and the cross-section");
     assert_eq!(w.show, WorkbenchView::Split);
     assert!(w.dialog.is_none());
@@ -80,6 +86,18 @@ fn it_opens_on_three_panes_with_install_force_first_and_no_tree_ribbon_or_inspec
     assert!(!s.fea().meshing() && s.fea().preview_summary().is_err());
     let titles: Vec<_> = s.menus().into_iter().map(|m| m.title).collect();
     assert_eq!(titles, ["File", "Edit", "View", "Tools"]);
+}
+
+#[test]
+fn three_d_view_keeps_the_stress_plot_beside_the_model() {
+    let mut s = session();
+    act(&mut s, BushingAct::View(WorkbenchView::Model));
+    let w = s.workbench().unwrap();
+    card(&w.under, "bushing-through-wall");
+    assert!(!w.results.iter().any(|c| c.id == "bushing-through-wall"));
+    assert!(w.fields.iter().any(|e| e.label == "Hoop stress"));
+    assert!(w.fields.iter().any(|e| e.label == "Radial stress"));
+    assert!(w.fields.iter().any(|e| e.label == "Parts"));
 }
 
 #[test]
@@ -143,6 +161,26 @@ fn escape_cancels_a_typed_edit_and_a_choice_row_cycles_in_one_click() {
     assert_eq!(s.model().fit_type, crate::toolboxes::bushing::model::FitType::Shrink);
     act(&mut s, BushingAct::Row(FieldRow::AdvancedSection));
     assert!(inputs(&s).contains("Tolerance Entry"), "the advanced rows appear");
+}
+
+#[test]
+fn fit_presets_can_be_selected_directly_and_undone() {
+    use crate::toolboxes::bushing::model::FitType;
+    let mut s = session();
+    let fit = card(&s.input_cards(), "bushing-bore-fit");
+    let DockItem::Segmented(choices) = &fit.items[0] else { panic!("fit presets should be visible") };
+    assert_eq!(choices.len(), 4);
+    assert_eq!(choices[0].checked, Some(true));
+    act(&mut s, BushingAct::FitType(FitType::Shrink));
+    assert_eq!(s.model().fit_type, FitType::Shrink);
+    assert!(s.model().assembly_thermal_enabled);
+    act(&mut s, BushingAct::FitType(FitType::Slip));
+    assert_eq!(s.model().fit_type, FitType::Slip);
+    assert!(s.model().interference < 0.0);
+    assert!(!s.model().assembly_thermal_enabled);
+    act(&mut s, BushingAct::Undo);
+    assert_eq!(s.model().fit_type, FitType::Shrink);
+    assert!(s.model().assembly_thermal_enabled);
 }
 
 #[test]
