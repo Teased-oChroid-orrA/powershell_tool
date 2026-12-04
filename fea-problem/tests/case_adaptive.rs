@@ -3,6 +3,7 @@
 use fea_problem::case_set::{same_mesh, solve_case_set, CaseSet, Method};
 use fea_problem::{solve, templates, AdaptMode, CaseCombination, Load, Problem};
 use std::cell::Cell;
+use std::cell::RefCell;
 
 fn ok_step(_: usize, _: usize, _: &str) -> Result<(), String> {
     Ok(())
@@ -164,10 +165,12 @@ fn a_combination_that_cannot_be_added_is_solved_on_the_common_mesh() {
         c.set_factor(2, 1.0);
         c
     });
-    let set = run(&p);
+    let stages = RefCell::new(Vec::new());
+    let set = solve_case_set(&p, None, &ok_step, &|stage| { stages.borrow_mut().push(stage); Ok(()) }).unwrap();
     assert!(set.notes.iter().any(|n| n.contains("envelope of the error estimates")), "{:?}", set.notes);
     assert_eq!(set.entries.len(), 4);
     let combo = set.entries.last().unwrap().data.as_ref().unwrap();
     assert_eq!(combo.method(), Method::Solved);
     assert!(same_mesh(&solved(&set, 0).model.mesh, &combo.solved().unwrap().model.mesh));
+    assert_eq!(stages.borrow().last().copied(), Some("Assembling and solving equilibrium"));
 }

@@ -260,7 +260,9 @@ pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usiz
         match common_adaptive_refusal(&base) {
             None => {
                 let r = solve_cases_adaptive(&base, n_cases, total, import_text, step, observe)?;
-                notes.push(r.note);
+                if !r.note.is_empty() {
+                    notes.push(r.note);
+                }
                 adapted = r.solved;
                 common = r.mesh;
             }
@@ -304,7 +306,10 @@ fn solve_combined(p: &Problem, combo: &CaseCombination, common: Option<&Mesh>, i
     q.combinations.clear();
     q.active_case = q.cases.len() - 1;
     match common {
-        Some(mesh) => solve_on_mesh(&q, mesh),
+        Some(mesh) => {
+            observe("Assembling and solving equilibrium")?;
+            solve_on_mesh(&q, mesh)
+        }
         None => solve_observed(&q, import_text, observe),
     }
     .map(|s| Data::Solved(Box::new(s)))
