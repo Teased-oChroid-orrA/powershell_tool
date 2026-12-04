@@ -75,6 +75,15 @@ UI: Envelope tab, section "Margin of safety" (strength selector, table, lowest m
 `Colour the model by it`). A heat-only study with load cases shows a card saying cases do not apply (not silently hidden);
 modal studies use no loads and so no cases.
 
+## Follow-up 2: common adaptive mesh (2026-12-04)
+For a structural 2D sketch, `case_adapt` solves every case on each candidate mesh and refines on the largest dimensionless
+ZZ element estimate among them. Each case's error is divided by its energy scale before the envelope is formed, so a larger
+load does not suppress another case's hot spot. The shared `fea_core::adapt::refine` rule keeps a candidate only when its
+error improves; a candidate that loses a previously solved case is rejected. Cases, nonlinear combinations, differences,
+envelopes and probes therefore use the same accepted mesh. Goal-oriented and elastic-plastic sets keep the first-pass mesh
+with a reason in the result notes. `tests/case_adaptive.rs` checks the two hot spots, shared mesh, improving error histories,
+superposition against a direct solve, load scaling, unsupported modes, nonlinear combinations, and progress callbacks.
+
 ## Limits (stated)
 - Each case is a separate solve (no factorisation reuse across cases yet); nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.
