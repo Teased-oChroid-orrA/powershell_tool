@@ -83,6 +83,9 @@ error improves; a candidate that loses a previously solved case is rejected. Cas
 envelopes and probes therefore use the same accepted mesh. Goal-oriented and elastic-plastic sets keep the first-pass mesh
 with a reason in the result notes. `tests/case_adaptive.rs` checks the two hot spots, shared mesh, improving error histories,
 superposition against a direct solve, load scaling, unsupported modes, nonlinear combinations, and progress callbacks.
+Evidence on 2026-12-04: `cargo test -p fea-problem --test case_adaptive` passed 9 tests; the debug dependent run
+(`fea-core`, `fea-problem`, `app-tui`, `lug-solver`, `eccentric-bushing`, `bushing-solver`, `edge-check`,
+`fastened-joint-solver`, `pressure-vessel-solver`, `--no-fail-fast`) passed 3,090 tests with 147 ignored.
 
 ## Limits (stated)
 - Each case is a separate solve (no factorisation reuse across cases yet); nonlinear combinations are solved one after another.
