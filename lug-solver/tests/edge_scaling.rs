@@ -120,6 +120,28 @@ fn moduli_and_strengths_times_two_give_force_times_two_with_a_bushing_fit() {
     check_stiffness(bushed(), Idealisation::Strain);
 }
 
+/// The 3D solid runs in the same dimensionless form (reference length the hole diameter, stress the housing modulus; the layer
+/// levels, the clamp stiffness that holds the bushing, the pin cylinder and the contact margins are all built from the scaled
+/// case): scaling lengths and moduli moves nothing but the units, with a bushing fit and friction, on a coarse solid (one
+/// layer, 18 around) so it runs in the default suite.
+fn solid() -> Idealisation {
+    Idealisation::Solid { layers: 1, lock_z: false }
+}
+
+fn coarse_solid_bushed() -> Case {
+    Case { around: 18, ..bushed() }
+}
+
+#[test]
+fn all_lengths_times_two_gives_force_times_four_in_a_3d_solid_with_a_bushing_fit() {
+    check_lengths(coarse_solid_bushed(), solid());
+}
+
+#[test]
+fn moduli_and_strengths_times_two_give_force_times_two_in_a_3d_solid_with_a_bushing_fit() {
+    check_stiffness(coarse_solid_bushed(), solid());
+}
+
 /// A unit conversion is both at once (inches to millimetres: lengths x25.4, stresses x6.894757e-3 as MPa); the result in
 /// the new units is the old one converted.
 #[test]

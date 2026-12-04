@@ -293,15 +293,47 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   (-0.16 % against 3 / 36, 2116 s)**. Fit pressure 18580 psi throughout; force balance <= 1.3e-4 and penetration <= 2.5e-4 D (gate
   1e-3). Tolerance 0.5 %, the window's own default `tol_percent` and its rule of two consecutive meshes within it: the step count
   (0.03 %), the around direction (0.29 %) and the layers 3 to 4 (0.16 %) pass; 2 layers read 1 % high. The three fine meshes
-  agree within 0.3 % of each other. So 3 to 4 layers by 36 to 48 around on the graded mesh is converged within 0.5 %, at 15 to 40
-  minutes a run. The app now runs a 3D interference fit only for the Graded mesh with 3 to 4 layers and 36 to 48 around
-  (`PlateEdgeInputs::solid_refusal`, `FIT_3D_LAYERS`, `FIT_3D_AROUND`; the refusal message names the box) and prints
-  `SOLID_FIT_ADVISORY` beside the 3D result and in the report: **an advisory guideline, not a verified result**, because the
-  evidence is one geometry and one material, and the 2D lines and the handbook rows stay governing. Not run, so not claimed: 5 or
-  more layers, more than 48 around, the Convergence and Fine meshes (three or one much finer 3D meshes at this cost), other
-  materials, e/D or fits in 3D. Tests: fast `the_3d_interference_fit_runs_only_on_the_measured_meshes_and_is_advisory`; ignored
+  agree within 0.3 % of each other. This initial 3/4-layer agreement was not proof of layer convergence: the later 5/6-layer
+  results below scatter. The app retains the 3 to 4 layers by 36 to 48 around advisory mesh box, but refuses other meshes.
+  `PlateEdgeInputs::solid_refusal` names the box; `solid_advisory` labels each result **an advisory guideline, not a verified
+  result**. The 2D lines and handbook rows stay governing. Tests: fast
+  `the_3d_interference_fit_runs_only_in_the_measured_box_and_is_advisory`; ignored
   `a_three_d_elastic_pin_on_three_layers_converges_within_the_tolerance` (lug-solver, 15 to 40 minutes) (passed in release: 3 / 36 read 3138.69 lbf in 604 s, 0.25 % from the table's 3146.41, accounting 9.4e-5 and 3.4e-5 D) and
   `a_three_d_interference_run_is_an_advisory_guideline` (app-tui, 2D and 3D end to end).
+
+### 3D interference box, widened evidence (2026-12-02)
+
+Release solves used penalty 10, 14 pin-stage steps and collapse at 0.1 hole diameter. Base case: 7075 plate, steel pin
+`E = 29e6 psi`, `nu = 0.32`, pin diameter 0.25 in, edge 0.5 in, thickness 0.125 in, interference 0.0008 in and friction 0.12.
+All logged runs passed accounting (balance 9.24e-6 to 2.41e-4; penetration 2.91e-5 to 4.62e-4 hole diameters). The base
+3/36 run had one pin-stage step cut, the e/D 3.0 4/36 run had two, and the 3/60 run had one; other probe runs had none.
+Wall times include variable shared-machine load. Raw
+probe logs and `RESULTS.md` are retained in the `box-widen-2026-11-29` side-session notes.
+
+| Case | 3 layers / 36 around, lbf (s) | 4 layers / 36 around, lbf (s) | Difference | 0.5 % gate |
+|---|---:|---:|---:|---|
+| Base | 3138.688 (6907) | 3132.753 (1081) | -0.189 % | Pass |
+| Edge 0.375 in, e/D 1.5 | 2995.747 (658) | 2991.093 (947) | -0.155 % | Pass |
+| Edge 0.75 in, e/D 3.0 | 3140.091 (1137) | 3148.557 (5875) | +0.270 % | Pass |
+| 2024-T3 plate, steel pin | 2362.659 (893) | 2376.502 (5475) | +0.586 % | **Fail; excluded** |
+| 4340 steel plate, Al pin `E = 10.3e6 psi` | 9593.407 (880) | 9559.941 (1302) | -0.349 % | Pass |
+| Interference 0.003 in | 3135.699 (757) | 3132.065 (1120) | -0.116 % | Pass |
+
+At 36 around, 3/4/5/6 layers give 3138.688/3132.753/3084.604/3118.741 lbf. The 3-to-5 difference is 1.72 % and
+the sequence is non-monotone. More layers are refused; the cause of this scatter is not established. Around sweep on the
+base case: 3/36 3138.688, 3/54 3124.935 (-0.438 %), 3/60 3124.478 (-0.453 %), 4/72 3116.778 (-0.698 %) lbf.
+The Converge sequence (3/36, 3/54, 4/72) spans 0.70 %, exceeding the 0.5 % gate. Fine uses 4/72 and is also refused.
+The 3/54, 3/60 and 4/72 runs took 1229, 10264 and 3546 s respectively; cost alone does not determine the refusal.
+
+The advisory box is a Graded mesh with 3 to 4 layers and 36 to 48 around; edge distance 1.5 to 3.0 pin diameters;
+thickness 0.5 pin diameter; diametral interference 0.0032 to 0.012 pin diameter; friction 0.12; and a plate/pin pair
+similar in `E_pin/E_plate` and `flow_plate/E_plate` (within 12 % on both ratios) to steel pin in 7075-T6 or aluminium pin
+in 4340 steel. Both Poisson ratios must be 0.29 to 0.33. These ratios define dimensionless similarity, not a measured
+cross-product: only the table's individual changes were solved. Intermediate values, 4/48 and cross-combinations remain
+advisory, with that limit stated beside every lifted 3D result. The solver uses hole diameter and housing modulus as
+reference scales (`bracket::Case::nondimensional`); `lug-solver/tests/edge_scaling.rs` checks 3D solid force scales as
+length squared and modulus for a bushed fit. No change to the 0.5 % gate was made.
+
 * **Evidence tables (2026-11-28).** The window's File menu opens "Evidence tables" in the browser: the NACA TN 1503 pin-bearing
   tests (R. L. Moore, Alcoa, 1948; six rolled bars, Ftu, Fty and Fbru at e/D 1.5 and 2.0, psi) as editable working copies
   beside the published values, with a plot and CSV export, served by the same loopback server as the Thread Workbench evidence
@@ -314,8 +346,8 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
 ## Limits
 
 * The FE models a rigid pin in a clearance or line-to-line hole, or an elastic pin pressed in by interference. In 3D the elastic
-  pin runs only on the graded mesh with 3 to 4 layers and 36 to 48 around (15 to 40 minutes a run), as an advisory guideline whose
-  convergence was measured on one geometry and material; any other 3D interference run is refused with that reason, so it is never
+  pin runs only inside the advisory box above; 5/6 layers and Converge/Fine fail the 0.5 % scatter gate, while 2024-T3 misses
+  the 3/4-layer gate. Any other 3D interference run is refused with its reason, so it is never
   faked. A custom contact pressure has no diametral interference to impose and is not
   modelled by the FE (converting it by Lame would give a pressure 7 % off what was typed).
 * Plane strain runs 12 to 36 % above the 3D model at e/D 1.5 to 2.0 and plane stress below it: read the 2D numbers as a bracket.
