@@ -3,14 +3,14 @@
 //! model, checks and edge-check report; only the layout is new.
 use super::{drawing::Field, fe, sketch, BushingAct, BushingSession};
 use crate::gpu_viewer::{
-    controller::UiAction,
+    controller::{Command, UiAction},
     editor::{
         authoring::{Card, Relevance},
         handoff,
         session::{EditorAction, Tone},
     },
     menu::{Entry, Item, Menu},
-    ui::{Band, Bar, Dialog, DialogOption, DockItem, Figure, Mark, Plot, Series, Workbench, WorkbenchView},
+    ui::{Band, Bar, Dialog, DialogOption, DockItem, Figure, Look, Mark, Plot, Series, Workbench, WorkbenchView},
 };
 use crate::toolboxes::bushing::{
     advice::{self, CheckKind, Severity},
@@ -101,19 +101,30 @@ impl BushingSession {
             ],
             inputs: self.input_cards(),
             inputs_note: "US customary inputs only. ! marks an input a failing check points at.".into(),
-            views: vec![view("Split", WorkbenchView::Split), view("3D", WorkbenchView::Model), view("Axial section", WorkbenchView::Sketch(0)), view("Cross-section", WorkbenchView::Sketch(1))],
+            views: vec![view("Split", WorkbenchView::Split), view("3D", WorkbenchView::Model), view("Axial", WorkbenchView::Sketch(0)), view("Cross", WorkbenchView::Sketch(1))],
             show: self.show,
             fields: Field::ALL.iter().map(|f| entry(f.label(), "", BushingAct::Field(*f)).checked(self.field == *f)).collect(),
-            switches: vec![entry("Quarter cut", "", BushingAct::QuarterCut).checked(self.quarter_cut), entry("Reset view", "", BushingAct::ResetView)],
+            switches: vec![
+                entry("Quarter cut", "", BushingAct::QuarterCut).checked(self.quarter_cut),
+                Entry::new("Mesh edges", "M", UiAction::Command(Command::ToggleMesh)),
+                entry("Reset view", "", BushingAct::ResetView),
+            ],
             view_note: "View only \u{b7} the inputs drive the picture".into(),
             model_title: if self.quarter_cut { "three-quarter section".into() } else { "whole joint".into() },
-            model_hint: "Drag to orbit \u{b7} closed-form Lam\u{e9} field, no mesh".into(),
+            model_hint: "Drag to orbit \u{b7} closed-form Lam\u{e9} stress \u{b7} mesh edges are display tessellation, not FE".into(),
             sketches: sketch::sketches(m),
             results: self.result_cards(),
             dialog: self.dialog_open.then(|| self.send_dialog()),
-            look: Default::default(),
-            under: Vec::new(),
-            view_status: None,
+            look: Look::BoxedTwoRow,
+            under: if self.show == WorkbenchView::Model { vec![self.through_wall_card()] } else { Vec::new() },
+            view_status: Some((
+                if failing == 0 {
+                    format!("PASS \u{b7} governing {} MS {}", m.output.governing.name, margin(m.output.governing.margin))
+                } else {
+                    format!("REVIEW \u{b7} {failing} check(s) failing \u{b7} governing {} MS {}", m.output.governing.name, margin(m.output.governing.margin))
+                },
+                if failing == 0 { Tone::On } else { Tone::Warn },
+            )),
         }
     }
 
@@ -129,6 +140,12 @@ impl BushingSession {
             }
             let item = match row {
                 FieldRow::AdvancedSection => DockItem::field("Advanced settings", if m.advanced_open { "shown" } else { "hidden" }, Tone::Dim, Some(act(BushingAct::Row(row))), false),
+                FieldRow::ToggleFitType => DockItem::Segmented(
+                    [model::FitType::Press, model::FitType::Shrink, model::FitType::Clearance, model::FitType::Slip]
+                        .into_iter()
+                        .map(|fit| entry(model::label_fit_type(fit), "", BushingAct::FitType(fit)).checked(m.fit_type == fit))
+                        .collect(),
+                ),
                 _ => {
                     let editing = self.prompt.as_ref().filter(|p| p.target == super::PromptTarget::Input(row));
                     let value = editing.map_or_else(|| report::display_value(m, row), |p| format!("{}_", p.text));
@@ -185,7 +202,10 @@ impl BushingSession {
         if let Some(c) = fixes.clone().filter(|c| !c.folded) {
             cards.push(c);
         }
-        cards.extend([self.install_card(), self.fit_card(), self.stress_card(), self.edge_card(), self.margins_card(), self.through_wall_card()]);
+        cards.extend([self.margins_card(), self.install_card(), self.fit_card(), self.edge_card(), self.stress_card()]);
+        if self.show != WorkbenchView::Model {
+            cards.push(self.through_wall_card());
+        }
         if let Some(c) = fixes.filter(|c| c.folded) {
             cards.push(c);
         }

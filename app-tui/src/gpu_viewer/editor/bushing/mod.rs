@@ -43,6 +43,8 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 pub enum BushingAct {
     /// An input row: edit the number, cycle the choice or open the picker behind it.
     Row(FieldRow),
+    /// Choose a fit preset directly from the segmented input control.
+    FitType(model::FitType),
     /// A material of the catalog (`.0` true: the bushing's, else the housing's).
     PickMaterial(bool, usize),
     /// An entry of the bore (reamer) picker, the bushing ID picker, the friction picker.
@@ -483,6 +485,13 @@ impl BushingSession {
         self.status.clear();
         match a {
             BushingAct::Row(r) => self.activate_row(r),
+            BushingAct::FitType(fit_type) => {
+                if self.st.model.fit_type != fit_type {
+                    self.checkpoint();
+                    self.st.model.select_fit_type(fit_type);
+                    self.changed();
+                }
+            }
             BushingAct::PickMaterial(bushing, i) => {
                 self.checkpoint();
                 if bushing {

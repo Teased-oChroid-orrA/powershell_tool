@@ -336,13 +336,13 @@ impl CaseSet {
         self.entries.iter().find_map(|e| e.data.as_ref().ok()?.solved()).map(|s| &s.model.mesh)
     }
 
-    fn data(&self, entry: usize) -> Result<&Data, String> {
+    pub(crate) fn data(&self, entry: usize) -> Result<&Data, String> {
         let e = self.entries.get(entry).ok_or_else(|| format!("there is no result number {}", entry + 1))?;
         e.data.as_ref().map_err(|why| format!("'{}' has no result: {why}", e.name))
     }
 
     /// The result entries `[entries]` must all share one mesh and have a result; says which one does not.
-    fn check_common(&self, entries: &[usize]) -> Result<(), String> {
+    pub(crate) fn check_common(&self, entries: &[usize]) -> Result<(), String> {
         let mut first: Option<(&str, &Mesh)> = None;
         for &i in entries {
             let d = self.data(i)?;

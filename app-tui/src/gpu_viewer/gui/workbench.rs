@@ -45,7 +45,7 @@ impl Gui {
         // Narrow windows give the views the room: the results (then also the inputs) become drawers over them.
         let results_drawer = window.width() < DRAWER_BELOW || !self.dock_visible[Drawer::Results as usize];
         let inputs_drawer = window.width() < INPUTS_DRAWER_BELOW || !self.dock_visible[Drawer::Inputs as usize];
-        let boxed = wb.look == Look::Boxed;
+        let boxed = wb.look != Look::Ruled;
         // Boxed cards sit on the page colour, so they read as raised from it.
         let pane = |margin: Margin| if boxed { bar_frame(p, margin).fill(p.bg) } else { bar_frame(p, margin) };
         if !inputs_drawer {
@@ -56,12 +56,22 @@ impl Gui {
         }
         let free = ui.available_rect_before_wrap();
         let narrow = free.width() < STACK_BELOW;
-        let bar_height = if !boxed && narrow { 92.0 } else { TOOLBAR };
+        let bar_height = if wb.look == Look::BoxedTwoRow || (!boxed && narrow) { 92.0 } else { TOOLBAR };
         let bar = Rect::from_min_size(free.min, Vec2::new(free.width(), bar_height));
         ui.painter().rect_filled(bar, 0.0, p.panel);
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, p.line));
         ui.scope_builder(UiBuilder::new().max_rect(bar.shrink2(Vec2::new(10.0, 5.0))).id_salt("wb-toolbar"), |ui| {
-            if boxed {
+            if wb.look == Look::BoxedTwoRow {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        let width = ui.max_rect().width();
+                        self.segmented_equal(ui, &wb.views, (wb.views.len() as f32 * 96.0).min(width * 0.4), p, out);
+                        self.segmented_equal(ui, &wb.fields, (wb.fields.len() as f32 * 104.0).min(width * 0.5), p, out);
+                    });
+                    ui.horizontal(|ui| self.switches(ui, wb, p, out, hint));
+                });
+            } else if boxed {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let k = wb.views.len().max(1) as f32;
@@ -321,8 +331,8 @@ impl Gui {
         let painter = ui.painter();
         let at = r.left_top() + Vec2::new(12.0, 10.0);
         // A boxed workbench's title names the model whole (it may be a 2D one).
-        let x = if wb.look == Look::Boxed { at.x } else { painter.text(at, Align2::LEFT_TOP, "3D", FontId::proportional(11.0), p.dim).right() + 6.0 };
-        if wb.look == Look::Boxed {
+        let x = if wb.look != Look::Ruled { at.x } else { painter.text(at, Align2::LEFT_TOP, "3D", FontId::proportional(11.0), p.dim).right() + 6.0 };
+        if wb.look != Look::Ruled {
             // A chip behind the title: the model's own edge runs under it.
             let g = painter.layout_no_wrap(wb.model_title.clone(), FontId::proportional(11.5), p.text);
             painter.rect_filled(Rect::from_min_size(at - Vec2::new(8.0, 4.0), g.size() + Vec2::new(16.0, 8.0)), 6.0, with_alpha(p.panel, 225));
@@ -335,7 +345,7 @@ impl Gui {
     /// One section of a pane: a header that folds it (title, a tag at the right), then its rows. Inputs draw their values
     /// as boxes.
     fn pane_card(&mut self, ui: &mut egui::Ui, card: &Card, inputs: bool, look: Look, p: &Palette, out: &mut Vec<Outcome>) {
-        if look == Look::Boxed {
+        if look != Look::Ruled {
             return self.boxed_card(ui, card, inputs, p, out);
         }
         let open = *self.card_open.get(&card.id).unwrap_or(&!card.folded);

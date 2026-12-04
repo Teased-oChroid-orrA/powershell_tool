@@ -16,6 +16,7 @@ pub mod history;
 pub mod joint;
 pub mod member_checks;
 pub mod fastener;
+pub mod margin;
 pub mod members;
 pub mod native_solid;
 pub mod native_tessellated;
