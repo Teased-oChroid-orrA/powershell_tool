@@ -5,6 +5,7 @@ pub mod assembly_mesh;
 pub mod benchmark;
 pub mod build;
 pub mod case_adapt;
+pub mod case_export;
 pub mod case_set;
 pub mod cases;
 pub mod conversion;
