@@ -465,7 +465,7 @@ impl Authoring for PlateEdgeSession {
     fn select_at(&mut self, _px: [f32; 2], _size: [f32; 2], _cam: &Camera) {}
     fn scene(&mut self) -> Result<Scene, String> {
         self.drawn = true;
-        scene::build(&self.inputs, &self.name, self.outcome.as_ref().filter(|_| self.current() && self.layer == Layer::Strain), self.dim, &self.planes())
+        scene::build(&self.inputs, &self.name, self.outcome.as_ref().filter(|_| self.current() && self.layer == Layer::Strain), self.dim)
     }
     fn needs_scene(&self) -> bool {
         !self.drawn
@@ -479,15 +479,16 @@ impl Authoring for PlateEdgeSession {
         let below = |p: [f32; 2], dy: f32| [p[0], p[1] + dy];
         let r = 0.5 * f.d;
         // The pin as drawn: at its start before a result, at its travelled position after one.
-        let cx = if self.shows_result() { scene::pin_disc(&f, self.inputs.pin_diameter()).0 } else { f.pin(self.inputs.pin_diameter()).1 };
+        let (cx, rp) = if self.shows_result() {
+            scene::pin_disc(&f, self.inputs.pin_diameter())
+        } else {
+            let (rp, cx) = f.pin(self.inputs.pin_diameter());
+            (cx, rp)
+        };
         // The load: the pin is pulled along the load line toward the free edge.
         let reach = (r + 0.9 * f.d).min(0.85 * f.e);
-        let mut out = Vec::new();
-        if self.shows_result() {
-            // Under the load arrow: the pin as a filled disc at its travelled position.
-            let (centre, rp) = scene::pin_disc(&f, self.inputs.pin_diameter());
-            out.push(Overlay { px: px(centre, 0.0), text: String::new(), kind: OverlayKind::Disc, tip: Some(px(centre + rp, 0.0)) });
-        }
+        // Under the load arrow: the rigid pin as a filled disc (scene triangles would draw as mesh lines across it).
+        let mut out = vec![Overlay { px: px(cx, 0.0), text: String::new(), kind: OverlayKind::Disc, tip: Some(px(cx + rp, 0.0)) }];
         out.push(Overlay { px: px(cx, 0.0), text: "P".into(), kind: OverlayKind::Load, tip: Some(px(-reach, 0.0)) });
         // One caption line along the bottom of the view says what the drawing is.
         let caption = if self.shows_result() { PIN_TRAVEL } else { HALF_MODEL };
@@ -495,20 +496,20 @@ impl Authoring for PlateEdgeSession {
         let boxed = |p: [f32; 2], text: String| Overlay { px: p, text, kind: OverlayKind::Dimension, tip: None };
         let line = |a: [f32; 2], b: [f32; 2], kind: OverlayKind| Overlay { px: a, text: String::new(), kind, tip: Some(b) };
         let dim_y = scene::dimension_y(f.d);
-        // The plate's own dimensions stay with the contour: the edge distance, the free edge and the shear-out planes. A result's
-        // scene has none of them drawn, so the lines come with their labels; the label sits on what it names.
+        // The plate's own dimensions, before and after a run: the shear-out planes (both sides of the load line) and the edge
+        // distance. All are window overlays, so the mesh lines never cut through them; each label sits on what it names.
         let planes = self.planes();
-        if self.shows_result() {
-            for side in [1.0, -1.0] {
-                out.push(line(px(planes.edge[0], side * planes.edge[1]), px(planes.wall[0], side * planes.wall[1]), OverlayKind::Dashes));
-            }
-            out.push(line(px(-f.e, dim_y), px(0.0, dim_y), OverlayKind::Line));
-            for x in [-f.e, 0.0] {
-                out.push(line(px(x, dim_y - 0.15 * f.d), px(x, dim_y + 0.15 * f.d), OverlayKind::Line));
-            }
-            out.push(boxed(px(-0.5 * f.e, dim_y), format!("e = {:.3} in   e/D {:.2}", f.e, f.e / f.d)));
-        } else {
-            out.push(boxed(below(px(-0.5 * f.e, dim_y), 22.0), format!("e = {:.3} in   e/D {:.2}", f.e, f.e / f.d)));
+        for side in [1.0, -1.0] {
+            out.push(line(px(planes.edge[0], side * planes.edge[1]), px(planes.wall[0], side * planes.wall[1]), OverlayKind::Dashes));
+        }
+        out.push(line(px(-f.e, dim_y), px(0.0, dim_y), OverlayKind::Line));
+        for x in [-f.e, 0.0] {
+            out.push(line(px(x, dim_y - 0.15 * f.d), px(x, dim_y + 0.15 * f.d), OverlayKind::Line));
+        }
+        out.push(boxed(px(-0.5 * f.e, dim_y), format!("e = {:.3} in   e/D {:.2}", f.e, f.e / f.d)));
+        if !self.shows_result() {
+            // The undeformed free edge is a straight line to mark; a result's deformed boundary is the edge itself.
+            out.push(line(px(-f.e, -2.2 * f.d), px(-f.e, 2.2 * f.d), OverlayKind::Line));
         }
         out.push(boxed(px(0.5 * (planes.wall[0] + planes.edge[0]), 0.5 * (planes.wall[1] + planes.edge[1])), planes.caption()));
         out.push(boxed(px(-f.e, 2.0 * f.d), "free edge".into()));
@@ -526,6 +527,12 @@ impl Authoring for PlateEdgeSession {
     }
     fn field_unit(&self, _label: &str) -> String {
         String::new()
+    }
+    fn initial_style(&self) -> Option<crate::gpu_viewer::display::DisplayStyle> {
+        Some(crate::gpu_viewer::display::DisplayStyle::ShadedEdges)
+    }
+    fn initial_key_colours(&self) -> Option<[[u8; 3]; 4]> {
+        Some([[108, 126, 142], [70, 174, 184], [199, 168, 108], [224, 112, 83]])
     }
     fn default_mesh_lines(&self) -> bool {
         true
@@ -585,7 +592,7 @@ impl Authoring for PlateEdgeSession {
         format!("Plate Edge | {}{}", self.name, if self.dirty { " *" } else { "" })
     }
     fn initial_view(&self) -> Option<StandardView> {
-        Some(StandardView::Isometric)
+        Some(StandardView::Front)
     }
     fn restore_recovery(&mut self) -> Result<(), String> {
         let text = std::fs::read_to_string(self.path.with_extension("recovery.json")).map_err(|e| e.to_string())?;

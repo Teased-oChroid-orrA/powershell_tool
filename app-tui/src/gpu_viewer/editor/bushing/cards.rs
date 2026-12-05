@@ -112,6 +112,7 @@ impl BushingSession {
             view_note: "View only \u{b7} the inputs drive the picture".into(),
             model_title: if self.quarter_cut { "three-quarter section".into() } else { "whole joint".into() },
             model_hint: "Drag to orbit \u{b7} closed-form Lam\u{e9} stress \u{b7} mesh edges are display tessellation, not FE".into(),
+            hero: None,
             sketches: sketch::sketches(m),
             results: self.result_cards(),
             dialog: self.dialog_open.then(|| self.send_dialog()),

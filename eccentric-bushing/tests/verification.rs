@@ -3,6 +3,7 @@
 use eccentric_bushing::{analyze, Elasticity, Inputs};
 use mechanics_core::lame::diametral_interference_compliance as compliance;
 use std::f64::consts::PI;
+use std::io::Write;
 
 fn base() -> Inputs {
     Inputs {
@@ -494,8 +495,10 @@ fn a_bushing_of_stiffer_material_under_proportionally_larger_load_has_the_same_m
         assert!((rb.fit_pressure_max / ra.fit_pressure_max / s - 1.0).abs() < 1e-9, "({k}, {s}): fit pressure {} vs {}", rb.fit_pressure_max / s, ra.fit_pressure_max);
         // The pin's peak pressure is a pointwise value and is deliberately not asserted: at s = 0.145 it differs from the base case by 1e-10
         // on macOS (powers of two and k alone: bit-identical) and by more than 1e-9 on ubuntu CI, while the integrals above held at
-        // round-off on both. The value is printed so a CI log records the miss (`docs/dimensionless-audit.md`, open question).
-        eprintln!("({k}, {s}): pin peak pressure ratio - 1 = {:e}", rb.pin_peak_pressure / ra.pin_peak_pressure / s - 1.0);
+        // round-off on both. The value goes to stderr directly (libtest captures `eprintln!` from a passing test) so a CI log
+        // records the miss (`docs/dimensionless-audit.md`, open question).
+        let miss = rb.pin_peak_pressure / ra.pin_peak_pressure / s - 1.0;
+        writeln!(std::io::stderr(), "({k}, {s}): pin peak pressure ratio - 1 = {miss:e}").unwrap();
         assert!((rb.torque_capacity / ra.torque_capacity / (k * k * k * s) - 1.0).abs() < 1e-9, "({k}, {s}): capacity {} vs {}", rb.torque_capacity, ra.torque_capacity);
     }
 }

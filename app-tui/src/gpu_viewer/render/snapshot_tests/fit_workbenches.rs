@@ -783,12 +783,16 @@ fn plate_edge_snapshot() {
             let mut gui = Gui::new();
             gui.ctx().set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
             let mut view = ViewState::new(&scene);
-            view.style = crate::gpu_viewer::display::DisplayStyle::ShadedEdges;
-            view.show_mesh = true;
+            // The window opens with the editor's own style, colours, mesh lines and view.
+            view.style = session.initial_style().unwrap();
+            view.key_colours = session.initial_key_colours().unwrap();
+            view.show_mesh = session.default_mesh_lines();
+            let (yaw, pitch) = session.initial_view().map_or((0.0, 0.0), |v| v.angles());
+            (view.yaw, view.pitch) = (yaw, pitch);
             let scenes = [scene];
             let input = GuiInput { view: &view, scenes: &scenes, selected: 0, editor: Some(&*session as &dyn Authoring), error: None, box_drag: None, overlay: &[] };
-            draw(&mut r, &mut gui, &texture, &input, [0.0, 0.0], false);
-            draw(&mut r, &mut gui, &texture, &input, [0.0, 0.0], false);
+            draw(&mut r, &mut gui, &texture, &input, [yaw, pitch], view.show_mesh);
+            draw(&mut r, &mut gui, &texture, &input, [yaw, pitch], view.show_mesh);
             std::fs::write(format!("{dir}/{name}.rgba"), read_back(&r, &texture)).unwrap();
         });
     };
