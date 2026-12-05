@@ -299,7 +299,7 @@ fn the_window_is_a_boxed_workbench_with_inputs_results_and_menus() {
         let DockItem::Segmented(seg) = &c.items[0] else { panic!("{} starts with a switch", c.id) };
         assert_eq!(seg.iter().filter(|e| e.checked == Some(true)).count(), 1, "{}", c.id);
     }
-    assert_eq!(wb.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Undo", "Redo", "Save case", "Report", "Evidence tables", "Run 2D", "Run 2D + 3D"]);
+    assert_eq!(wb.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Undo", "Redo", "Save case", "Report", "Evidence tables", "Run 2D + 3D", "Run 2D"]);
     assert!(wb.chips.iter().any(|(t, tone)| t.starts_with("Governing: ") && *tone == Tone::On), "{:?}", wb.chips);
     // Before a run: the plate, no plot, the 3D view and the strain field not offered, a hint line in the status.
     assert!(wb.under.is_empty() && wb.view_status.as_ref().is_some_and(|(t, _)| t.starts_with("Allowables only")));

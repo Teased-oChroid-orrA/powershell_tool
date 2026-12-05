@@ -729,7 +729,7 @@ impl Gui {
     /// The case's actions, inside the bar's right-to-left part: the last (the main one) at the right in the accent colour.
     pub(super) fn workbench_actions(&mut self, ui: &mut egui::Ui, wb: &Workbench, p: &Palette, out: &mut Vec<Outcome>, hint: &mut Option<String>) {
         let n = wb.actions.len();
-        let compact = ui.ctx().content_rect().width() < COMPACT_BAR_BELOW;
+        let compact = ui.ctx().content_rect().width() < COMPACT_BAR_BELOW || wb.hero.is_some();
         if compact && n > 1 {
             // Small window: only the main action stays in the bar; the others fold into one menu so nothing overlaps.
             self.doc_button(ui, &wb.actions[n - 1], p, out, hint, true);

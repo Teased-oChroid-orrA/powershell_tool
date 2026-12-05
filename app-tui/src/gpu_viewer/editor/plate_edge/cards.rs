@@ -84,7 +84,7 @@ impl PlateEdgeSession {
         if busy {
             actions.push(entry("Cancel", "Esc", PlateEdgeAct::Cancel));
         } else {
-            actions.extend([run("Run 2D", Kind::TwoD), run("Run 2D + 3D", Kind::ThreeD)]);
+            actions.extend([run("Run 2D + 3D", Kind::ThreeD), run("Run 2D", Kind::TwoD)]);
         }
         let d = self.inputs.hole_diameter();
         let mut title = vec![shown.filter(|_| !on_geometry).map_or("Geometry", |l| l.label).to_string(), format!("e {:.3} in (e/D {:.2})", self.inputs.edge, self.inputs.edge / d)];
