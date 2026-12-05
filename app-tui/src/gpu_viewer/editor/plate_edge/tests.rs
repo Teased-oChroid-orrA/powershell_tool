@@ -753,16 +753,20 @@ fn each_result_label_sits_on_the_geometry_it_names() {
     assert!(c.px[0] > 0.0 && c.px[0] < size[0] && c.px[1] > 0.75 * size[1] && c.px[1] < size[1]);
 }
 
-/// The 3D solid runs an interference fit only on the meshes whose convergence was measured (3 to 4 layers, 36 to 48 around, one
-/// graded mesh: `docs/plate-edge-workbench.md`, 3D interference table), says why it refuses any other, and labels the result an
-/// advisory guideline. A rigid pin in a line-to-line hole is not restricted.
+/// The 3D solid runs an interference fit only inside the measured box (`inputs::FIT_3D_BOX`: graded mesh of 3 to 4 layers and 36 to
+/// 48 around, edge 1.5 to 3.0 pin diameters, thickness 0.5, interference 0.0032 to 0.012, friction 0.12, the measured material
+/// pairs except 2024-T3, whose 3/4-layer difference exceeds 0.5%; `docs/plate-edge-workbench.md`, "3D interference box"), says what is outside, and labels the result an advisory guideline
+/// that states the box. A rigid pin in a line-to-line hole is not restricted.
 #[test]
-fn the_3d_interference_fit_runs_only_on_the_measured_meshes_and_is_advisory() {
+fn the_3d_interference_fit_runs_only_in_the_measured_box_and_is_advisory() {
     let mut i = PlateEdgeInputs::default();
     assert!(i.delta_and_pressure().0 > 0.0, "the default press fit has an interference");
     i.mesh = inputs::MeshMode::Graded;
-    assert!(i.solid_advisory().is_some());
-    for (layers, around, runs) in [(2, 36, false), (3, 36, true), (3, 48, true), (4, 36, true), (4, 48, true), (5, 36, false), (3, 30, false), (3, 54, false), (1, 18, false)] {
+    let ratios = i.fit_3d_ratios();
+    eprintln!("default ratios: {ratios:?}");
+    let advisory = i.solid_advisory().expect("an interference fit is advisory in 3D");
+    assert!(advisory.contains("advisory guideline") && advisory.contains("3 to 4 layers") && advisory.contains("36 to 48") && advisory.contains("steel pin in 7075-T6"), "the card states the box: {advisory}");
+    for (layers, around, runs) in [(2, 36, false), (3, 36, true), (3, 48, true), (4, 36, true), (4, 48, true), (5, 36, false), (6, 36, false), (3, 30, false), (3, 54, false), (1, 18, false)] {
         i.layers = layers;
         i.around = around;
         let why = i.solid_refusal();
@@ -777,6 +781,31 @@ fn the_3d_interference_fit_runs_only_on_the_measured_meshes_and_is_advisory() {
         i.mesh = mode;
         assert!(i.solid_refusal().is_some_and(|w| w.contains("one graded mesh")), "{mode:?} would run several much finer 3D meshes");
     }
+    i.mesh = inputs::MeshMode::Graded;
+    assert!(i.solid_refusal().is_none());
+    let mut material = i.clone();
+    material.plate_material = "al2024".into();
+    assert!(material.solid_refusal().is_some_and(|w| w.contains("material pairs")), "2024-T3 missed the 0.5 % mesh gate");
+    material.plate_material = "steel4340".into();
+    material.pin_source = inputs::PinSource::Custom;
+    material.pin_custom.e_ksi = 10300.0;
+    material.pin_custom.nu = 0.33;
+    assert!(material.solid_refusal().is_none(), "4340 plate and aluminium pin passed the 3/4-layer gate");
+    // Each ratio of the box is enforced and named: edge distance, thickness, interference, friction.
+    let outside = |edit: &dyn Fn(&mut PlateEdgeInputs), what: &str| {
+        let mut j = i.clone();
+        edit(&mut j);
+        let why = j.solid_refusal().unwrap_or_else(|| panic!("{what} is outside the box"));
+        assert!(why.contains("were measured") && why.contains("pairs:"), "{what}: the refusal states the box: {why}");
+    };
+    outside(&|j| j.edge = 0.3, "edge 1.2 pin diameters");
+    outside(&|j| j.edge = 1.0, "edge 4 pin diameters");
+    outside(&|j| j.thickness = 0.25, "thickness 1 pin diameter");
+    outside(&|j| j.fit_value = 0.0004, "interference 0.0016 pin diameter");
+    outside(&|j| j.fit_value = 0.01, "interference 0.04 pin diameter");
+    outside(&|j| j.friction = 0.2, "friction 0.2");
+    outside(&|j| { j.pin_source = inputs::PinSource::Custom; j.pin_custom.nu = 0.28; }, "pin Poisson ratio below measured range");
+    outside(&|j| { j.pin_source = inputs::PinSource::Custom; j.pin_custom.nu = 0.34; }, "pin Poisson ratio above measured range");
     // A line-to-line hole has no interference: any mesh runs and nothing is advisory.
     i.fit = inputs::FitKind::Clearance;
     i.fit_value = 0.0;

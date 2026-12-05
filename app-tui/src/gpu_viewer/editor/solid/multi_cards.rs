@@ -17,6 +17,7 @@ use crate::{
 };
 use fea_problem::{
     case_set::{CaseSet, Data, EntryKind},
+    margin::Strength,
     CaseCombination, Field,
 };
 
@@ -43,6 +44,13 @@ fn number(text: &str, what: &str) -> Result<f64, String> {
 impl SolidSession {
     /// The multi-case card: shown when the model has load cases (or results of them).
     pub(super) fn multi_cards(&self) -> Vec<Card> {
+        if !self.problem.study.is_structural() && self.problem.cases.len() >= 2 {
+            // Said, not silently ignored: a steady heat study has no stresses to keep per case.
+            let note = DockItem::text(format!("This is a {} study: load cases, combinations, envelopes and margins of safety apply to the stresses of a structural or thermal-stress study, so they are not worked out here.", self.problem.study.label()), Tone::Warn);
+            let mut card = Card::new("multicase", "Load cases", Relevance::Info, vec![note]);
+            card.steps = vec!["Simulation"];
+            return vec![card];
+        }
         if !self.problem.study.is_structural() || (self.problem.cases.len() < 2 && self.mc.set.is_none()) {
             return Vec::new();
         }
@@ -147,7 +155,7 @@ impl SolidSession {
                 out.push(pills(&MultiAct::DiffB, &|i| m.diff.1 == i));
                 out.push(DockItem::text("The model is coloured by the difference field A \u{2212} B, node by node.", Tone::Dim));
             }
-            SourceKind::Envelope => out.push(DockItem::text("See the Envelope tab.", Tone::Dim)),
+            SourceKind::Envelope | SourceKind::Margin => out.push(DockItem::text("See the Envelope tab.", Tone::Dim)),
         }
         out.extend(self.combinations_items());
         out
@@ -200,6 +208,53 @@ impl SolidSession {
             }
             Err(why) => out.push(DockItem::text(why, Tone::Warn)),
         }
+        out.extend(self.margin_items(set));
+        out
+    }
+
+    /// The margin of safety of the chosen strength over all results: the smallest of each result, the one that governs, and a
+    /// button that colours the model by it.
+    fn margin_items(&self, set: &CaseSet) -> Vec<DockItem> {
+        let m = &self.mc;
+        let strength_seg = |s: Strength, label: &str| seg(label, m.strength == s, MultiAct::Margin(s));
+        let mut out = vec![
+            DockItem::Heading("Margin of safety".into()),
+            DockItem::Segmented(vec![strength_seg(Strength::Yield, "Yield"), strength_seg(Strength::Ultimate, "Ftu"), strength_seg(Strength::ShearUltimate, "Fsu")]),
+            DockItem::text(format!("MS = allowable / {} - 1, from the material's own {}; no factor of safety is applied.", m.strength.demand_name(), match m.strength {
+                Strength::Yield => "yield stress",
+                Strength::Ultimate => "Ftu",
+                _ => "Fsu",
+            }), Tone::Dim),
+        ];
+        match set.margins(m.strength, &[]) {
+            Ok(margins) => {
+                let ms = |v: f64| if v.is_finite() { format!("{:+.2}", v) } else { "no load".to_string() };
+                let worst = margins.governing.map(|g| g.entry);
+                let mut table = Compare { heads: vec!["Result".into(), "Min MS".into()], rows: Vec::new(), footer: String::new() };
+                for r in &margins.rows {
+                    let value = r.min.map_or(f64::INFINITY, |x| x.margin);
+                    table.rows.push(CompareRow { title: r.name.clone(), values: vec![ms(value)], governing: worst == Some(r.entry), dim: r.min.is_none(), ..Default::default() });
+                }
+                table.footer = "The highlighted row has the lowest margin; a negative margin is a node past the allowable.".into();
+                out.push(DockItem::Compare(Box::new(table)));
+                match margins.governing {
+                    Some(g) => {
+                        let at = g.at;
+                        out.push(DockItem::text(
+                            format!("Lowest margin {} at ({}, {}, {}) from '{}': {} {} against {} {}.", ms(g.margin), fmt(at[0]), fmt(at[1]), fmt(at[2]), set.entries[g.entry].name, sig(g.demand), self.problem.units.stress(), sig(g.allowable), self.problem.units.stress()),
+                            if g.margin < 0.0 { Tone::Warn } else { Tone::Normal },
+                        ));
+                        if margins.failing_nodes() > 0 {
+                            out.push(DockItem::text(format!("{} of {} nodes have a negative margin.", margins.failing_nodes(), margins.node_margin.len()), Tone::Warn));
+                        }
+                    }
+                    None => out.push(DockItem::text("No result loads the model: there is no margin to report.", Tone::Dim)),
+                }
+                out.push(DockItem::Pills(vec![Pill::new("Colour the model by it", Tone::On, Some(ui(MultiAct::Margin(m.strength))), m.kind == SourceKind::Margin)]));
+            }
+            Err(why) => out.push(DockItem::text(why, Tone::Warn)),
+        }
+        out.push(DockItem::text("Bearing (Fbru) is not a stress field: it needs the bearing stress at a fastener or pin, which the Bushing and Plate Edge workbenches work out. Load cases cover static stress results: natural-frequency (modal) and heat-only studies do not use them.", Tone::Dim));
         out
     }
 

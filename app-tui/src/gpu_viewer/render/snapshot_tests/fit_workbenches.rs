@@ -266,7 +266,7 @@ fn stackup_snapshot() {
     });
 }
 
-/// The Bushing workbench's three panes (inputs | 3D over the two dimensioned sections | results, install force first):
+/// The Bushing workbench's three panes (inputs | model and sections | results, governing margin first):
 /// a failing case with the checks and fixes open, dark and light, a narrow window, the Send dialog, and the quick FE
 /// check solved, as raw RGBA dumps: `FEA_SNAPSHOT_BUSHING_OUT=/dir cargo test ... bushing_snapshot -- --ignored`.
 #[test]
@@ -274,10 +274,12 @@ fn stackup_snapshot() {
 fn bushing_snapshot() {
     use crate::gpu_viewer::editor::bushing::{file::BushingFile, BushingAct, BushingSession};
     use crate::gpu_viewer::editor::session::EditorAction;
+    use crate::gpu_viewer::ui::WorkbenchView;
     use crate::toolboxes::bushing::model::{BushingModel, NumberTarget};
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_BUSHING_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut model = BushingModel::default();
     // A case with a visible failure to show the verdict and a fix.
@@ -302,7 +304,8 @@ fn bushing_snapshot() {
                  name: &str,
                  dark: bool,
                  (w, h): (u32, u32),
-                 drawer: Option<bool>| {
+                 drawer: Option<bool>,
+                 mesh: bool| {
         pollster::block_on(async {
             let adapter = test_adapter().await.expect("adapter required");
             let scene = session.scene().unwrap();
@@ -319,7 +322,8 @@ fn bushing_snapshot() {
             if let Some(results) = drawer {
                 gui.open_drawer(results);
             }
-            let view = ViewState::new(&scene);
+            let mut view = ViewState::new(&scene);
+            view.show_mesh = mesh;
             let scenes = [scene];
             let input = GuiInput {
                 view: &view,
@@ -335,41 +339,47 @@ fn bushing_snapshot() {
             std::fs::write(format!("{dir}/{name}.rgba"), read_back(&r, &texture)).unwrap();
         });
     };
-    shoot(&mut session, "bushing-workbench", true, (1360, 860), None);
+    shoot(&mut session, "bushing-workbench", true, (1360, 860), None, false);
+    session.act(EditorAction::Bushing(BushingAct::View(WorkbenchView::Model)));
+    shoot(&mut session, "bushing-stress-mesh", true, (1360, 860), None, true);
+    session.act(EditorAction::Bushing(BushingAct::View(WorkbenchView::Split)));
     session.act(EditorAction::Bushing(BushingAct::Why));
     session.act(EditorAction::Bushing(BushingAct::AllFixes));
-    shoot(&mut session, "bushing-checks", true, (1360, 860), None);
+    shoot(&mut session, "bushing-checks", true, (1360, 860), None, false);
     shoot(
         &mut session,
         "bushing-checks-light",
         false,
         (1360, 860),
         None,
+        false,
     );
-    shoot(&mut session, "bushing-narrow", true, (980, 720), None);
+    shoot(&mut session, "bushing-narrow", true, (980, 720), None, false);
     shoot(
         &mut session,
         "bushing-drawer-results",
         true,
         (980, 720),
         Some(true),
+        false,
     );
-    shoot(&mut session, "bushing-drawer-small", true, (600, 720), None);
+    shoot(&mut session, "bushing-drawer-small", true, (600, 720), None, false);
     shoot(
         &mut session,
         "bushing-drawer-inputs",
         true,
         (600, 720),
         Some(false),
+        false,
     );
     session.act(EditorAction::Bushing(BushingAct::SendDialog));
-    shoot(&mut session, "bushing-send", true, (1360, 860), None);
+    shoot(&mut session, "bushing-send", true, (1360, 860), None, false);
     session.act(EditorAction::Bushing(BushingAct::CloseDialog));
     session.act(EditorAction::Bushing(BushingAct::QuickFe));
     wait(&mut session, &|s| {
         s.fea().current_solution().is_some() && !s.solving()
     });
-    shoot(&mut session, "bushing-quick-fe", true, (1360, 860), None);
+    shoot(&mut session, "bushing-quick-fe", true, (1360, 860), None, false);
 }
 
 /// The Bushing edge-distance matrix (contact FE run, best estimate + governing legacy row), one tall dark shot:
@@ -383,6 +393,7 @@ fn bushing_edge_matrix_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_BUSHING_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut session = BushingSession::new(&BushingFile::capture(&BushingModel::default(), "Edge matrix"), std::env::temp_dir().join("bushing-edge-matrix.json"));
     let t = std::time::Instant::now();
@@ -509,6 +520,7 @@ fn bushing_fit_snapshot() {
     let Ok(dir) = std::env::var("FEA_SNAPSHOT_BUSHING_OUT") else {
         return;
     };
+    std::fs::create_dir_all(&dir).unwrap();
     let _guard = headless_guard();
     let mut model = BushingModel::default();
     model.commit_number(NumberTarget::BoreTolPlus, 0.0010);

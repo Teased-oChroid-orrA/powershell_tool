@@ -366,3 +366,52 @@ failed on ubuntu CI at (k, s) = (2, 0.145) (the size of the miss was not logged)
   read that line in the ubuntu log; if it is below the loaded stage's Newton tolerance (`Tuning::friction`, `newton_tol` 1e-4) it is the
   convergence tolerance and a bound of 10x that is justified; if it is larger, look for a real dependence (an iteration-count flip that
   holds or releases an active set).
+
+### `fea-problem` through the real unit conversion (2026-11-30)
+
+`Problem::convert_units` (the boundary) to mm / MPa and metre / Pa, then solve, for every template, modal, buckling and a thermal study
+(probes kept in the session notes, not committed). Peak von Mises / stress scale, peak displacement / length scale, relative to the
+inch / psi solve:
+
+| Case | von Mises | displacement | note |
+|---|---|---|---|
+| Cantilever beam | 6e-12 / 4e-11 | 3e-12 / 3e-11 | exact |
+| Thick cylinder (axisymmetric) | 3e-14 / 8e-15 | 3e-14 / 1e-14 | exact |
+| Pin-loaded lug | 9e-6 / 1e-5 | 1e-4 / 1e-4 | mesh 1851 / 1847 against 1832 nodes |
+| Lug with an eccentric bushing | 2e-4 / 2e-4 | 8e-6 / 4e-5 | contact; equilibrium 1.9e-5 at all |
+| Extruded plate with a hole (3D) | 1e-4 / 8e-5 | 3e-5 / 3e-5 | |
+| Plate with a hole | 3.1e-2 / 2.7e-2 | 1e-6 / 4e-6 | peak sits at the point support (singularity); displacement agrees |
+| L-bracket (adaptive mesh) | -1.1e-1 / +7.6e-2 | 2e-4 | peak at the re-entrant corner (singularity); mesh 1291 against 1142 nodes |
+| Modal (4 frequencies, cantilever) and buckling factor | identical to 6 decimals in all three systems | | frequency is unit-invariant |
+| Thermal bar (conduction + convection, absolute F -> C) | temperatures converted exactly (100 F = 37.7778 C) | | |
+
+Reading: everything with a smooth answer is exact or within the discretisation of a mesh whose node count differs by round-off
+(chaotic Delaunay ties; power-of-two scaling is bit-identical, see above). The two peak-stress differences are at singularities, whose
+value follows the mesh by definition; displacements, frequencies, temperatures and buckling factors, which are not singular,
+agree to 1e-4 or better. No absolute constant was found, so no further `fea-problem` conversion is proposed beyond the fixes already
+merged (#403 contact tangent, #407 test helper, #410 Members / outline floors). Open and unproven: the 3D weak ground springs (see above).
+
+### Mesher tie rule: tried and rejected (2026-12-05)
+
+Idea: make the 2D meshers decide integer and half length ratios, and the grid-line merge tie, with a `1e-9` relative margin
+(`delaunay.rs` boundary segment count, `predictor.rs`, `hybrid.rs` cell counts: `ceil(r (1 - 1e-9))` / `round(r (1 + 1e-9))`;
+`partition.rs::merge_lines`: merge at `eps (1 + 1e-9)`), so that a ratio of exactly 16 in one unit system is not 16.000000000000004 in
+another. Node counts, uniform size 0.4 k, k = 1, 1.0000001, 3, 25.4, 1e-3, 0.0254, 1e3:
+
+| Case | before | after |
+|---|---|---|
+| plate with hole, hybrid | 1902, 1734, 1658, 1474, 1606, 1730, 1406 | 1398, 1406, 1394, 1394, 1398, 1402, 1406 |
+| L-bracket, hybrid | 608, 640, 531, 640, 620, 513, 612 | 608, 616, 608, 608, 620, 616, 612 |
+| plate, unstructured | 1962, 1924, 1956, 1910, 1922, 1996, 1948 | unchanged |
+| plate, graded size, hybrid | 6036, 5772, 5768, 5936, 5836, 6140, 5788 | unchanged |
+
+It looked good on uniform sizes and was **rejected**: on the workbench's actual path (adaptive passes) it made the units test fail.
+`the_solution_does_not_depend_on_the_units`, plate with a hole in mm / MPa at the 0.5 % target: without the change 2361 nodes against
+2011 in inch, von Mises +6.7e-5; with it 2744 nodes, von Mises -4.3e-3 (tolerance 2e-3, not loosened). The other debug suites passed
+with the change (`fea-core`, `lug-solver`, `eccentric-bushing`, `edge-check`, `pressure-vessel-solver`, `fastened-joint-solver`,
+`app-tui` 1419; the one failure was this test). Graded sizes, which the adaptive passes use, flip on thresholds of continuous values,
+so removing integer-ratio ties does not make adaptive meshes agree, and it moves the inch mesh as well. No meshing file is changed.
+A unit-independent adaptive mesh would need the meshers to run on coordinates normalised before any decision, and even then inputs
+that differ in the last bit would still differ: treat the mesh difference as discretisation, and hold results (not node counts) to
+a tolerance, as the units test does.
+

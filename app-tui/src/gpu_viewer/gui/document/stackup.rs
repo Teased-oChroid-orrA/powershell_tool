@@ -73,7 +73,7 @@ impl Gui {
                     ui.horizontal_wrapped(|ui| {
                         ui.vertical(|ui| {
                             ui.label(RichText::new("GS ENGINEERING  /  PRECISION STUDIO").size(10.0).color(p.dim));
-                            ui.label(RichText::new("Bushing Stackup").size(26.0).strong());
+                            ui.label(RichText::new("Hole Perpendicularity & Alignment").size(26.0).strong());
                             ui.label(RichText::new(format!("{} members  ·  Inches / degrees  ·  One common finished axis", page.inputs.members.len())).small().color(p.dim));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -995,8 +995,15 @@ impl BushingModel {
     /// Press/Clearance/Slip are pure relabeling - see `FitType`'s own doc
     /// comment for why this is a UI-level preset, not a new solver input.
     pub fn toggle_fit_type(&mut self) {
+        self.select_fit_type(cycle_fit_type(self.fit_type));
+    }
+
+    pub fn select_fit_type(&mut self, fit_type: FitType) {
+        if self.fit_type == fit_type {
+            return;
+        }
         let previous = self.fit_type;
-        self.fit_type = cycle_fit_type(self.fit_type);
+        self.fit_type = fit_type;
         if self.fit_type == FitType::Shrink {
             if !self.assembly_thermal_enabled {
                 self.assembly_thermal_enabled = true;

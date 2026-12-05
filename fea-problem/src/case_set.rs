@@ -11,10 +11,12 @@
 //!   combinations) node by node and element by element; they need entries that share one mesh.
 //! * [`CaseSet::probe_table`] reads a [`crate::probe::Probe`] (a node, an element or a point) for every entry.
 
+use crate::case_adapt::{common_adaptive_refusal, solve_cases_adaptive, solve_on_mesh};
 use crate::cases::{CaseCombination, LoadCase};
 use crate::probe::Probe;
 use crate::problem::{Analysis, Geometry, Problem, Support};
 use crate::solve::{field_values, node_moduli, solve_observed, Field, Solved};
+use crate::thermal::Study;
 use fea_core::Mesh;
 
 /// A solve plus what the entry is.
@@ -247,29 +249,55 @@ pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usiz
     let n_cases = p.cases.len().max(1);
     let total = n_cases + p.combinations.len();
     let mut entries: Vec<Entry> = Vec::with_capacity(total);
-    // Adaptive passes refine each case on its own result, so the cases would mesh differently and could not be added, compared or
-    // enveloped node by node: a set of cases is solved on the first-pass mesh they all share.
+    // Cases are added, compared and enveloped node by node, so they share one mesh. Adaptive refinement follows the envelope of the
+    // error estimates of all cases (`case_adapt`), which gives one common mesh; where that is not possible the set is solved on the
+    // first-pass mesh they all share.
     let mut base = p.clone();
     let mut notes = Vec::new();
     let adaptive = matches!(base.geometry, Geometry::Sketch { .. }) && base.analysis != Analysis::Solid && base.mesh.adapt_passes > 0 && base.study.is_structural();
+    let mut adapted: Vec<Result<Solved, String>> = Vec::new();
+    let mut common: Option<Mesh> = None;
     if n_cases > 1 && adaptive {
-        base.mesh.adapt_passes = 0;
-        notes.push("Adaptive refinement is off for a set of load cases: every case is solved on the same mesh so the results can be added, compared and enveloped.".to_string());
+        match common_adaptive_refusal(&base) {
+            None => {
+                let r = solve_cases_adaptive(&base, n_cases, total, import_text, step, observe)?;
+                if !r.note.is_empty() {
+                    notes.push(r.note);
+                }
+                adapted = r.solved;
+                common = r.mesh;
+            }
+            Some(why) => notes.push(format!("Adaptive refinement is off for a set of load cases: {why}. Every case is solved on the same mesh so the results can be added, compared and enveloped.")),
+        }
+        if common.is_none() {
+            base.mesh.adapt_passes = 0;
+        }
+    } else if n_cases > 1 && matches!(base.geometry, Geometry::Sketch { .. }) && base.analysis != Analysis::Solid && base.mesh.adapt_passes == 0 && base.study == Study::Structural && !base.any_plastic() && base.bushings.is_empty() && base.contacts.is_empty() && base.fasteners.is_empty() && base.ties.is_empty() {
+        let r = solve_cases_adaptive(&base, n_cases, total, import_text, step, observe)?;
+        adapted = r.solved;
+        common = r.mesh;
     }
+    let mut adapted = adapted.into_iter();
     for k in 0..n_cases {
         let name = p.cases.get(k).map_or_else(|| if p.name.is_empty() { "Problem".to_string() } else { p.name.clone() }, |c| c.name.clone());
-        step(k, total, &name)?;
-        let mut q = base.clone();
-        q.active_case = k;
-        entries.push(Entry { name, kind: EntryKind::Case(k), data: solve_observed(&q, import_text, observe).map(|s| Data::Solved(Box::new(s))) });
+        let result = match adapted.next() {
+            Some(result) => result,
+            None => {
+                step(k, total, &name)?;
+                let mut q = base.clone();
+                q.active_case = k;
+                solve_observed(&q, import_text, observe)
+            }
+        };
+        entries.push(Entry { name, kind: EntryKind::Case(k), data: result.map(|s| Data::Solved(Box::new(s))) });
     }
     let mut set = CaseSet { problem: p.clone(), entries, notes };
     for (j, combo) in p.combinations.iter().enumerate() {
         step(n_cases + j, total, &combo.name)?;
         let data = match p.combination_refusal(&combo.terms) {
             None => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
-            // Not linear static: the combination is a load case of its own, solved.
-            Some(_) if p.combination_invalid(&combo.terms).is_none() => solve_combined(&base, combo, import_text, observe),
+            // Not linear static: the combination is a load case of its own, solved (on the common mesh when the set has one).
+            Some(_) if p.combination_invalid(&combo.terms).is_none() => solve_combined(&base, combo, common.as_ref(), import_text, observe),
             Some(why) => Err(why),
         };
         set.entries.push(Entry { name: combo.name.clone(), kind: EntryKind::Combination(j), data });
@@ -277,12 +305,19 @@ pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usiz
     Ok(set)
 }
 
-fn solve_combined(p: &Problem, combo: &CaseCombination, import_text: Option<&str>, observe: &dyn Fn(&'static str) -> Result<(), String>) -> Result<Data, String> {
+fn solve_combined(p: &Problem, combo: &CaseCombination, common: Option<&Mesh>, import_text: Option<&str>, observe: &dyn Fn(&'static str) -> Result<(), String>) -> Result<Data, String> {
     let mut q = p.clone();
     q.cases.push(p.combined_case(&combo.name, &combo.terms)?);
     q.combinations.clear();
     q.active_case = q.cases.len() - 1;
-    solve_observed(&q, import_text, observe).map(|s| Data::Solved(Box::new(s)))
+    match common {
+        Some(mesh) => {
+            observe("Assembling and solving equilibrium")?;
+            solve_on_mesh(&q, mesh)
+        }
+        None => solve_observed(&q, import_text, observe),
+    }
+    .map(|s| Data::Solved(Box::new(s)))
 }
 
 impl CaseSet {
@@ -311,13 +346,13 @@ impl CaseSet {
         self.entries.iter().find_map(|e| e.data.as_ref().ok()?.solved()).map(|s| &s.model.mesh)
     }
 
-    fn data(&self, entry: usize) -> Result<&Data, String> {
+    pub(crate) fn data(&self, entry: usize) -> Result<&Data, String> {
         let e = self.entries.get(entry).ok_or_else(|| format!("there is no result number {}", entry + 1))?;
         e.data.as_ref().map_err(|why| format!("'{}' has no result: {why}", e.name))
     }
 
     /// The result entries `[entries]` must all share one mesh and have a result; says which one does not.
-    fn check_common(&self, entries: &[usize]) -> Result<(), String> {
+    pub(crate) fn check_common(&self, entries: &[usize]) -> Result<(), String> {
         let mut first: Option<(&str, &Mesh)> = None;
         for &i in entries {
             let d = self.data(i)?;
@@ -325,7 +360,7 @@ impl CaseSet {
                 match first {
                     None => first = Some((&self.entries[i].name, &s.model.mesh)),
                     Some((n, m)) if !same_mesh(m, &s.model.mesh) => {
-                        return Err(format!("'{}' and '{}' were solved on different meshes (adaptive refinement follows each case's own result): they cannot be compared node by node", n, self.entries[i].name));
+                        return Err(format!("'{}' and '{}' were solved on different meshes: they cannot be compared node by node", n, self.entries[i].name));
                     }
                     Some(_) => {}
                 }

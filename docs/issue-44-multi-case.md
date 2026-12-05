@@ -18,10 +18,11 @@ between cases" (#44) and "Load-case envelopes, result probe, section cut" (#234)
   (the von Mises of a sum is not the sum of von Mises). Proof: `tests/case_set.rs` against a direct solve of the combined load
   case, 2D and 3D, to 1e-9 of the field maximum.
 - **One mesh per problem.** The mesh predictor refines at Point supports/loads, so a case that switched one off used to mesh
-  differently from the others and nothing could be added or enveloped. `resolved()` now sets `Problem::case_features` (the
-  feature points of the whole problem, serde-skipped) and `build::feature_points` includes them. Cases still differing
-  (adaptive passes follow each case's own result) are refused node-by-node with a message naming the entries
-  (`case_set::same_mesh`).
+  differently from the others and nothing could be added or enveloped. `resolved()` sets `Problem::case_features` (the
+  feature points of the whole problem, serde-skipped) and `build::feature_points` includes them. For a structural 2D sketch,
+  adaptive passes follow the dimensionless envelope of all cases' ZZ element error estimates on one mesh (`case_adapt`).
+  Goal-oriented and elastic-plastic adaptivity still use the first-pass mesh for a case set, with a reason in `CaseSet::notes`.
+  Cases on differing meshes are refused node-by-node with a message naming the entries (`case_set::same_mesh`).
 
 ## Compare, envelope, probe, section
 - `CaseSet::difference(a, b, field)`: `a - b` node by node (for derived fields: the difference of the two fields).
@@ -48,9 +49,9 @@ unchanged and scale positions by k and the cut area by k^2.
 `multi_cards.rs` (the "Load cases" inspector card with the tabs Cases / Envelope / Probe / Section; value cards for a combination,
 the probe and the cut), `multi_cut.rs` (clips the scene's surface at the plane and adds the cut face), tests `multi_tests.rs`,
 render `multicase_snapshot`. Notes:
-- A set of cases is solved with **adaptive refinement off** (`CaseSet::notes` says so): adaptive passes refine each case on its
-  own result, so the cases would mesh differently and nothing could be added, compared or enveloped (found with the default
-  templates, which ask for two passes).
+- A structural 2D sketch case set uses one adaptive mesh refined on the worst dimensionless ZZ element estimate across cases.
+  Each pass solves every case on that mesh. A failed refinement pass cannot replace a mesh on which more cases solved.
+  Goal-oriented or elastic-plastic case sets use one first-pass mesh and state why adaptivity is off in `CaseSet::notes`.
 - Editing only the combinations recombines the solved cases without a solve (`CaseSet::recombine`); any other edit makes the
   results stale. A combination that needs its own solve (contact, plasticity) needs Solve all cases again.
 - Elements are drawn smoothed to the nodes (an element envelope is the mean of its nodes); the governing result is drawn as its
@@ -59,7 +60,42 @@ render `multicase_snapshot`. Notes:
   read naturally; the default line runs along the longer side of the cut through the middle of the other.
 - Everything prints in the model's own unit system; no conversion exists anywhere on the path.
 
+## Follow-up 1: margin-of-safety envelope (2026-11-30)
+`fea_problem::margin` (`CaseSet::margins`): `MS = allowable / demand - 1` at every node for every entry, the smallest over all
+cases and combinations, the result that governs it (first of equal), and the smallest margin of each result. Checks and demands:
+**Yield** von Mises against `yield_stress`; **Ultimate** the maximum principal stress (tension only: a node in compression has
+no tensile demand) against `ftu`; **Shear** `(s1 - s3) / 2` against `fsu`. Allowables are the material's own, per region
+(`region_materials`, the bushings' own); nothing is defaulted: a material without the allowable makes the check an error that
+names the material. A node shared by two materials takes the lower allowable. No factor of safety is applied (the cases are
+the loads to check). `fbru` is not a field (it needs the bearing stress at a fastener or pin; Bushing and Plate Edge work it
+out) and the check says so. Margins above 10 are drawn as 10 (a node with no demand is infinite and would flatten the scale).
+Dimensionless: a ratio of two stresses in the problem's unit; proof `tests/margin.rs`: loads and strengths times `k` leave every
+margin unchanged, loads alone times `k` give `(m + 1) / k - 1`, same governing result and node.
+UI: Envelope tab, section "Margin of safety" (strength selector, table, lowest margin with place and source,
+`Colour the model by it`). A heat-only study with load cases shows a card saying cases do not apply (not silently hidden);
+modal studies use no loads and so no cases.
+
+## Follow-up 2: common adaptive mesh (2026-12-04)
+For a structural 2D sketch, `case_adapt` solves every case on each candidate mesh and refines on the largest dimensionless
+ZZ element estimate among them. Each case's error is divided by its energy scale before the envelope is formed, so a larger
+load does not suppress another case's hot spot. The shared `fea_core::adapt::refine` rule keeps a candidate only when its
+error improves; a candidate that loses a previously solved case is rejected. Cases, nonlinear combinations, differences,
+envelopes and probes therefore use the same accepted mesh. Goal-oriented and elastic-plastic sets keep the first-pass mesh
+with a reason in the result notes. `tests/case_adaptive.rs` checks the two hot spots, shared mesh, improving error histories,
+superposition against a direct solve, load scaling, unsupported modes, nonlinear combinations, and progress callbacks.
+Evidence on 2026-12-04: `cargo test -p fea-problem --test case_adaptive` passed 9 tests; the debug dependent run
+(`fea-core`, `fea-problem`, `app-tui`, `lug-solver`, `eccentric-bushing`, `bushing-solver`, `edge-check`,
+`fastened-joint-solver`, `pressure-vessel-solver`, `--no-fail-fast`) passed 3,090 tests with 147 ignored.
+## Follow-up 3: linear-case factorization reuse (2026-12-04)
+For structural 2D sketch case sets with identical supports and no plasticity, contact, bushings, fasteners or ties,
+`case_adapt` assembles each load and calls the kernel's existing `Model::solve_static_many` on the common mesh.
+The returned displacement and reactions pass through the same per-case recovery and checks as an independent solve.
+This applies to both fixed meshes and every common adaptive pass. Different supports or an ineligible model retain
+independent solves. The first case owns the shared factorization time; subsequent cases report zero factorization time.
+`tests/case_adaptive.rs` compares every shared solution with an independent solve on the same mesh to 1e-11 relative
+displacement. `cargo test -p fea-problem --no-fail-fast`: 344 passed, 15 ignored (2026-12-04, macOS debug).
+
 ## Limits (stated)
-- Each case is a separate solve (no factorisation reuse across cases yet); nonlinear combinations are solved one after another.
+- Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.
 - The envelope is over the listed results (cases and combinations as discrete members), not over a continuous load range.
