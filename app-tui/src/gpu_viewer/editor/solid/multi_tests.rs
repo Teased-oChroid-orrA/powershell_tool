@@ -335,3 +335,92 @@ fn a_heat_only_study_with_cases_says_cases_do_not_apply() {
     let s = SolidSession::new(p, temp("heat-cases"));
     assert!(texts(&s).iter().any(|t| t.contains("Thermal") && t.contains("not worked out here")), "{:?}", texts(&s));
 }
+
+/// A 12 x 2 bar under a uniform pull of 1000 psi: the von Mises stress is 1000 along any line, on any mesh.
+fn bar_cases() -> Problem {
+    use fea_problem::{Geometry, Shape, Support};
+    let mut p = fea_problem::templates::templates().remove(0).1;
+    p.geometry = Geometry::Sketch { outer: Shape::Rect { x0: 0.0, y0: 0.0, x1: 12.0, y1: 2.0 }, holes: Vec::new(), depth: 1.0, layers: 1, regions: Vec::new() };
+    p.supports = vec![Support::roller("left", 0), Support::Point { x: 0.0, y: 0.0, z: 0.0, ux: None, uy: Some(0.0), uz: None }];
+    p.loads = vec![Load::Traction { edge: "right".into(), tx: 1000.0, ty: 0.0, tz: 0.0 }];
+    p.mesh.size = 0.9;
+    p.mesh.adapt_passes = 0;
+    p.add_case("Pull");
+    p
+}
+
+fn line_plot(s: &SolidSession) -> crate::gpu_viewer::ui::Plot {
+    card_items(s).into_iter().find_map(|i| if let DockItem::Plot(p) = i { Some(p) } else { None }).expect("the line plot")
+}
+
+#[test]
+fn the_line_plot_axes_and_the_chosen_line_follow_a_unit_conversion() {
+    use fea_problem::UnitSystem;
+    let mut s = SolidSession::new(bar_cases(), temp("units-line"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    s.mc.section.line = Some([2.0, 1.0, 10.0, 1.0]);
+    let before = line_plot(&s);
+    assert!(before.x_label.ends_with("[in]") && before.y_label.ends_with("[psi]"), "{} / {}", before.x_label, before.y_label);
+    for to in [UnitSystem::MmMpa, UnitSystem::MeterPa] {
+        let from = s.problem.units;
+        let (lf, sf) = (from.length_m() / to.length_m(), from.stress_pa() / to.stress_pa());
+        let old = line_plot(&s);
+        s.convert_units(to);
+        all_solved(&mut s);
+        s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+        let new = line_plot(&s);
+        assert!(new.x_label.ends_with(&format!("[{}]", to.length())) && new.y_label.ends_with(&format!("[{}]", to.stress())), "{} / {}", new.x_label, new.y_label);
+        let (a, b) = (&old.series[0].points, &new.series[0].points);
+        assert_eq!(a.len(), b.len(), "{to:?}: the line lies where it lay, so as many points are inside");
+        let span = b.last().expect("points on the line")[0];
+        for (x, y) in a.iter().zip(b) {
+            assert!((x[0] * lf - y[0]).abs() <= 1e-9 * span, "{to:?} distance {} against {}", y[0], x[0] * lf);
+            assert!((x[1] * sf - y[1]).abs() <= 1e-8 * y[1].abs(), "{to:?} stress {} against {}", y[1], x[1] * sf);
+        }
+    }
+}
+
+#[test]
+fn the_cut_the_line_and_a_point_probe_move_with_a_conversion_and_its_undo_but_not_with_a_declaration() {
+    use fea_problem::UnitSystem;
+    let mut s = SolidSession::new(block_cases(), temp("units-cut"));
+    s.mc.section.position = Some(1.0);
+    s.mc.section.line = Some([0.5, 0.25, 2.0, 0.25]);
+    s.mc.probe = Some(ProbeAt::Point([1.0, 0.5, 0.25]));
+    let close = |s: &SolidSession, k: f64| {
+        let line = s.mc.section.line.unwrap();
+        let ProbeAt::Point(p) = s.mc.probe.unwrap() else { panic!("a point probe") };
+        let got = [s.mc.section.position.unwrap(), line[0], line[1], line[2], line[3], p[0], p[1], p[2]];
+        for (g, w) in got.iter().zip([1.0, 0.5, 0.25, 2.0, 0.25, 1.0, 0.5, 0.25]) {
+            assert!((g - k * w).abs() <= 1e-12 * k * w, "{got:?} x {k}");
+        }
+    };
+    s.convert_units(UnitSystem::MmMpa);
+    close(&s, 25.4);
+    s.do_action(SolidAction::Undo);
+    assert_eq!(s.problem.units, UnitSystem::InchPsi);
+    close(&s, 1.0);
+    s.do_action(SolidAction::Redo);
+    close(&s, 25.4);
+    // reading the same numbers as other units moves nothing
+    s.declare_units(UnitSystem::MeterPa);
+    close(&s, 25.4);
+    s.do_action(SolidAction::Undo);
+    close(&s, 25.4);
+    // an edit that has nothing to do with units moves nothing
+    s.edit(|p| p.mesh.size *= 0.5);
+    close(&s, 25.4);
+}
+
+#[test]
+fn applying_the_section_card_unchanged_keeps_the_line_of_a_plane_model() {
+    let mut s = SolidSession::new(bar_cases(), temp("line-card"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    let before = line_plot(&s).series[0].points.clone();
+    assert!(before.len() > 10, "the line crosses the bar");
+    s.do_action(SolidAction::OpenCard(CardForm::Section));
+    s.do_action(SolidAction::CardApply);
+    assert_eq!(line_plot(&s).series[0].points, before, "line {:?}", s.mc.section.line);
+}
