@@ -247,6 +247,8 @@ pub struct Workbench {
     /// Title over the 3D view and a hint under it.
     pub model_title: String,
     pub model_hint: String,
+    /// One governing result above the model. Workbenches without a primary numeric result leave this empty.
+    pub hero: Option<WorkbenchHero>,
     pub sketches: Vec<crate::gpu_viewer::sketch::Sketch>,
     pub results: Vec<crate::gpu_viewer::editor::authoring::Card>,
     /// A confirmation shown over the window.
@@ -256,6 +258,16 @@ pub struct Workbench {
     pub under: Vec<crate::gpu_viewer::editor::authoring::Card>,
     /// A line between the views and `under`: what the last run did, in a tone.
     pub view_status: Option<(String, Tone)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorkbenchHero {
+    pub eyebrow: String,
+    pub title: String,
+    pub value: String,
+    pub detail: String,
+    pub footnote: String,
+    pub tone: Tone,
 }
 
 /// How a workbench's panes draw their cards.

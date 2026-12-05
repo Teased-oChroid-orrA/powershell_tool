@@ -12,7 +12,7 @@ use crate::gpu_viewer::{
     },
     menu::{Entry, Item, Menu},
     page::{Cell, Column, DockTable, TableRow},
-    ui::{Compare, CompareRow, DockItem, Look, Mark, Plot, Series, Workbench, WorkbenchView},
+    ui::{Compare, CompareRow, DockItem, Look, Mark, Plot, Series, Workbench, WorkbenchHero, WorkbenchView},
 };
 use crate::toolboxes::fastener_hole::model::format_for_edit;
 use edge_check::modes::ModesResult;
@@ -74,11 +74,17 @@ impl PlateEdgeSession {
         let have_3d = self.outcome.as_ref().is_some_and(|o| o.lines.iter().any(|l| l.label.starts_with("3D") && l.fields.is_some()));
         let three = shown.is_some_and(|l| l.label.starts_with("3D")) || (shown.is_none() && self.dim == Dim::Three);
         let run = |label: &str, k: Kind| entry(label, "", PlateEdgeAct::Run(k)).when(if busy { Err("a run is going; cancel it first".to_string()) } else { Ok(()) });
-        let mut actions = vec![entry("Save case", "Ctrl/Cmd+S", PlateEdgeAct::Save), entry("Report", "", PlateEdgeAct::Export)];
+        let mut actions = vec![
+            entry("Undo", "Ctrl/Cmd+Z", PlateEdgeAct::Undo).when(if self.undo.is_empty() { Err("nothing to undo".into()) } else { Ok(()) }),
+            entry("Redo", "Ctrl/Cmd+Shift+Z", PlateEdgeAct::Redo).when(if self.redo.is_empty() { Err("nothing to redo".into()) } else { Ok(()) }),
+            entry("Save case", "Ctrl/Cmd+S", PlateEdgeAct::Save),
+            entry("Report", "", PlateEdgeAct::Export),
+            entry("Evidence tables", "", PlateEdgeAct::Evidence),
+        ];
         if busy {
             actions.push(entry("Cancel", "Esc", PlateEdgeAct::Cancel));
         } else {
-            actions.extend([run("Run 2D", Kind::TwoD), run("Run 2D + 3D", Kind::ThreeD)]);
+            actions.extend([run("Run 2D + 3D", Kind::ThreeD), run("Run 2D", Kind::TwoD)]);
         }
         let d = self.inputs.hole_diameter();
         let mut title = vec![shown.filter(|_| !on_geometry).map_or("Geometry", |l| l.label).to_string(), format!("e {:.3} in (e/D {:.2})", self.inputs.edge, self.inputs.edge / d)];
@@ -93,7 +99,7 @@ impl PlateEdgeSession {
             chips: self.chips(),
             actions,
             inputs: self.input_cards(),
-            inputs_note: "US customary inputs only. A value is typed: click it, Enter applies, Esc cancels.".into(),
+            inputs_note: "US customary inputs. Click a value to edit; Enter applies, Esc cancels.".into(),
             views: vec![
                 entry("2D plane", "", PlateEdgeAct::View(Dim::Two)).checked(!three),
                 entry("3D solid", "", PlateEdgeAct::View(Dim::Three)).checked(three).when(if have_3d { Ok(()) } else { Err("no 3D solid yet: Run 2D + 3D".to_string()) }),
@@ -106,13 +112,37 @@ impl PlateEdgeSession {
             switches: Vec::new(),
             view_note: String::new(),
             model_title: title.join(" \u{b7} "),
-            model_hint: String::new(),
+            model_hint: "Load toward free edge · geometry or solved plastic strain · FE results are advisory".into(),
+            hero: Some(self.governing_hero()),
             sketches: Vec::new(),
             results: self.result_cards(),
             dialog: None,
             look: Look::Boxed,
             under: cards_under,
             view_status: self.view_status(),
+        }
+    }
+
+    fn governing_hero(&self) -> WorkbenchHero {
+        let footnote = "Legacy Fbru + 0.8 p check remains governing.".to_string();
+        let pending = || WorkbenchHero {
+            eyebrow: "LOWEST ADVISORY CAPABILITY".into(),
+            title: if self.job.is_some() { "Computing allowables" } else { "No current result" }.into(),
+            value: "—".into(),
+            detail: "Quick allowables refresh after each edit.".into(),
+            footnote: footnote.clone(),
+            tone: if self.job.is_some() { Tone::Dim } else { Tone::Warn },
+        };
+        let Some(o) = self.outcome.as_ref().filter(|_| self.current()) else { return pending() };
+        let Ok(m) = &o.modes else { return pending() };
+        let Some(row) = m.governing.map(|k| &m.rows[k]) else { return pending() };
+        WorkbenchHero {
+            eyebrow: "LOWEST ADVISORY CAPABILITY".into(),
+            title: row.label.into(),
+            value: row.lowest().filter(|v| v.is_finite()).map_or_else(|| "—".into(), |v| format!("{} lbf", grp(v))),
+            detail: if row.id == "bearing_onset" { "Fbry(e/D) · D · t · 2% permanent hole elongation basis".into() } else { "Lowest available handbook, elastic-field or contact-FE load".into() },
+            footnote,
+            tone: Tone::On,
         }
     }
 
@@ -227,7 +257,7 @@ impl PlateEdgeSession {
             }
             Source::Custom => Prop::ALL.iter().for_each(|&p| self.number(&mut items, Field::Plate(p))),
         }
-        Card::new("plate-edge-plate", "Plate material", Relevance::Primary, items)
+        Card::new("plate-edge-plate", "Plate material", Relevance::Primary, items).tag("source")
     }
 
     fn pin_card(&self) -> Card {
@@ -256,7 +286,7 @@ impl PlateEdgeSession {
         self.number(&mut items, Field::Span);
         let s = i.pin_spec();
         items.push(line(format!("Pin diameter {:.4} in  Ftu {:.0}  Fsu {:.0} ksi", s.dia, s.ftu / 1e3, s.fsu / 1e3), Tone::Dim));
-        Card::new("plate-edge-pin", "Fastener / pin", Relevance::Primary, items)
+        Card::new("plate-edge-pin", "Fastener / pin", Relevance::Primary, items).tag("source")
     }
 
     fn fit_card(&self) -> Card {
@@ -275,8 +305,8 @@ impl PlateEdgeSession {
         items.push(line(
             match i.fit {
                 FitKind::Clearance => "The hole is larger than the pin by the clearance. The FE bracket (2D and 3D) models this fit: a rigid pin, no contact pressure.",
-                FitKind::PressFit => "Light interference: the hole is smaller than the pin. The fit's pressure is charged against shear-out and tear-out. The 2D FE bracket models the pin as an elastic body pressed into the hole, then pushed toward the edge (the 3D solid runs it only as an advisory guideline, on a graded mesh of 3 to 4 layers and 36 to 48 elements around and on the measured edge distances, thickness, interferences, friction and material pairs, run time varies from minutes to hours: the refusal names the box).",
-                FitKind::Interference => "Heavy interference: the hole is smaller than the pin. The fit's pressure is charged against shear-out and tear-out. The 2D FE bracket models the pin as an elastic body pressed into the hole, then pushed toward the edge (the 3D solid runs it only as an advisory guideline, on a graded mesh of 3 to 4 layers and 36 to 48 elements around and on the measured edge distances, thickness, interferences, friction and material pairs, run time varies from minutes to hours: the refusal names the box).",
+                FitKind::PressFit => "Light interference: fit pressure counts against shear-out and tear-out. 2D FE installs an elastic pin by contact; 3D is advisory only within the measured box in Limits & evidence.",
+                FitKind::Interference => "Heavy interference: fit pressure counts against shear-out and tear-out. 2D FE installs an elastic pin by contact; 3D is advisory only within the measured box in Limits & evidence.",
                 FitKind::Custom => "Only the contact pressure is known: the hole equals the pin. The FE bracket skips it (it imposes a diametral interference, which a pressure does not give).",
             },
             Tone::Dim,
@@ -286,7 +316,7 @@ impl PlateEdgeSession {
                 items.push(line(format!("Contact pressure {:.0} psi (charged against shear-out and tear-out at 100 %)", m.fit_pressure), Tone::Dim));
             }
         }
-        Card::new("plate-edge-fit", "Fit", Relevance::Primary, items)
+        Card::new("plate-edge-fit", "Fit", Relevance::Primary, items).tag("pin / hole")
     }
 
     fn geometry_card(&self) -> Card {
@@ -303,7 +333,7 @@ impl PlateEdgeSession {
         if ed < 1.5 {
             items.push(line("e/D under 1.5: the handbook bearing tables are read at the actual e/D and extrapolate poorly there.", Tone::Warn));
         }
-        Card::new("plate-edge-geometry", "Plate & load", Relevance::Primary, items)
+        Card::new("plate-edge-geometry", "Plate & load", Relevance::Primary, items).tag("geometry")
     }
 
     fn mesh_card(&self) -> Card {
@@ -321,7 +351,7 @@ impl PlateEdgeSession {
             MeshMode::Converge => "Repeats the FE on finer meshes until the collapse load changes by less than the tolerance, then stops (2D up to 4 meshes, 3D up to 3).",
             MeshMode::Fine => "One fixed fine mesh (72 around, 4 layers) as a reference. Slow in 3D.",
         }, Tone::Dim));
-        Card::new("plate-edge-mesh", "Mesh", Relevance::Context, items)
+        Card::new("plate-edge-mesh", "Mesh", Relevance::Context, items).tag("FE setup")
     }
 
     // ------------------------------------------------------------------ results
@@ -340,12 +370,8 @@ impl PlateEdgeSession {
                 cards.push(self.check_card(o, m));
             }
         }
-        if !o.lines.is_empty() {
-            cards.push(self.convergence_card(o));
-        }
-        if o.kind != Kind::Quick || !o.lines.is_empty() {
-            cards.push(self.fe_card(o, stale));
-        }
+        cards.push(self.fe_card(o, stale));
+        cards.push(self.convergence_card(o));
         cards.push(self.notes_card());
         cards
     }
@@ -483,7 +509,7 @@ impl PlateEdgeSession {
             }
         }
         let footer = "Angles: where the plane leaves the hole wall, from the load line at the hole centre / its inclination to the load line (+ opens toward the edge). Load: pin load, lb, at which the mean shear along the plane reaches Fsu. The elastic figure is a full-redistribution criterion (lowest over the planes); the FE path is read from the solve and its stress state at every step; its mean shear moved up to 10 % between 36 and 54 elements around and, at the end of the travel, up to 16 % with the number of load steps (the collapse load moves under 0.1 % for both), its angles about 3 deg (docs/plate-edge-workbench.md). Advisory.";
-        Card::new("plate-edge-shear", "Shear-out plane", Relevance::Info, vec![DockItem::Compare(Box::new(Compare { heads: vec!["Plane".into(), "Angle".into(), "Load".into()], rows, footer: footer.into() }))])
+        Card::new("plate-edge-shear", "Shear-out plane", Relevance::Info, vec![DockItem::Compare(Box::new(Compare { heads: vec!["Plane".into(), "Angle".into(), "Load".into()], rows, footer: footer.into() }))]).tag("three methods")
     }
 
     /// The legacy handbook figure beside what the FE says: advisory, nothing promoted to the governing check.
@@ -509,12 +535,15 @@ impl PlateEdgeSession {
         if m.fit_pressure > 0.0 {
             footer = format!("Fit contact pressure {:.0} psi, charged against shear-out and tear-out at 100 %. {footer}", m.fit_pressure);
         }
-        Card::new("plate-edge-check", "Check against the handbook rule", Relevance::Info, vec![DockItem::Compare(Box::new(Compare { heads: vec!["Check".into(), "Value".into()], rows, footer }))])
+        Card::new("plate-edge-check", "Handbook check", Relevance::Info, vec![DockItem::Compare(Box::new(Compare { heads: vec!["Check".into(), "Value".into()], rows, footer }))]).tag("governing rule")
     }
 
     /// Every mesh of every FE line: its collapse load and how much it moved from the previous mesh. One mesh (the graded
     /// mode) has no change to show; the card says so.
     fn convergence_card(&self, o: &Outcome) -> Card {
+        if o.lines.is_empty() {
+            return Card::new("plate-edge-convergence", "Mesh convergence", Relevance::Info, vec![line("No FE mesh run yet.", Tone::Dim)]).tag("not run");
+        }
         let mut rows = Vec::new();
         for l in &o.lines {
             for r in &l.meshes {
@@ -542,6 +571,9 @@ impl PlateEdgeSession {
     /// The FE lines' loads side by side, the contact FE beside them. The load-travel plot is under the view.
     fn fe_card(&self, o: &Outcome, stale: bool) -> Card {
         let mut items = Vec::new();
+        if o.lines.is_empty() && o.fe_note.is_none() {
+            items.push(line("Run 2D for plane strain and plane stress. Run 2D + 3D adds the solid where its mesh and fit rules permit.", Tone::Dim));
+        }
         if stale {
             items.push(line("Inputs changed since this run; run it again.", Tone::Warn));
         }
@@ -565,7 +597,7 @@ impl PlateEdgeSession {
                 items.push(line(format!("The FE bracket's plane strain collapse is {:+.1} % against it.", 100.0 * (b.last().collapse / c2 - 1.0)), Tone::Dim));
             }
         }
-        Card::new("plate-edge-fe", "FE bearing response", Relevance::Info, items).tag(if o.lines.iter().any(|l| l.label.starts_with("3D")) { "2D + 3D" } else { "2D" })
+        Card::new("plate-edge-fe", "FE bearing response", Relevance::Info, items).tag(if o.lines.is_empty() { "not run" } else if o.lines.iter().any(|l| l.label.starts_with("3D")) { "2D + 3D" } else { "2D" })
     }
 
     /// The load-travel plot under the view.
@@ -580,8 +612,9 @@ impl PlateEdgeSession {
             line("The 2D and 3D FE model a rigid pin in a clearance or line-to-line hole, or an elastic pin (a ring of the pin's modulus around a rigid core, as edge-check models it) pressed into an interference hole by frictional contact and then pushed toward the edge. In 3D the elastic pin runs only as an advisory guideline, on the measured box (graded mesh, 3 to 4 layers, 36 to 48 around; edge, thickness, interference, friction and material pairs as the refusal states; run time varies from minutes to hours; the load scatters by 1.7 % between 3 and 6 layers, `docs/plate-edge-workbench.md`). A custom contact pressure is not modelled by the FE.", Tone::Dim),
             line("Handbook rows read the table values of the chosen material at the actual e/D; a row with no table value says why.", Tone::Dim),
             line("The FE bracket computes the mesh, the displacement and the plastic strain only: von Mises, shear and bearing-pressure fields are not available. The load is along the free-edge direction; plate width and an inclined load are not inputs of these calculations.", Tone::Dim),
+            line("Evidence tables opens the offline NACA TN 1503 reference. It remains separate from this advisory calculation.", Tone::Dim),
         ];
-        Card::new("plate-edge-notes", "Limits", Relevance::Info, items)
+        Card::new("plate-edge-notes", "Limits & evidence", Relevance::Info, items).tag("read before use")
     }
 
     // ------------------------------------------------------------------ status and report
