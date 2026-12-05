@@ -1,6 +1,7 @@
-//! The viewport of the Plate Edge window: the plate as the FE meshes it (graded about the hole) with the pin, the free edge,
-//! the shear-out planes and the edge distance drawn on it, then the deformed model of the last solve coloured by equivalent
-//! plastic strain. The solve is on half the plate (symmetric about the load line); the drawing mirrors it, so the hole and the
+//! The viewport of the Plate Edge window: the plate as the FE meshes it (graded about the hole), then the deformed model
+//! of the last solve coloured by equivalent plastic strain. The scene holds the plate only: the rigid pin, the free edge,
+//! the shear-out planes and the edge distance are window overlays (`Authoring::overlay`), because as scene triangles the
+//! mesh lines cut through them. The solve is on half the plate (symmetric about the load line); the drawing mirrors it, so the hole and the
 //! pin are whole circles and the contour is symmetric (`mirror`).
 //!
 //! Both views are framed on the same region, the hole, the ligament and the free edge (`Frame`), so the picture does not jump
@@ -9,7 +10,7 @@ use super::inputs::PlateEdgeInputs;
 use super::Dim;
 use super::run::{FeLine, Outcome};
 use crate::gpu_viewer::{scene::SceneSource, Scene};
-use fea_core::{sweep::extrude, Mesh};
+use fea_core::Mesh;
 use lug_solver::PlaneMode;
 use std::sync::Arc;
 
@@ -17,14 +18,9 @@ pub const KEY_LABELS: [&str; 4] = ["Plate", "Hole wall", "Pin", "Free edge, plan
 /// The colour key's codes of what the picture draws (`KEY_LABELS` in order).
 const PLATE: f32 = 0.0;
 const HOLE: f32 = 1.0;
-const PIN: f32 = 2.0;
-const EDGE: f32 = 3.0;
 
 /// How much of the viewport's unit span the framed region fills (the docks and cards cover the rest).
 const FILL: f64 = 0.75;
-/// Annotations sit this far in front of the plate (scene units), and their lines are this wide.
-const LIFT: f32 = 0.0006;
-const LINE: f64 = 0.006;
 
 /// The FE line the picture shows: the one asked for (the 3D solid, or plane strain), else the other family.
 pub fn pick_fields(o: &Outcome, dim: Dim) -> Option<&FeLine> {
@@ -106,10 +102,6 @@ impl Frame {
         let [a, b] = self.xy(x, y);
         [a, b, 0.0]
     }
-    /// Scene units to model units.
-    fn len(&self, scene_len: f64) -> f64 {
-        scene_len * self.span / FILL
-    }
     /// The pin as drawn: its radius (never more than the hole's) and its centre on the load line, resting on the loaded side.
     pub fn pin(&self, pin_dia: f64) -> (f64, f64) {
         let r = 0.5 * self.d;
@@ -185,7 +177,7 @@ fn mirror(scene: &mut Scene, y0: f32) {
     }
 }
 
-pub fn build(inputs: &PlateEdgeInputs, name: &str, outcome: Option<&Outcome>, dim: Dim, planes: &Planes) -> Result<Scene, String> {
+pub fn build(inputs: &PlateEdgeInputs, name: &str, outcome: Option<&Outcome>, dim: Dim) -> Result<Scene, String> {
     if let Some(line) = outcome.and_then(|o| pick_fields(o, dim)) {
         let f = line.fields.as_ref().expect("picked for its fields");
         let last = line.last();
@@ -196,124 +188,28 @@ pub fn build(inputs: &PlateEdgeInputs, name: &str, outcome: Option<&Outcome>, di
         mirror(&mut scene, frame.xy(0.0, 0.0)[1]);
         return Ok(scene);
     }
-    picture(inputs, name, planes)
+    picture(inputs, name)
 }
 
-/// The plate before any solve: the hole wall in one colour, the pin, the free edge, the shear-out planes and the edge distance.
-fn picture(inputs: &PlateEdgeInputs, name: &str, planes: &Planes) -> Result<Scene, String> {
+/// The plate before any solve, the hole wall in its own colour.
+fn picture(inputs: &PlateEdgeInputs, name: &str) -> Result<Scene, String> {
     let case = inputs.picture_case()?;
     let fe = case.lug(PlaneMode::Strain);
-    let half_t = 0.5 * case.thickness();
-    let mesh = extrude(&fe.model.mesh, &[0.0, half_t])?;
+    let mesh = &fe.model.mesh;
     let r = 0.5 * case.dia;
     let values: Vec<f64> = mesh.nodes.iter().map(|p| if p[0].hypot(p[1]) < r * (1.0 + 1e-6) { f64::from(HOLE) } else { f64::from(PLATE) }).collect();
     let n = mesh.nodes.len();
     let label = format!("{name} | hole {:.4} in, edge {:.3} in", case.dia, inputs.edge);
-    let mut scene = SceneSource { mesh: Arc::new(mesh.clone()), displacement: vec![0.0; 3 * n], values, period: None, label, field_label: "part (see color key)".into(), fields: Vec::new() }.build()?;
+    let mut scene = SceneSource { mesh: Arc::new(mesh.clone()), displacement: vec![0.0; 2 * n], values, period: None, label, field_label: "part (see color key)".into(), fields: Vec::new() }.build()?;
     // The geometry view reads the values as the colour key's codes 0..3 (`KEY_LABELS`), not as a contour.
     scene.range = [0.0, 3.0];
     let frame = Frame::of(inputs);
     reframe(&mut scene, &mesh, &frame);
     mirror(&mut scene, frame.xy(0.0, 0.0)[1]);
-    draw_annotations(&mut scene, &frame, inputs, planes);
     Ok(scene)
 }
 
-/// Flat shapes in front of the plate, appended to the scene. Their vertices do not move: `finish` gives each a zero
-/// displacement and its colour code in every frame of the scene (samples are frame-major).
-struct Ink<'a> {
-    scene: &'a mut Scene,
-    f: &'a Frame,
-    /// Colour code of each appended vertex.
-    codes: Vec<f32>,
-}
-
-impl<'a> Ink<'a> {
-    fn new(scene: &'a mut Scene, f: &'a Frame) -> Self {
-        Self { scene, f, codes: Vec::new() }
-    }
-    fn vertex(&mut self, p: [f64; 2], code: f32) -> u32 {
-        let [x, y] = self.f.xy(p[0], p[1]);
-        self.scene.positions.push([x, y, -LIFT]);
-        self.codes.push(code);
-        (self.scene.positions.len() - 1) as u32
-    }
-    fn finish(self) {
-        let (scene, k) = (self.scene, self.codes.len());
-        let n = scene.positions.len() - k;
-        let old = std::mem::take(&mut scene.samples);
-        scene.samples = (0..scene.times.len()).flat_map(|f| old[f * n..(f + 1) * n].iter().copied().chain(self.codes.iter().map(|&c| [0.0, 0.0, 0.0, c])).collect::<Vec<_>>()).collect();
-    }
-    fn triangle(&mut self, a: [f64; 2], b: [f64; 2], c: [f64; 2], code: f32) {
-        let ids = [self.vertex(a, code), self.vertex(b, code), self.vertex(c, code)];
-        self.scene.triangles.extend(ids);
-    }
-    /// A line of constant on-screen width from `a` to `b`.
-    fn bar(&mut self, a: [f64; 2], b: [f64; 2], code: f32) {
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let l = dx.hypot(dy);
-        if l <= 0.0 {
-            return;
-        }
-        let w = 0.5 * self.f.len(LINE);
-        let n = [-dy / l * w, dx / l * w];
-        let (p, q, r, s) = ([a[0] + n[0], a[1] + n[1]], [a[0] - n[0], a[1] - n[1]], [b[0] - n[0], b[1] - n[1]], [b[0] + n[0], b[1] + n[1]]);
-        self.triangle(p, q, r, code);
-        self.triangle(p, r, s, code);
-    }
-    /// A dashed line.
-    fn dashes(&mut self, a: [f64; 2], b: [f64; 2], dash: f64, gap: f64, code: f32) {
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-        let at = |t: f64| [a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l];
-        let mut t = 0.0;
-        while t < l {
-            self.bar(at(t), at((t + dash).min(l)), code);
-            t += dash + gap;
-        }
-    }
-    /// A disc.
-    fn disc(&mut self, c: [f64; 2], r: f64, code: f32) {
-        const N: usize = 64;
-        let at = |k: usize| {
-            let a = 2.0 * std::f64::consts::PI * k as f64 / N as f64;
-            [c[0] + r * a.cos(), c[1] + r * a.sin()]
-        };
-        for k in 0..N {
-            self.triangle(c, at(k), at(k + 1), code);
-        }
-    }
-    /// An arrowhead at `tip` pointing along `dir` (unit), `len` long.
-    fn arrow_head(&mut self, tip: [f64; 2], dir: [f64; 2], len: f64, code: f32) {
-        let side = [-dir[1], dir[0]];
-        let base = [tip[0] - dir[0] * len, tip[1] - dir[1] * len];
-        self.triangle(tip, [base[0] + side[0] * 0.3 * len, base[1] + side[1] * 0.3 * len], [base[0] - side[0] * 0.3 * len, base[1] - side[1] * 0.3 * len], code);
-    }
-}
-
-/// The pin, the free edge, the shear-out planes (from the hole wall to the free edge, one each side of the load line) and the
-/// edge distance `e`, measured under the hole.
-fn draw_annotations(scene: &mut Scene, f: &Frame, inputs: &PlateEdgeInputs, planes: &Planes) {
-    let (d, e) = (f.d, f.e);
-    let (rp, cx) = f.pin(inputs.pin_diameter());
-    let top = 2.2 * d;
-    let mut ink = Ink::new(scene, f);
-    ink.disc([cx, 0.0], rp, PIN);
-    ink.bar([-e, -top], [-e, top], EDGE);
-    for side in [1.0, -1.0] {
-        ink.dashes([planes.edge[0], side * planes.edge[1]], [planes.wall[0], side * planes.wall[1]], 0.3 * d, 0.2 * d, EDGE);
-    }
-    let y = dimension_y(d);
-    ink.bar([-e, y], [0.0, y], EDGE);
-    for x in [-e, 0.0] {
-        ink.bar([x, y - 0.15 * d], [x, y + 0.15 * d], EDGE);
-    }
-    let head = (0.3 * d).min(0.4 * e);
-    ink.arrow_head([-e, y], [-1.0, 0.0], head, EDGE);
-    ink.arrow_head([0.0, y], [1.0, 0.0], head, EDGE);
-    ink.finish();
-}
-
-/// The pin of a result as the window draws it (an `OverlayKind::Disc`, the contour's colours cannot show a neutral one): it
+/// The pin of a result (drawn by the window as an `OverlayKind::Disc`, like the pin before a run): it
 /// started touching the loaded side of the hole and moved `0.1 D` toward the free edge, so the deformed hole reads as the pin
 /// and the open crescent behind it, not as a second hole. Its centre on the load line (model x) and its radius.
 pub fn pin_disc(f: &Frame, pin_dia: f64) -> (f64, f64) {

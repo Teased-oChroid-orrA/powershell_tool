@@ -1223,6 +1223,7 @@ impl ThreadSession {
             ),
             model_hint: "Illustrative assembled threads; clearances are enlarged for visibility. Strength values are in the comparison table."
                 .into(),
+            hero: None,
             sketches: Vec::new(),
             results: self.results(),
             dialog: None,

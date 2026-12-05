@@ -43,6 +43,12 @@ with the change from the previous one; a single graded mesh says it has no conve
 
 ## The window (the mockup layout, 2026-11-24)
 
+The owner approved the later interior layout in `.audit/plate-edge-modern-mockup.html` on 2026-12-04. The implementation keeps
+the shared app frame and three-pane `Look::Boxed` shell. A hero above the model names the lowest current advisory capability,
+its load, and the separate legacy `Fbru + 0.8 p` governing check. After an edit, the hero shows a computing state until the
+quick allowables refresh. Undo, Redo and Evidence tables appear among the workbench actions; results still retain their
+existing cards and FE limitations below. This changes the order and presentation of evidence, not the calculations.
+
 The window is the three-pane workbench of `.audit/edge-workbench-mockup.html` (the Bushing window's `Workbench`, drawn with
 `ui::Look::Boxed`): inputs on the left, the views and the load-travel plot in the middle, results on the right. The top bar has
 the units, the verdict chip ("Governing: <mode> <load>"), an "advisory" chip and the actions (Save case, Report, Run 2D,
@@ -62,7 +68,7 @@ What the mockup shows that the engines do not back (not added, nothing made up):
   rows show "-". The 2D FE column is plane strain; plane stress stays in the plot, the FE card and the convergence card.
 * A Library | Custom pin switch: the engine distinguishes a specification class from a material, so the pin has three sources.
 
-In a result the plate's own annotations are overlays (`OverlayKind::Line` / `Dashes`): the dashed shear-out planes from the free edge to the hole on both sides, the e dimension with end ticks, each label on its geometry, and one caption line along the bottom of the view.
+Before and after a run the plate's own annotations are overlays (`OverlayKind::Line` / `Dashes`): the dashed shear-out planes from the free edge to the hole on both sides, the e dimension with end ticks, each label on its geometry, and one caption line along the bottom of the view.
 
 Overlay bug found on the way: the workbench branch of `Gui::build` returns before the common path, so `model_labels` was never
 called and the load arrow, the pin disc and every caption were dropped (the hole drew black). Fixed by calling it in that
@@ -83,6 +89,12 @@ made the hole look larger than in the picture); the gain keys still scale it. Th
 viewport narrower than about 0.6 of its height crops the sides: the snapshots use a 1500 x 1500 window. Snapshots:
 `plate_edge_snapshot` in `render/snapshot_tests/fit_workbenches.rs`. The live window was not run in this environment (a screen
 capture showed only the desktop), so rendering evidence is the headless GPU snapshots.
+
+Face-on picture (2026-12-05): before a run the view is the 2D FE plane mesh seen from the front, shaded, with its mesh
+lines, in the workbench's own key colours. The rigid pin, free edge, shear-out planes and edge dimension are window
+overlays, not scene triangles (the mesh lines drew spokes across the pin and cut through the dashes), and the second hint line under the view was removed (the colour key covered it). `plate_edge_snapshot` now renders
+with the window's own opening style, colours, mesh lines and view; it had passed `show_mesh = false`. A native window
+screenshot was again unavailable (the terminal has no screen-recording permission).
 
 ## Mesh
 

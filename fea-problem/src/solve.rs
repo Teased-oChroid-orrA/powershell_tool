@@ -267,6 +267,9 @@ impl Solved {
         if self.temperature.is_some() {
             o.push_str(",temperature");
         }
+        if self.plastic.is_some() {
+            o.push_str(",plastic_strain");
+        }
         o.push('\n');
         let (vm, p1, p3) = (self.node_values(Field::VonMises), self.node_values(Field::MaxPrincipal), self.node_values(Field::MinPrincipal));
         for (i, x) in self.model.mesh.nodes.iter().enumerate() {
@@ -281,36 +284,42 @@ impl Solved {
                 let _ = write!(o, ",{c:.6e}");
             }
             let _ = write!(o, ",{:.6e},{:.6e},{:.6e}", vm[i], p1[i], p3[i]);
-            if let Some(t) = &self.temperature {
-                let _ = write!(o, ",{:.6e}", t[i]);
+            for extra in [&self.temperature, &self.plastic].into_iter().flatten() {
+                let _ = write!(o, ",{:.6e}", extra[i]);
             }
             o.push('\n');
         }
         o
     }
 
-    /// `.vtu` text with the displacement vector and every stress field.
+    /// `.vtu` text with the displacement vector, every stress field and, where the result has them, the temperature and the
+    /// equivalent plastic strain.
     pub fn vtu(&self) -> Result<String, String> {
-        use fea_core::vtu::{pad3, write, Field as VtkField};
-        let d = self.model.mesh.dim();
-        let disp = pad3(&self.u, d);
-        let vm = self.node_values(Field::VonMises);
-        let p1 = self.node_values(Field::MaxPrincipal);
-        let p3 = self.node_values(Field::MinPrincipal);
-        let stress: Vec<f64> = self.nodal.iter().flat_map(|s| s.iter().copied()).collect();
-        let temperature = self.temperature.clone().unwrap_or_default();
-        let mut fields = vec![
-            VtkField { name: "displacement", ncomp: 3, data: &disp },
-            VtkField { name: "von_mises", ncomp: 1, data: &vm },
-            VtkField { name: "max_principal", ncomp: 1, data: &p1 },
-            VtkField { name: "min_principal", ncomp: 1, data: &p3 },
-            VtkField { name: "stress_xx_yy_zz_xy_yz_zx", ncomp: 6, data: &stress },
-        ];
-        if self.temperature.is_some() {
-            fields.push(VtkField { name: "temperature", ncomp: 1, data: &temperature });
-        }
-        write(&self.model.mesh, &fields, &[])
+        let (vm, p1, p3) = (self.node_values(Field::VonMises), self.node_values(Field::MaxPrincipal), self.node_values(Field::MinPrincipal));
+        result_vtu(&self.model.mesh, &self.u, &self.nodal, [&vm, &p1, &p3], self.temperature.as_deref(), self.plastic.as_deref())
     }
+}
+
+/// The `.vtu` of one result: displacement, `[von Mises, max principal, min principal]`, the six stresses and the optional
+/// temperature and plastic strain (what a solved and a superposed result share).
+pub(crate) fn result_vtu(mesh: &Mesh, u: &[f64], nodal: &[[f64; 6]], derived: [&[f64]; 3], temperature: Option<&[f64]>, plastic: Option<&[f64]>) -> Result<String, String> {
+    use fea_core::vtu::{pad3, write, Field as VtkField};
+    let disp = pad3(u, mesh.dim());
+    let stress: Vec<f64> = nodal.iter().flat_map(|s| s.iter().copied()).collect();
+    let mut fields = vec![
+        VtkField { name: "displacement", ncomp: 3, data: &disp },
+        VtkField { name: "von_mises", ncomp: 1, data: derived[0] },
+        VtkField { name: "max_principal", ncomp: 1, data: derived[1] },
+        VtkField { name: "min_principal", ncomp: 1, data: derived[2] },
+        VtkField { name: "stress_xx_yy_zz_xy_yz_zx", ncomp: 6, data: &stress },
+    ];
+    if let Some(t) = temperature {
+        fields.push(VtkField { name: "temperature", ncomp: 1, data: t });
+    }
+    if let Some(e) = plastic {
+        fields.push(VtkField { name: "plastic_strain", ncomp: 1, data: e });
+    }
+    write(mesh, &fields, &[])
 }
 
 // ----------------------------------------------------------------------------- name resolution
