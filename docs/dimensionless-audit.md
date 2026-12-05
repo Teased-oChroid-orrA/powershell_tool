@@ -362,8 +362,9 @@ failed on ubuntu CI at (k, s) = (2, 0.145) (the size of the miss was not logged)
 - The integrals (margin, capacity, fit pressure, torque) stay at 1e-11 or better; the pointwise peak, a Gauss-point value of a contact
   traction (`eccentric-bushing/AGENTS.md`: "pointwise values scatter"), moves by 1e-10 on macOS and by more than 1e-9 on ubuntu.
 - The ubuntu magnitude is unknown (the first run did not print it). The test therefore no longer asserts the peak: it asserts the
-  integrals at 1e-9 (they passed on all three CI platforms) and prints the peak ratio so a CI log records it. To close the question:
-  read that line in the ubuntu log; if it is below the loaded stage's Newton tolerance (`Tuning::friction`, `newton_tol` 1e-4) it is the
+  integrals at 1e-9 (they passed on all three CI platforms) and writes the peak ratio so a CI log records it. Correction (2026-12-05):
+  until then it used `eprintln!`, which libtest captures from a passing test, so no CI log held the line; it now writes to
+  `std::io::stderr()` directly. To close the question: read that line in the ubuntu log of that change or any later run; if it is below the loaded stage's Newton tolerance (`Tuning::friction`, `newton_tol` 1e-4) it is the
   convergence tolerance and a bound of 10x that is justified; if it is larger, look for a real dependence (an iteration-count flip that
   holds or releases an active set).
 
