@@ -501,7 +501,8 @@ fn the_reference_decompositions_fill_their_elements() {
 
 #[test]
 fn a_set_of_cases_is_solved_on_one_mesh_even_when_the_model_asks_for_adaptive_refinement() {
-    // Adaptive passes refine each case on its own result: the cases would mesh differently and nothing could be compared.
+    // Adaptive passes refine on the envelope of the cases' error estimates (`tests/case_adaptive.rs`): one mesh for all of them, so
+    // the cases can be compared.
     let mut p = templates::templates().remove(0).1;
     p.mesh.size = 1.0;
     p.mesh.adapt_passes = 2;
@@ -511,7 +512,7 @@ fn a_set_of_cases_is_solved_on_one_mesh_even_when_the_model_asks_for_adaptive_re
     p.cases[1].set_factor(1, 0.0);
     p.cases[2].set_factor(0, 0.0);
     let set = run(&p);
-    assert!(set.notes.iter().any(|n| n.contains("Adaptive refinement is off")), "{:?}", set.notes);
+    assert!(set.notes.iter().any(|n| n.contains("envelope of the error estimates")), "{:?}", set.notes);
     let first = &solved(&set, 0).model.mesh;
     assert!((1..3).all(|i| same_mesh(first, &solved(&set, i).model.mesh)));
     assert!(set.envelope(Field::VonMises, &[]).is_ok() && set.difference(1, 2, Field::VonMises).is_ok());
