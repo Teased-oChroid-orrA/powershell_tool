@@ -168,7 +168,7 @@ pub fn apply_op_native(step: &str, cache: &SolidCache, op: &SolidOp) -> Result<(
         }
         best.map(|(_, f, spot)| (f, spot)).ok_or_else(|| {
             let kinds: Vec<&str> = brep.faces_carrying(&points, 1e-6 * diag).into_iter().map(|f| solid_kernel::native_brep_cylinder::surface_name(&brep.faces[f].surface)).collect();
-            format!("face{face} is a {} face: the native hole and boss work on flat and cylindrical faces", kinds.first().copied().unwrap_or("curved"))
+            format!("face{face} is a {} face: the native hole and boss work on flat and cylindrical faces (the STEP reader takes cone, sphere and torus faces with one boundary only)", kinds.first().copied().unwrap_or("curved"))
         })
     };
     // A flat face by its plane, else a cylinder face by its surface.
@@ -181,7 +181,7 @@ pub fn apply_op_native(step: &str, cache: &SolidCache, op: &SolidOp) -> Result<(
     let result = match *op {
         SolidOp::Fillet { radius } => {
             positive(radius, "fillet radius")?;
-            brep.fillet_all_convex(radius / scale).map_err(|e| refusal("the edges cannot be filleted", step, cache, e))?
+            brep.fillet_all(radius / scale).map_err(|e| refusal("the edges cannot be filleted", step, cache, e))?
         }
         SolidOp::Hole { face, diameter } => {
             positive(diameter, "hole diameter")?;
