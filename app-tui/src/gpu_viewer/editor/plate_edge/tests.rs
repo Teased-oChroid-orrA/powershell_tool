@@ -41,6 +41,20 @@ fn it_opens_with_a_case_and_computes_the_allowables() {
 }
 
 #[test]
+fn governing_hero_uses_the_current_allowables_and_keeps_the_legacy_check_visible() {
+    let mut s = session();
+    wait(&mut s);
+    let modes = s.outcome.as_ref().unwrap().modes.as_ref().unwrap();
+    let row = &modes.rows[modes.governing.unwrap()];
+    let hero = s.workbench().unwrap().hero.unwrap();
+    assert_eq!(hero.title, row.label);
+    assert!(hero.value.contains("lbf"));
+    assert!(hero.footnote.contains("Legacy Fbru"));
+    s.commit_field(Field::Edge, "0.75");
+    assert_eq!(s.workbench().unwrap().hero.unwrap().title, "Computing allowables");
+}
+
+#[test]
 fn a_typed_value_reaches_the_calculation_and_undo_returns() {
     let mut s = session();
     wait(&mut s);
@@ -274,18 +288,23 @@ fn the_window_is_a_boxed_workbench_with_inputs_results_and_menus() {
     let mut s = session();
     wait(&mut s);
     assert!(s.has_workbench() && s.tree().is_empty() && s.inspector().is_empty() && s.ribbon().is_empty());
+    assert_eq!(s.initial_view(), Some(crate::gpu_viewer::controller::StandardView::Front));
+    assert_eq!(s.initial_style(), Some(crate::gpu_viewer::display::DisplayStyle::ShadedEdges));
+    assert!(s.initial_key_colours().is_some());
+    assert!(s.default_mesh_lines());
+    assert!(s.workbench().unwrap().model_hint.is_empty(), "the view has one bottom caption (HALF_MODEL / PIN_TRAVEL)");
     assert_eq!(s.menus().iter().map(|m| m.title.as_str()).collect::<Vec<_>>(), ["File", "Edit", "Run"]);
     let wb = s.workbench().unwrap();
     assert_eq!(wb.look, crate::gpu_viewer::ui::Look::Boxed);
     let ids = |cards: &[crate::gpu_viewer::editor::authoring::Card]| cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&wb.inputs), ["plate-edge-plate", "plate-edge-pin", "plate-edge-fit", "plate-edge-geometry", "plate-edge-mesh"]);
-    assert_eq!(ids(&wb.results), ["plate-edge-allowables", "plate-edge-shear", "plate-edge-check", "plate-edge-notes"]);
+    assert_eq!(ids(&wb.results), ["plate-edge-allowables", "plate-edge-shear", "plate-edge-check", "plate-edge-fe", "plate-edge-convergence", "plate-edge-notes"]);
     // Each switched card opens with its segmented control; the chosen segment is the input's value.
     for c in wb.inputs.iter().filter(|c| c.id != "plate-edge-geometry") {
         let DockItem::Segmented(seg) = &c.items[0] else { panic!("{} starts with a switch", c.id) };
         assert_eq!(seg.iter().filter(|e| e.checked == Some(true)).count(), 1, "{}", c.id);
     }
-    assert_eq!(wb.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Save case", "Report", "Run 2D", "Run 2D + 3D"]);
+    assert_eq!(wb.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Undo", "Redo", "Save case", "Report", "Evidence tables", "Run 2D + 3D", "Run 2D"]);
     assert!(wb.chips.iter().any(|(t, tone)| t.starts_with("Governing: ") && *tone == Tone::On), "{:?}", wb.chips);
     // Before a run: the plate, no plot, the 3D view and the strain field not offered, a hint line in the status.
     assert!(wb.under.is_empty() && wb.view_status.as_ref().is_some_and(|(t, _)| t.starts_with("Allowables only")));
@@ -325,9 +344,9 @@ fn the_picture_is_a_filled_plate_spanning_the_geometry_and_the_hole() {
     let mut s = session();
     let scene = s.scene().unwrap();
     let ext = |a: usize| scene.positions.iter().map(|p| p[a]).fold(f32::NEG_INFINITY, f32::max) - scene.positions.iter().map(|p| p[a]).fold(f32::INFINITY, f32::min);
-    eprintln!("tris {} positions {} extents {} {} {} samples range {:?}", scene.triangles.len() / 3, scene.positions.len(), ext(0), ext(1), ext(2), scene.range);
     assert!(scene.triangles.len() >= 3 * 100, "a graded plate has hundreds of faces, got {}", scene.triangles.len() / 3);
-    assert!(ext(2) > 0.0, "the plate has thickness");
+    // The picture is the 2D FE plane mesh seen face-on: it spans the framed region in the plane and has no depth.
+    assert!(ext(0) > 0.3 && ext(1) > 0.3 && ext(2) == 0.0, "extents {} {} {}", ext(0), ext(1), ext(2));
 }
 
 /// 2D plus the 3D solid end to end (about three minutes): the 3D line exists, is below plane strain (the recorded bracket),
@@ -438,17 +457,30 @@ fn the_picture_and_the_result_share_one_framing_on_the_hole_ligament_and_edge() 
 }
 
 #[test]
-fn the_picture_draws_the_pin_the_free_edge_and_the_planes_in_front_of_the_plate() {
+fn the_picture_mesh_is_the_plate_only_and_every_annotation_is_a_window_overlay() {
+    use crate::gpu_viewer::editor::authoring::OverlayKind;
+    use crate::gpu_viewer::editor::camera::Camera;
     let mut s = session();
     let scene = s.scene().unwrap();
     assert!(scene.validate().is_ok());
-    let code = |c: f32| scene.samples.iter().filter(|v| v[3] == c).count();
-    assert!(code(2.0) >= 3 * 40, "the pin half-disc: {} vertices", code(2.0));
-    assert!(code(3.0) >= 3 * 10, "the free edge, the planes and the edge dimension: {} vertices", code(3.0));
-    // Annotations sit in front of the plate (smaller scene z) and are the only vertices there.
-    let front = scene.positions.iter().filter(|p| p[2] < 0.0).count();
-    assert_eq!(front, code(2.0) + code(3.0));
-    assert_eq!(scene::KEY_LABELS, ["Plate", "Hole wall", "Pin", "Free edge, planes"]);
+    // Nothing but the plate is meshed (annotation triangles would show mesh lines through them): only the plate and hole-wall
+    // codes, all in the plate's plane.
+    assert!(scene.samples.iter().all(|v| v[3] == 0.0 || v[3] == 1.0), "only the plate and the hole wall are meshed");
+    assert!(scene.positions.iter().all(|p| p[2] == 0.0));
+    assert_eq!((scene.range, scene::KEY_LABELS), ([0.0, 3.0], ["Plate", "Hole wall", "Pin", "Free edge, planes"]));
+    // The window draws them instead: two dashed planes, the e dimension with a tick at each end, and the free edge.
+    let f = scene::Frame::of(&s.inputs);
+    let cam = Camera { yaw: 0.0, pitch: 0.0, zoom: 1.0, aspect: 1.5, pan: [0.0, 0.0] };
+    let size = [900.0, 600.0];
+    let ov = Authoring::overlay(&s, &cam, size);
+    let count = |k: OverlayKind| ov.iter().filter(|o| o.kind == k).count();
+    assert_eq!((count(OverlayKind::Dashes), count(OverlayKind::Line)), (2, 4));
+    let px = |y: f64| {
+        let (ndc, _) = cam.project(f.point(-f.e, y));
+        Camera::pixel(ndc, size[0], size[1])
+    };
+    let (lo, hi) = (px(-2.2 * f.d), px(2.2 * f.d));
+    assert!(ov.iter().any(|o| o.kind == OverlayKind::Line && (o.px[0] - lo[0]).abs() < 1e-3 && (o.px[1] - lo[1]).abs() < 1e-3 && (o.tip.unwrap()[1] - hi[1]).abs() < 1e-3), "the free edge line");
 }
 
 #[test]
@@ -629,9 +661,20 @@ fn the_result_draws_the_pin_at_its_travelled_position() {
     let offset = px(0.0)[0] - d.px[0];
     let want = px(0.0)[0] - px(-(0.5 * f.d - radius) - 0.1 * f.d)[0];
     assert!((offset - want).abs() < 1e-3 && offset > 0.0, "offset {offset} px, expected {want}");
-    // The picture before a run draws no travelled pin (its pin is in the scene), and the captions follow the state.
+    // The picture before a run draws one pin at its start, touching the loaded side of the hole, and the captions follow the state.
     let open = session();
-    assert!(Authoring::overlay(&open, &cam, size).iter().all(|o| o.kind != OverlayKind::Disc));
+    let before: Vec<_> = Authoring::overlay(&open, &cam, size).into_iter().filter(|o| o.kind == OverlayKind::Disc).collect();
+    assert_eq!(before.len(), 1, "one pin");
+    // The open case is the default one: its fit sets its own hole, so its own frame and pin, not those of the clearance case `s`.
+    let open_f = scene::Frame::of(&open.inputs);
+    let (open_r, open_c) = open_f.pin(open.inputs.pin_diameter());
+    let open_px = |x: f64| {
+        let (ndc, _) = cam.project(open_f.point(x, 0.0));
+        Camera::pixel(ndc, size[0], size[1])
+    };
+    assert!((before[0].px[0] - open_px(open_c)[0]).abs() < 1e-3 && before[0].px[0] > d.px[0], "at its start: {:?}", before[0].px);
+    let (drawn, want) = (before[0].tip.unwrap()[0] - before[0].px[0], open_px(open_c + open_r)[0] - open_px(open_c)[0]);
+    assert!((drawn - want).abs() < 1e-3, "the radius is the pin's: {drawn} px, expected {want}");
     let texts = |v: &[crate::gpu_viewer::editor::authoring::Overlay]| v.iter().filter(|o| o.kind == OverlayKind::Dimension).map(|o| o.text.clone()).collect::<Vec<_>>();
     assert!(texts(&Authoring::overlay(&s, &cam, size)).iter().any(|t| t == PIN_TRAVEL));
     assert!(!texts(&Authoring::overlay(&open, &cam, size)).iter().any(|t| t == PIN_TRAVEL));
