@@ -125,6 +125,17 @@ fn a_frictionless_plane_stress_fit_converges_on_the_one_penalty() {
     assert!((o.at_limit() / 3759.589 - 1.0).abs() < 0.005, "{} against the 3759.6 lbf the ladder's third rung gave", o.at_limit());
 }
 
+/// The 3D pin stage starts every load step from the extrapolated displacements. That moves the starting point only: the collapse
+/// load stays at the 3254.013 lbf of the plain start (1 layer / 18 around; measured 3254.014, 163 factorizations against 241).
+#[test]
+#[ignore = "a few seconds in release, minutes in debug"]
+fn the_extrapolated_3d_pin_stage_keeps_the_collapse_load() {
+    let o = try_run(Case { around: 18, ..case(0.0008) }, Idealisation::Solid { layers: 1, lock_z: false }, None).unwrap();
+    eprintln!("3D 1 layer / 18 around: {:.3} lbf in {} steps, {:.1} s, accounting {:?}", o.at_limit(), o.pts.len(), o.secs, o.accounting);
+    assert!(o.accounting.refusal().is_none());
+    assert!((o.at_limit() / 3254.013 - 1.0).abs() < 1e-4, "{} against the plain-start 3254.013", o.at_limit());
+}
+
 /// Original 3/36 reference for the advisory 3D fit. Later 5/6-layer and 4/72 measurements scatter beyond the 0.5 % gate;
 /// see the widened evidence table in `docs/plate-edge-workbench.md`.
 #[test]
