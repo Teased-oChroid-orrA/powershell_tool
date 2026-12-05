@@ -112,7 +112,7 @@ impl PlateEdgeSession {
             switches: Vec::new(),
             view_note: String::new(),
             model_title: title.join(" \u{b7} "),
-            model_hint: "Load toward free edge · geometry or solved plastic strain · FE results are advisory".into(),
+            model_hint: String::new(),
             hero: Some(self.governing_hero()),
             sketches: Vec::new(),
             results: self.result_cards(),
