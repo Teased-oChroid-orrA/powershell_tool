@@ -58,6 +58,30 @@ fn the_cases_share_one_adaptive_mesh_that_is_finer_than_the_first_pass_and_each_
         let h = &solved(&set, i).history;
         let best = h.iter().map(|x| x.zz_error).fold(f64::INFINITY, f64::min);
         assert!(h.len() >= 2 && best < h[0].zz_error, "case {i}: history {h:?}");
+        let mut q = p.clone();
+        q.active_case = i;
+        let direct = fea_problem::case_adapt::solve_on_mesh(&q, mesh).unwrap();
+        let actual = solved(&set, i);
+        let scale = direct.u.iter().fold(0.0f64, |m, u| m.max(u.abs())).max(1e-30);
+        let worst = actual.u.iter().zip(&direct.u).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+        assert!(worst <= 1e-11 * scale, "case {i}: shared factorization differs by {worst} of {scale}");
+    }
+}
+
+#[test]
+fn fixed_mesh_linear_cases_match_independent_solves() {
+    let p = plate(0);
+    let set = run(&p);
+    assert!(set.notes.is_empty());
+    let mesh = &solved(&set, 0).model.mesh;
+    for i in 0..p.cases.len() {
+        let mut q = p.clone();
+        q.active_case = i;
+        let direct = fea_problem::case_adapt::solve_on_mesh(&q, mesh).unwrap();
+        let actual = solved(&set, i);
+        let scale = direct.u.iter().fold(0.0f64, |m, u| m.max(u.abs())).max(1e-30);
+        let worst = actual.u.iter().zip(&direct.u).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+        assert!(worst <= 1e-11 * scale, "case {i}: shared factorization differs by {worst} of {scale}");
     }
 }
 
