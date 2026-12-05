@@ -750,7 +750,7 @@ impl Authoring for StackupSession {
         self.status = t;
     }
     fn title(&self) -> String {
-        format!("Bushing Stackup{}", if self.dirty { " *" } else { "" })
+        format!("Hole Perpendicularity & Alignment{}", if self.dirty { " *" } else { "" })
     }
     fn dirty(&self) -> bool {
         self.dirty

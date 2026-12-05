@@ -119,7 +119,7 @@ history if a discrepancy is ever suspected.
 
 ## Global Invariants
 
-- **New engineering workbenches open in native windows from the dashboard.** Owner preference (2026-10-28): do not ship a new workbench as a dashboard tile that only opens a terminal toolbox. Bushing Stackup has no terminal view or terminal transfer route.
+- **New engineering workbenches open in native windows from the dashboard.** Owner preference (2026-10-28): do not ship a new workbench as a dashboard tile that only opens a terminal toolbox. Hole Perpendicularity & Alignment (legacy internal ID: `bushing-stackup`) has no terminal view or terminal transfer route.
 
 - **Target environment (do not relax without discussion)**: Windows 10
   1809+ / Windows 11, `win-x64`. No internet access, no admin rights, no

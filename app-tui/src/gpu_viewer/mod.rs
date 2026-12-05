@@ -100,7 +100,7 @@ impl EditorKind {
             EditorKind::Members => "Member editor",
             EditorKind::Solid => "Solid editor",
             EditorKind::Bushing => "Bushing workbench",
-            EditorKind::BushingStackup => "Bushing stackup",
+            EditorKind::BushingStackup => "Hole Perpendicularity & Alignment",
             EditorKind::Eccentric => "Eccentric bushing workbench",
             EditorKind::FastenerHole => "Fastener hole workbench",
             EditorKind::PlateEdge => "Plate edge workbench",
