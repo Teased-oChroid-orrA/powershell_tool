@@ -30,6 +30,7 @@ pub mod native_brep_read;
 pub mod native_brep_drill;
 pub mod native_brep_cylinder;
 pub mod native_brep_fillet;
+pub mod native_brep_rim;
 pub mod geometry_bounds;
 mod geometry_distance;
 pub mod nurbs_surface_distance;

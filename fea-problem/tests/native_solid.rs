@@ -111,11 +111,12 @@ fn a_native_refusal_names_the_face_as_the_editor_does() {
     let (step, cache) = parts(&p);
     let (step, cache) = apply_op_native(&step, &cache, &SolidOp::Hole { face: top, diameter: 2.0 }).unwrap();
     p.geometry = Geometry::Solid { step: step.clone(), cache: Some(cache.clone()) };
-    // Every face with the through hole's rim is flat and normal to z: the fillet names one of them.
+    // The cube with a through hole is no polyhedron and not only rims: the fillet names an edge between two flat faces, by the
+    // editor's face numbers.
     let e = apply_op_native(&step, &cache, &SolidOp::Fillet { radius: 0.5 }).unwrap_err();
-    assert!(e.starts_with("the edges cannot be filleted: face") && e.contains("has a hole"), "{e}");
+    assert!(e.starts_with("the edges cannot be filleted: edge") && e.contains("(flat) and face"), "{e}");
     let (_, n) = flat_face(&cache, named(&e)).unwrap();
-    assert!((n[2].abs() - 1.0).abs() < 1e-9, "{e}: {n:?}");
+    assert!((0..3).map(|k| n[k].abs()).fold(0.0, f64::max) > 1. - 1e-9, "{e}: {n:?}");
     // A hole across the first one's axis meets its wall, the only curved face, in a curve that cuts across the wall's seam.
     let side = face_with_normal(&p, [1., 0., 0.]);
     let e = apply_op_native(&step, &cache, &SolidOp::Hole { face: side, diameter: 1.0 }).unwrap_err();
@@ -218,4 +219,22 @@ fn the_editor_drills_and_builds_on_a_cylinder_face() {
     let want = PI * 100. * 20. + boss;
     let v = solid_surface(&p).unwrap().volume();
     assert!((v / want - 1.).abs() < 3e-3, "{v} vs {want}");
+}
+
+/// Every edge of a rod, through the editor: the rims of a R10 x 20 cylinder rounded by 1.5 (Pappus).
+#[test]
+fn the_editor_rounds_the_rims_of_a_cylinder() {
+    let text = NativeBrep::cylinder_z([0., 0., 0.], 10., 20.).unwrap().to_step_text();
+    let mut p = Problem::from_step("Rod", &text).unwrap();
+    p.apply_solid_op(&SolidOp::Fillet { radius: 1.5 }).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.edge_names().len(), 5, "side, two caps, two fillets");
+    let (r, rho) = (10.0f64, 1.5f64);
+    let corner = 2. * PI * (rho * rho * (r - rho / 2.) - PI * rho * rho / 4. * (r - rho + 4. * rho / (3. * PI)));
+    let want = PI * r * r * 20. - 2. * corner;
+    // the editor tessellates at a thousandth of the diagonal: the inscribed polygon of the R10 rod is 4 s / 3 R = 0.3 % small
+    let v = solid_surface(&p).unwrap().volume();
+    assert!(v < want && (v / want - 1.).abs() < 5e-3, "{v} vs {want}");
+    // a fillet as large as the radius says why
+    let e = Problem::from_step("Rod", &text).unwrap().apply_solid_op(&SolidOp::Fillet { radius: 10.0 }).unwrap_err();
+    assert!(e.contains("too big"), "{e}");
 }
