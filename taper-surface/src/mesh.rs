@@ -132,7 +132,7 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
     }
 }
 
-fn find(parent: &mut Vec<usize>, i: usize) -> usize {
+fn find(parent: &mut [usize], i: usize) -> usize {
     let mut r = i;
     while parent[r] != r {
         r = parent[r];
@@ -451,8 +451,8 @@ impl Builder<'_> {
             end_speed(curve_of(&geo, s), s != at)
         };
         let uv_of = |b: [f64; 3]| [b[1], b[2]];
-        for s in 0..3 {
-            if !open[s] {
+        for (s, &is_open) in open.iter().enumerate().take(3) {
+            if !is_open {
                 continue;
             }
             let (i, j, k) = (s, (s + 1) % 3, (s + 2) % 3);

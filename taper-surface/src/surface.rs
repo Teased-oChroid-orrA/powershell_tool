@@ -174,15 +174,15 @@ impl Geo {
 
     fn inside_tri(p: &[V3; 3], e: &[Reversible; 3], b: [f64; 3]) -> V3 {
         let mut out = add(add(scale(p[0], b[0]), scale(p[1], b[1])), scale(p[2], b[2]));
-        for k in 0..3 {
-            if e[k].curve.is_line() {
+        for (k, edge) in e.iter().enumerate() {
+            if edge.curve.is_line() {
                 continue;
             }
             let (i, j) = (k, (k + 1) % 3);
             let w = b[i] + b[j];
             if w > 1e-12 {
                 let s = (b[j] / w).clamp(0.0, 1.0);
-                let bulge = sub(e[k].eval(s), lerp(p[i], p[j], s));
+                let bulge = sub(edge.eval(s), lerp(p[i], p[j], s));
                 out = add(out, scale(bulge, w * w));
             }
         }

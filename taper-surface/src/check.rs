@@ -189,7 +189,8 @@ pub fn check(project: &Project) -> Vec<Issue> {
                 continue;
             }
             let w = warp(&[v[0], v[1], v[2], v[3]]);
-            if w > eps.max(1e-4 * project.unit.mm().recip() * 25.4) {
+            // Report warp of 0.0001 in (0.00254 mm) or more.
+            if w > eps.max(1e-4 * 25.4 / project.unit.mm()) {
                 let c = scale(add(add(v[0], v[1]), add(v[2], v[3])), 0.25);
                 let (d13, d24) = (mid(v[0], v[2]), mid(v[1], v[3]));
                 let rule = match p.rule {

@@ -66,12 +66,12 @@ impl Topology {
         let mut twin_list = Vec::with_capacity(m.faces.len() * 3);
         let mut open = vec![false; m.verts.len()];
         for (f, face) in m.faces.iter().enumerate() {
-            for k in 0..3 {
+            for (k, slot) in twins[f].iter_mut().enumerate() {
                 let e = key(face.v[k], face.v[(k + 1) % 3]);
                 let all = &edges[&e];
                 let start = twin_list.len() as u32;
                 twin_list.extend(all.iter().copied().filter(|h| h.0 != f as u32));
-                twins[f][k] = (start, twin_list.len() as u32);
+                *slot = (start, twin_list.len() as u32);
                 if all.len() != 2 {
                     open[e.0 as usize] = true;
                     open[e.1 as usize] = true;

@@ -1,41 +1,11 @@
 //! The distance engine against answers known in closed form.
 
+mod common;
+
+use common::*;
 use taper_surface::geodesic::{solve, Source};
-use taper_surface::mesh::{Mesh, Options};
-use taper_surface::project::{Node, Patch, Project, Rule};
-use taper_surface::topology::Topology;
-use taper_surface::v3::{dist, V3};
-
-fn project(nodes: &[[f64; 3]], patches: &[&[usize]]) -> Project {
-    Project {
-        nodes: nodes.iter().enumerate().map(|(i, p)| Node::new(i.to_string(), p[0], p[1], p[2])).collect(),
-        patches: patches.iter().enumerate().map(|(i, p)| Patch { id: format!("P{i}"), nodes: p.iter().map(usize::to_string).collect(), rule: Rule::Ruled }).collect(),
-        ..Default::default()
-    }
-}
-
-fn mesh(p: &Project, divisions: f64) -> (Mesh, Topology) {
-    let m = Mesh::build(p, Options { divisions, margin: 0.0, max_faces: 20_000 }).unwrap();
-    let t = Topology::new(&m);
-    (m, t)
-}
-
-/// A face containing `p`.
-fn face_at(m: &Mesh, p: V3) -> usize {
-    (0..m.faces.len())
-        .min_by(|&a, &b| off(m, a, p).total_cmp(&off(m, b, p)))
-        .unwrap()
-}
-
-fn off(m: &Mesh, f: usize, p: V3) -> f64 {
-    let [a, b, c] = m.faces[f].v.map(|i| m.verts[i as usize]);
-    let area = |x: V3, y: V3, z: V3| taper_surface::v3::norm(taper_surface::v3::cross(taper_surface::v3::sub(y, x), taper_surface::v3::sub(z, x)));
-    let whole = area(a, b, c);
-    (area(p, b, c) + area(a, p, c) + area(a, b, p) - whole) / whole + {
-        let n = m.normal(f);
-        taper_surface::v3::dot(taper_surface::v3::sub(p, a), n).abs()
-    }
-}
+use taper_surface::project::Project;
+use taper_surface::v3::dist;
 
 fn square() -> Project {
     project(&[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 6.0, 0.0], [0.0, 6.0, 0.0]], &[&[0, 1, 2, 3]])
@@ -98,14 +68,7 @@ fn flat_distance_from_a_line_has_both_sides() {
     let p = square();
     let (m, t) = mesh(&p, 14.0);
     // The bottom edge as a source, in mesh pieces.
-    let run = m.edge_run(0, 1).unwrap();
-    let pieces = run
-        .windows(2)
-        .map(|w| {
-            let f = (0..m.faces.len()).find(|&f| m.faces[f].v.contains(&w[0]) && m.faces[f].v.contains(&w[1])).unwrap();
-            taper_surface::geodesic::Piece { face: f, a: m.verts[w[0] as usize], b: m.verts[w[1] as usize] }
-        })
-        .collect();
+    let pieces = run(&m, 0, 1);
     let field = solve(&m, &t, &Source { pieces }, f64::INFINITY).unwrap();
     let mut worst: f64 = 0.0;
     for f in 0..m.faces.len() {

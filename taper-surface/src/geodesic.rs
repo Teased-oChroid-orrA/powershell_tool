@@ -424,10 +424,8 @@ impl<'a> Engine<'a> {
         };
         if to_right {
             // Edge from b to the apex.
-            let from = x0.max(xc.min(x1));
             let near_apex = if xc >= x0 - tol { 1.0 } else { hit(x0, b, c) };
             let near_b = hit(x1, b, c);
-            let _ = from;
             let len = (c[0] - b[0]).hypot(c[1] - b[1]);
             let (lo, hi) = (near_b.min(near_apex), near_b.max(near_apex));
             self.across(f, &fr, (k + 1) % 3, wave, lo * len, hi * len, side, Via::Window(id));
@@ -486,14 +484,14 @@ impl<'a> Engine<'a> {
         let item = self.hold(Held { piece: Piece { face: f, a: p, b: p }, sector, side });
         let seen = |d: V3| sector.is_none_or(|(u, w)| dot(cross(u, d), s.normal) >= -1e-9 * norm(d) && dot(cross(d, w), s.normal) >= -1e-9 * norm(d));
         let v = self.mesh.faces[f].v;
-        for i in 0..3 {
-            let q = self.mesh.verts[v[i] as usize];
+        for corner in v {
+            let q = self.mesh.verts[corner as usize];
             if seen(sub(q, p)) {
                 let d = dist(p, q);
                 if d > self.eps {
-                    self.lower(v[i] as usize, d, side, f, Via::Source(item), true);
+                    self.lower(corner as usize, d, side, f, Via::Source(item), true);
                 } else {
-                    self.field.vertex[v[i] as usize] = Vertex { d: 0.0, side: 0, face: f as u32, via: Via::Source(item) };
+                    self.field.vertex[corner as usize] = Vertex { d: 0.0, side: 0, face: f as u32, via: Via::Source(item) };
                 }
             }
         }
@@ -524,15 +522,15 @@ impl<'a> Engine<'a> {
         let normal = self.mesh.normal(f);
         let along = unit(sub(piece.b, piece.a));
         let v = self.mesh.faces[f].v;
-        for i in 0..3 {
-            let q = self.mesh.verts[v[i] as usize];
+        for corner in v {
+            let q = self.mesh.verts[corner as usize];
             let t = segment_param(q, piece.a, piece.b);
             let d = dist(q, lerp(piece.a, piece.b, t));
             let side = side_of(normal, along, sub(q, piece.a), self.eps);
             if d <= self.eps {
-                self.field.vertex[v[i] as usize] = Vertex { d: 0.0, side: 0, face: f as u32, via: Via::Source(item) };
+                self.field.vertex[corner as usize] = Vertex { d: 0.0, side: 0, face: f as u32, via: Via::Source(item) };
             } else if t > 1e-12 && t < 1.0 - 1e-12 {
-                self.lower(v[i] as usize, d, side, f, Via::Source(item), true);
+                self.lower(corner as usize, d, side, f, Via::Source(item), true);
             }
         }
         for k in 0..3 {
@@ -584,8 +582,19 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        // Point waves from the ends and corners of the line, split into its two sides.
-        let closed_run = pieces.len() > 2 && dist(pieces[0].a, pieces[pieces.len() - 1].b) <= self.eps;
+        // A source may be several separate runs (a plane cut through two walls).
+        let mut first = 0;
+        for i in 1..=pieces.len() {
+            if i == pieces.len() || dist(pieces[i - 1].b, pieces[i].a) > 1e-8 * self.topo.size {
+                self.corners(&pieces[first..i]);
+                first = i;
+            }
+        }
+    }
+
+    /// Point waves from the ends and corners of one run, split into its two sides.
+    fn corners(&mut self, pieces: &[Piece]) {
+        let closed_run = pieces.len() > 2 && dist(pieces[0].a, pieces[pieces.len() - 1].b) <= 1e-8 * self.topo.size;
         for i in 0..=pieces.len() {
             if closed_run && i == pieces.len() {
                 break;
@@ -599,13 +608,8 @@ impl<'a> Engine<'a> {
             };
             let (around, closed) = sectors(self.mesh, self.topo, face, q);
             let total: f64 = around.iter().map(|s| s.span).sum();
-            let angle = |toward: V3| around.iter().find_map(|s| {
-                let d = sub(toward, q);
-                let flat = sub(d, scale(s.normal, dot(d, s.normal)));
-                (norm(sub(d, flat)) <= 1e-6 * norm(d)).then(|| s.angle_of(unit(flat))).flatten()
-            });
-            let out = after.and_then(|a| angle(a.b));
-            let back = before.and_then(|b| angle(b.a));
+            let out = after.and_then(|a| angle_toward(&around, sub(a.b, q)));
+            let back = before.and_then(|b| angle_toward(&around, sub(b.a, q)));
             let (out, back) = match (out, back) {
                 (Some(o), Some(b)) => (o, b),
                 (Some(o), None) => (o, wrap(o + 0.5 * total, total, closed)),
@@ -614,8 +618,7 @@ impl<'a> Engine<'a> {
             };
             // Left of the run: counter-clockwise from the way out to the way back.
             let spans: Vec<(f64, f64, i8)> = if out <= back {
-                let right = if closed { vec![(back, total, -1), (0.0, out, -1)] } else { vec![(back, total, -1), (0.0, out, -1)] };
-                std::iter::once((out, back, 1)).chain(right).collect()
+                vec![(out, back, 1), (back, total, -1), (0.0, out, -1)]
             } else {
                 vec![(out, total, 1), (0.0, back, 1), (back, out, -1)]
             };
@@ -641,6 +644,51 @@ fn wrap(a: f64, total: f64, closed: bool) -> f64 {
     } else {
         a
     }
+}
+
+/// The direction carrying straight on through `q`, a point of face `face` reached from direction `back`: half
+/// the surface angle at `q` on either side. `None` at the edge of the mesh or where three faces meet.
+pub(crate) fn straight_on(mesh: &Mesh, topo: &Topology, face: usize, q: V3, back: V3) -> Option<(usize, V3)> {
+    let (around, closed) = sectors(mesh, topo, face, q);
+    let total: f64 = around.iter().map(|s| s.span).sum();
+    let at_vertex = mesh.faces[face].v.iter().any(|&v| dist(mesh.verts[v as usize], q) <= 1e-9 * topo.size);
+    if !at_vertex && around.len() > 2 {
+        return None;
+    }
+    let back = angle_toward(&around, back)?;
+    let angle = if closed {
+        let a = back + 0.5 * total;
+        if a >= total { a - total } else { a }
+    } else if back + std::f64::consts::PI <= total + 1e-7 {
+        (back + std::f64::consts::PI).min(total)
+    } else if back - std::f64::consts::PI >= -1e-7 {
+        (back - std::f64::consts::PI).max(0.0)
+    } else {
+        return None;
+    };
+    // Of two faces sharing a direction, the one the ray actually enters.
+    around.iter().filter(|s| angle >= s.from - 1e-7 && angle <= s.from + s.span + 1e-7).map(|s| (s.face, s.direction(angle))).max_by(|x, y| enters(mesh, x.0, q, x.1).total_cmp(&enters(mesh, y.0, q, y.1)))
+}
+
+/// How far a ray from `q` along `d` runs inside face `f`.
+fn enters(mesh: &Mesh, f: usize, q: V3, d: V3) -> f64 {
+    let v = mesh.faces[f].v.map(|i| mesh.verts[i as usize]);
+    let n = mesh.normal(f);
+    (0..3)
+        .filter_map(|k| {
+            let inward = unit(cross(n, sub(v[(k + 1) % 3], v[k])));
+            let toward = dot(d, inward);
+            (toward < -1e-12).then(|| dot(sub(q, v[k]), inward).max(0.0) / -toward)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The developed angle of the direction `d` (in the plane of one of the faces) around a point.
+fn angle_toward(around: &[Sector], d: V3) -> Option<f64> {
+    around.iter().find_map(|s| {
+        let flat = sub(d, scale(s.normal, dot(d, s.normal)));
+        (norm(sub(d, flat)) <= 1e-6 * norm(d)).then(|| s.angle_of(unit(flat))).flatten()
+    })
 }
 
 fn side_of(normal: V3, along: V3, to: V3, eps: f64) -> i8 {
@@ -784,7 +832,6 @@ impl Field {
                 }
             }
         }
-        let _ = f;
         out.reverse();
         out
     }
