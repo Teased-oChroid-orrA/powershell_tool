@@ -264,6 +264,35 @@ impl NativeBrep {
         })
     }
 
+    /// Where the line through `point` along `direction` meets cylinder face `face` going into the material (`into`) or out of it:
+    /// the point, the tool axis (the unit direction), and the tool's x direction (the cylinder's axis across the tool).
+    pub(crate) fn cylinder_start_along(&self, face: usize, point: V3, direction: V3, into: bool) -> Result<(V3, V3, V3), String> {
+        let host = Host::of(&self.faces[face]).ok_or("internal: not a cylinder face")?;
+        let d = mul(direction, 1.0 / norm(direction));
+        let probe = Tool { base: point, axis: d, radius: 0.0, length: 0.0 };
+        let roots = host.axis_roots(&probe).ok_or_else(|| format!("the line along the given direction misses cylinder face {face} or runs parallel to its axis: not supported by the native modeller"))?;
+        let mut best: Option<(f64, V3)> = None;
+        for t in roots {
+            let p = add(point, mul(d, t));
+            let w = sub(p, host.origin);
+            let radial = sub(w, mul(host.axis, dot(w, host.axis)));
+            let u = mul(radial, 1.0 / norm(radial));
+            let n = if host.convex { u } else { mul(u, -1.0) };
+            let c = dot(d, n);
+            if (into && c < -1e-9) || (!into && c > 1e-9) {
+                if best.map_or(true, |b| t.abs() < b.0.abs()) {
+                    best = Some((t, p));
+                }
+            }
+        }
+        let (_, p0) = best.ok_or_else(|| format!("the line along the given direction does not {} the material of cylinder face {face}", if into { "enter" } else { "leave" }))?;
+        let across = sub(host.axis, mul(d, dot(host.axis, d)));
+        if norm(across) < 1e-6 {
+            return Err("the tool's axis is parallel to the cylinder's: not supported by the native modeller".into());
+        }
+        Ok((p0, d, mul(across, 1.0 / norm(across))))
+    }
+
     /// The point of cylinder face `face` on the radial line through `centre` and its outward unit normal there.
     pub(crate) fn cylinder_start(&self, face: usize, centre: V3) -> Result<(V3, V3, V3), String> {
         let host = Host::of(&self.faces[face]).ok_or("internal: not a cylinder face")?;

@@ -261,3 +261,37 @@ fn an_axial_hole_through_a_cross_bore_crosses_its_wall_off_centre() {
         within(s.signed_volume_mm3, cross_bore_volume() - (PI * a * a * 30. - chord_in_bore), 2e-3, &format!("hole {y0} off the bore's axis"));
     }
 }
+
+#[test]
+fn a_chordal_hole_across_a_rod_off_its_axis_removes_the_chord_volume() {
+    // R10 x 20 rod (axis z), a R2 hole along -x through the line y = 4, z = 10: entering at x = +9.17, leaving at x = -9.17
+    let (b, side) = cylinder(1.);
+    let (big, r, m) = (10.0f64, 2.0f64, 4.0f64);
+    let h = b.drill_along(side, [20., m, 10.], Some([-1., 0., 0.]), r, None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((h.faces.len(), h.faces[side].holes.len()), (b.faces.len() + 1, 2));
+    let s = sample_k(&h, 1.).unwrap_or_else(|e| panic!("the chordal hole does not read: {e}"));
+    // the tool's disk in (y, z), the rod's chord along x at lateral offset y: 2 sqrt(R^2 - y^2)
+    let removed = simpson(|u: f64| 2. * (big * big - (m + r * u.sin()).powi(2)).sqrt() * 2. * r * u.cos() * r * u.cos(), -PI / 2., PI / 2., 4000);
+    within(s.signed_volume_mm3, PI * 100. * 20. - removed, 1e-3, "chordal through hole");
+    // a hole whose line runs along the rod's axis or misses it is refused by name
+    let e = b.drill_along(side, [20., m, 10.], Some([0., 0., 1.]), r, None).unwrap_err();
+    assert!(e.contains("parallel") || e.contains("misses"), "{e}");
+    let e = b.drill_along(side, [20., 11., 10.], Some([-1., 0., 0.]), r, None).unwrap_err();
+    assert!(e.contains("misses"), "{e}");
+    // a boss along -x through the same line stands where the line leaves the rod (x = -9.17), not where it enters
+    let boss = b.boss_along(side, [20., m, 10.], Some([-1., 0., 0.]), r, 3.).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(boss.faces.len(), b.faces.len() + 2);
+    assert!(boss.vertices.iter().any(|v| v[0] < -9.0 && (v[1] - m).abs() < 2.0 + 1e-9), "the boss is on the far side");
+    // a line that never leaves the material: a flat end cap's normal is not a chord direction of the side
+    let e = b.boss_along(side, [0., 0., 10.], Some([0., 0., 1.]), r, 3.).unwrap_err();
+    assert!(e.contains("parallel") || e.contains("misses"), "{e}");
+}
+
+#[test]
+fn a_hole_or_boss_on_a_cone_is_refused_naming_the_reader() {
+    let b = NativeBrep::lathe(&[[0., 0.], [6., 0.], [2., 10.], [0., 10.]]).unwrap();
+    let side = b.faces.iter().position(|f| matches!(f.surface, Surface::Cone { .. })).expect("the cone");
+    for e in [b.drill(side, [0., 4., 5.], 0.8, Some(1.)).unwrap_err(), b.boss(side, [0., 4., 5.], 0.8, 1.).unwrap_err()] {
+        assert!(e.contains("conical face") && e.contains("one boundary only"), "{e}");
+    }
+}
