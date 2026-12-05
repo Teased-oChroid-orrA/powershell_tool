@@ -86,8 +86,16 @@ superposition against a direct solve, load scaling, unsupported modes, nonlinear
 Evidence on 2026-12-04: `cargo test -p fea-problem --test case_adaptive` passed 9 tests; the debug dependent run
 (`fea-core`, `fea-problem`, `app-tui`, `lug-solver`, `eccentric-bushing`, `bushing-solver`, `edge-check`,
 `fastened-joint-solver`, `pressure-vessel-solver`, `--no-fail-fast`) passed 3,090 tests with 147 ignored.
+## Follow-up 3: linear-case factorization reuse (2026-12-04)
+For structural 2D sketch case sets with identical supports and no plasticity, contact, bushings, fasteners or ties,
+`case_adapt` assembles each load and calls the kernel's existing `Model::solve_static_many` on the common mesh.
+The returned displacement and reactions pass through the same per-case recovery and checks as an independent solve.
+This applies to both fixed meshes and every common adaptive pass. Different supports or an ineligible model retain
+independent solves. The first case owns the shared factorization time; subsequent cases report zero factorization time.
+`tests/case_adaptive.rs` compares every shared solution with an independent solve on the same mesh to 1e-11 relative
+displacement. `cargo test -p fea-problem --no-fail-fast`: 344 passed, 15 ignored (2026-12-04, macOS debug).
 
 ## Limits (stated)
-- Each case is a separate solve (no factorisation reuse across cases yet); nonlinear combinations are solved one after another.
+- Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.
 - The envelope is over the listed results (cases and combinations as discrete members), not over a continuous load range.
