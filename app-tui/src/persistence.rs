@@ -8,16 +8,25 @@ use std::{
 /// Stage beside the destination so the final rename stays on the same filesystem.
 /// Keep the previous complete file; never truncate the live file on a failed write.
 pub fn write(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> io::Result<()> {
-    let path = path.as_ref();
+    replace(path.as_ref(), data.as_ref(), true)
+}
+
+/// The same atomic replacement without keeping the previous file, for output derived from a model (running the export again
+/// remakes it) whose backups would collide: `envelope.csv` and `envelope.vtu` share a backup name.
+pub fn write_derived(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> io::Result<()> {
+    replace(path.as_ref(), data.as_ref(), false)
+}
+
+fn replace(path: &Path, data: &[u8], keep_previous: bool) -> io::Result<()> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let mut staged = tempfile::NamedTempFile::new_in(dir)?;
-    staged.write_all(data.as_ref())?;
+    staged.write_all(data)?;
     staged.as_file().sync_all()?;
-    if path.exists() {
+    if keep_previous && path.exists() {
         let old = std::fs::read(path)?;
         let mut backup = tempfile::NamedTempFile::new_in(dir)?;
         backup.write_all(&old)?;

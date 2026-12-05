@@ -422,5 +422,74 @@ fn applying_the_section_card_unchanged_keeps_the_line_of_a_plane_model() {
     assert!(before.len() > 10, "the line crosses the bar");
     s.do_action(SolidAction::OpenCard(CardForm::Section));
     s.do_action(SolidAction::CardApply);
-    assert_eq!(line_plot(&s).series[0].points, before, "line {:?}", s.mc.section.line);
+    // down the middle of the 12 x 2 bar, as the card said, not along the plane axes of a solid's cut
+    assert_eq!(s.mc.section.line, Some([6.0, 0.0, 6.0, 2.0]));
+    assert_eq!(line_plot(&s).series[0].points, before);
+}
+
+#[test]
+fn the_line_plot_breaks_where_the_line_leaves_the_material() {
+    let mut s = SolidSession::new(plate_cases(), temp("gap"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    // the default line of this plane model runs down its middle, through the bore
+    let plot = line_plot(&s);
+    assert_eq!(plot.series.len(), 2, "a stretch on each side of the bore");
+    assert!(plot.series[0].label == plot.series[1].label && plot.series[0].color == plot.series[1].color);
+    let step = plot.series[0].points[1][0] - plot.series[0].points[0][0];
+    let gap = plot.series[1].points[0][0] - plot.series[0].points.last().unwrap()[0];
+    assert!(gap > 3.0 * step, "gap {gap} against a sample step {step}");
+}
+
+#[test]
+fn another_model_starts_without_the_probe_and_cut_of_the_one_before() {
+    let mut s = SolidSession::new(block_cases(), temp("forget-places"));
+    s.mc.section.position = Some(1.0);
+    s.mc.section.line = Some([0.5, 0.25, 2.0, 0.25]);
+    s.mc.probe = Some(ProbeAt::Point([1.0, 0.5, 0.25]));
+    s.mc.plotted.insert(1);
+    s.do_action(SolidAction::OpenTemplate(0));
+    assert_eq!((s.mc.section.position, s.mc.section.line, s.mc.probe, s.mc.plotted.len()), (None, None, None, 0));
+}
+
+#[test]
+fn the_case_set_is_written_beside_the_model_with_the_probe_and_the_line_shown() {
+    let path = temp("export");
+    let dir = path.with_file_name("model-load-cases");
+    let mut s = SolidSession::new(bar_cases(), path);
+    // before a solve the command says what is missing and writes nothing
+    assert!(s.multi_export_availability().is_err_and(|e| e.contains("solve all load cases")));
+    s.do_action(SolidAction::Multi(MultiAct::Export));
+    assert!(s.status.starts_with("Cannot export") && !dir.exists(), "{}", s.status);
+    all_solved(&mut s);
+    let offered = |s: &SolidSession| card_items(s).into_iter().any(|i| matches!(i, DockItem::Pills(p) if p.iter().any(|p| p.text == "Export results")));
+    assert!(offered(&s));
+    assert!(s.model_items().iter().any(|i| matches!(i, crate::gpu_viewer::menu::Item::Entry(e) if e.label.starts_with("Export load cases") && e.enabled)));
+    s.mc.section.line = Some([2.0, 1.0, 10.0, 1.0]);
+    s.mc.probe = Some(ProbeAt::Point([6.0, 1.0, 0.0]));
+    s.do_action(SolidAction::Multi(MultiAct::Export));
+    assert!(s.status.starts_with("Wrote"), "{}", s.status);
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let profile = read("profile.csv");
+    let rows: Vec<Vec<&str>> = profile.lines().skip(1).map(|l| l.split(',').collect()).collect();
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    let plot = line_plot(&s).series[0].points.clone();
+    assert_eq!(rows.len(), 2 * super::multi::PROFILE_SAMPLES, "two results (the model as set up and the pull)");
+    let first: f64 = rows[0][3].parse().unwrap();
+    assert_eq!(first, 2.0, "the profile starts where the chosen line does: {}", profile.lines().nth(1).unwrap());
+    assert_eq!(plot.len(), super::multi::PROFILE_SAMPLES);
+    assert!(read("probe.csv").lines().count() == 3 && read("report.txt").contains("profile.csv"));
+    // a second export replaces the files and leaves no backup copies in the folder
+    let names = || {
+        let mut v: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    let before = names();
+    s.do_action(SolidAction::Multi(MultiAct::Export));
+    assert_eq!(names(), before);
+    assert!(before.iter().all(|n| !n.contains("previous")), "{before:?}");
+    // an edit makes the results stale: no export, and the pill goes
+    s.edit(|p| p.mesh.size *= 0.5);
+    assert!(!offered(&s) && s.multi_export_availability().is_err_and(|e| e.contains("changed")));
 }

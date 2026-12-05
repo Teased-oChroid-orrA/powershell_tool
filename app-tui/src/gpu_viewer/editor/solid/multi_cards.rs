@@ -85,6 +85,9 @@ impl SolidSession {
         let available = self.multi_availability();
         let solve = Pill::new(if m.worker.is_running() { "Solving..." } else { "Solve all cases" }, if available.is_ok() { Tone::On } else { Tone::Dim }, available.clone().ok().map(|_| ui(MultiAct::SolveAll)), false);
         let mut pills = vec![solve];
+        if set.is_some_and(|s| s.mesh().is_some()) {
+            pills.push(Pill::new("Export results", Tone::Normal, Some(ui(MultiAct::Export)), false));
+        }
         if self.current_solution().is_some() && m.show {
             pills.push(Pill::new("Show single result", Tone::Normal, Some(ui(MultiAct::ShowSingle)), false));
         }
@@ -296,10 +299,12 @@ impl SolidSession {
 
     fn section_tab(&self, set: &CaseSet) -> Vec<DockItem> {
         let m = &self.mc;
-        let solid = set.mesh().is_some_and(|mesh| mesh.dim() == 3);
+        let solid = self.problem.analysis_dim() == 3;
         let len = self.problem.units.length();
+        let open = Some(card_ui(SolidAction::OpenCard(CardForm::Section)));
+        let ends = |l: [f64; 4]| format!("({}, {}) to ({}, {})", fmt(l[0]), fmt(l[1]), fmt(l[2]), fmt(l[3]));
         let mut out = Vec::new();
-        let (a, b, line) = if solid {
+        if solid {
             out.push(DockItem::Segmented(vec![
                 seg("x", m.section.axis == SectionAxis::X, MultiAct::SectionAxis(SectionAxis::X)),
                 seg("y", m.section.axis == SectionAxis::Y, MultiAct::SectionAxis(SectionAxis::Y)),
@@ -307,29 +312,23 @@ impl SolidSession {
                 seg("Custom", m.section.axis == SectionAxis::Custom, MultiAct::SectionAxis(SectionAxis::Custom)),
             ]));
             let Some(plane) = self.section_plane() else { return out };
-            let open = Some(card_ui(SolidAction::OpenCard(CardForm::Section)));
             out.push(DockItem::field("Position", format!("{} {len}", fmt(plane.normal.iter().zip(plane.origin).map(|(n, o)| n * o).sum::<f64>())), Tone::Normal, open, false));
             out.push(DockItem::field("Normal", format!("{}, {}, {}", fmt(plane.normal[0]), fmt(plane.normal[1]), fmt(plane.normal[2])), Tone::Normal, open, false));
             out.push(DockItem::text("The side of the model in front of the plane is cut away and the cut face carries the shown result.", Tone::Dim));
-            let Some(l) = self.section_line(&plane) else { return out };
-            out.push(DockItem::field("Line in the plane", format!("({}, {}) to ({}, {})", fmt(l[0]), fmt(l[1]), fmt(l[2]), fmt(l[3])), Tone::Normal, open, false));
-            (plane.point(l[0], l[1]), plane.point(l[2], l[3]), l)
         } else {
             out.push(DockItem::text("A plane model has no cut face: read it along a line.", Tone::Dim));
-            let l = m.section.line.unwrap_or_else(|| {
-                let (lo, hi) = m.bbox.unwrap_or(([0.0; 3], [1.0; 3]));
-                [0.5 * (lo[0] + hi[0]), lo[1], 0.5 * (lo[0] + hi[0]), hi[1]]
-            });
-            out.push(DockItem::field("Line", format!("({}, {}) to ({}, {})", fmt(l[0]), fmt(l[1]), fmt(l[2]), fmt(l[3])), Tone::Normal, Some(card_ui(SolidAction::OpenCard(CardForm::Section))), false));
-            ([l[0], l[1], 0.0], [l[2], l[3], 0.0], l)
-        };
-        let _ = line;
+        }
+        let Some((a, b, line)) = self.profile_line() else { return out };
+        out.push(DockItem::field(if solid { "Line in the plane" } else { "Line" }, ends(line), Tone::Normal, open, false));
         let plotted: Vec<usize> = if m.plotted.is_empty() { vec![m.entry.min(set.entries.len().saturating_sub(1))] } else { m.plotted.iter().copied().collect() };
         let series: Vec<Series> = plotted
             .iter()
             .enumerate()
             .filter(|(_, e)| set.entries.get(**e).is_some_and(|x| x.data.is_ok()))
-            .map(|(k, &e)| Series { label: set.entries[e].name.clone(), points: self.multi_profile(e, Field::VonMises, a, b, 60).into_iter().collect(), color: (k % 5) as u8, dashed: k % 2 == 1 })
+            .flat_map(|(k, &e)| {
+                let runs = self.multi_profile(e, Field::VonMises, a, b, PROFILE_SAMPLES);
+                runs.into_iter().map(move |points| Series { label: set.entries[e].name.clone(), points, color: (k % 5) as u8, dashed: k % 2 == 1 })
+            })
             .collect();
         out.push(DockItem::Plot(Plot { x_label: format!("distance along the line [{len}]"), y_label: format!("von Mises [{}]", self.problem.units.stress()), series, ..Plot::default() }));
         out.push(DockItem::Chips { label: "Plot".into(), chips: set.entries.iter().enumerate().filter(|(_, e)| e.data.is_ok()).map(|(i, e)| Entry::new(e.name.clone(), "", ui(MultiAct::PlotEntry(i))).checked(plotted.contains(&i))).collect() });
@@ -374,7 +373,7 @@ impl SolidSession {
                     Some(p) => (p.normal.iter().zip(p.origin).map(|(n, o)| n * o).sum::<f64>(), p.normal),
                     None => (0.0, [1.0, 0.0, 0.0]),
                 };
-                let line = plane.and_then(|p| self.section_line(&p)).or(self.mc.section.line).unwrap_or([0.0; 4]);
+                let line = self.profile_line().map(|l| l.2).or(self.mc.section.line).unwrap_or([0.0; 4]);
                 Some((Vec::new(), [pos, normal[0], normal[1], normal[2], line[0], line[1], line[2], line[3]].iter().map(|v| fmt(*v)).collect()))
             }
             _ => None,
