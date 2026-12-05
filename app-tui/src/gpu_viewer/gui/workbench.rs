@@ -9,7 +9,7 @@ use crate::gpu_viewer::{
     menu::Outcome,
     sketch::{self, Fill, Ink, Sketch},
     menu::Entry,
-    ui::{Compare, Dialog, DockItem, Look, Workbench, WorkbenchView},
+    ui::{Compare, Dialog, DockItem, Look, Workbench, WorkbenchHero, WorkbenchView},
 };
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Order, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder, Vec2};
 
@@ -96,7 +96,11 @@ impl Gui {
                 });
             }
         });
-        let whole = Rect::from_min_max(Pos2::new(free.left(), bar.bottom()), free.max);
+        let hero_h = if wb.hero.is_some() { if free.width() < 560.0 { 142.0 } else { 114.0 } } else { 0.0 };
+        if let Some(hero) = &wb.hero {
+            self.hero_pane(ui, Rect::from_min_size(bar.left_bottom(), Vec2::new(free.width(), hero_h)), hero, p);
+        }
+        let whole = Rect::from_min_max(Pos2::new(free.left(), bar.bottom() + hero_h), free.max);
         // What a boxed workbench keeps under the views: a status line and its cards (the plot).
         let under_h = match (wb.under.is_empty(), wb.view_status.is_some()) {
             (true, false) => 0.0,
@@ -146,6 +150,29 @@ impl Gui {
         }
         self.room = self.viewport;
         self.drawers(ui, window, wb, results_drawer, inputs_drawer, p, out);
+    }
+
+    /// Primary engineering result inside the workbench's centre pane; no shared app chrome changes.
+    fn hero_pane(&self, ui: &egui::Ui, r: Rect, hero: &WorkbenchHero, p: &Palette) {
+        let box_rect = r.shrink2(Vec2::new(10.0, 8.0));
+        let painter = ui.painter().with_clip_rect(box_rect);
+        painter.rect(box_rect, CornerRadius::same(10), p.panel, Stroke::new(1.0, p.line), StrokeKind::Inside);
+        painter.rect_filled(Rect::from_min_size(box_rect.left_top(), Vec2::new(3.0, box_rect.height())), CornerRadius::same(2), if hero.tone == Tone::Warn { tone_colour(p, Tone::Warn) } else { p.accent });
+        let x = box_rect.left() + 16.0;
+        let y = box_rect.top() + 9.0;
+        let narrow = box_rect.width() < 540.0;
+        painter.text(Pos2::new(x, y), Align2::LEFT_TOP, &hero.eyebrow, FontId::proportional(10.5), p.dim);
+        let title_w = if narrow { box_rect.width() - 30.0 } else { box_rect.width() * 0.63 };
+        let title = painter.layout(hero.title.clone(), FontId::proportional(18.0), p.text, title_w);
+        painter.galley(Pos2::new(x, y + 24.0), title, p.text);
+        let value_y = if narrow { y + 50.0 } else { y + 25.0 };
+        let value_x = if narrow { x } else { box_rect.right() - 14.0 };
+        painter.text(Pos2::new(value_x, value_y), if narrow { Align2::LEFT_TOP } else { Align2::RIGHT_TOP }, &hero.value, FontId::proportional(22.0), p.text);
+        let detail_y = if narrow { y + 82.0 } else { y + 53.0 };
+        let detail = painter.layout(hero.detail.clone(), FontId::proportional(11.0), p.dim, box_rect.width() - 30.0);
+        painter.galley(Pos2::new(x, detail_y), detail, p.dim);
+        painter.line_segment([Pos2::new(x, box_rect.bottom() - 22.0), Pos2::new(box_rect.right() - 14.0, box_rect.bottom() - 22.0)], Stroke::new(1.0, p.line));
+        painter.text(Pos2::new(x, box_rect.bottom() - 17.0), Align2::LEFT_TOP, &hero.footnote, FontId::proportional(10.5), p.dim);
     }
 
     fn inputs_pane(&mut self, ui: &mut egui::Ui, wb: &Workbench, p: &Palette, out: &mut Vec<Outcome>, drawer: bool, restore: bool) {

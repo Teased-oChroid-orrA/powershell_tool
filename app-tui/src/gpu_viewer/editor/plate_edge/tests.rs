@@ -41,6 +41,20 @@ fn it_opens_with_a_case_and_computes_the_allowables() {
 }
 
 #[test]
+fn governing_hero_uses_the_current_allowables_and_keeps_the_legacy_check_visible() {
+    let mut s = session();
+    wait(&mut s);
+    let modes = s.outcome.as_ref().unwrap().modes.as_ref().unwrap();
+    let row = &modes.rows[modes.governing.unwrap()];
+    let hero = s.workbench().unwrap().hero.unwrap();
+    assert_eq!(hero.title, row.label);
+    assert!(hero.value.contains("lbf"));
+    assert!(hero.footnote.contains("Legacy Fbru"));
+    s.commit_field(Field::Edge, "0.75");
+    assert_eq!(s.workbench().unwrap().hero.unwrap().title, "Computing allowables");
+}
+
+#[test]
 fn a_typed_value_reaches_the_calculation_and_undo_returns() {
     let mut s = session();
     wait(&mut s);
@@ -279,13 +293,13 @@ fn the_window_is_a_boxed_workbench_with_inputs_results_and_menus() {
     assert_eq!(wb.look, crate::gpu_viewer::ui::Look::Boxed);
     let ids = |cards: &[crate::gpu_viewer::editor::authoring::Card]| cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&wb.inputs), ["plate-edge-plate", "plate-edge-pin", "plate-edge-fit", "plate-edge-geometry", "plate-edge-mesh"]);
-    assert_eq!(ids(&wb.results), ["plate-edge-allowables", "plate-edge-shear", "plate-edge-check", "plate-edge-notes"]);
+    assert_eq!(ids(&wb.results), ["plate-edge-allowables", "plate-edge-shear", "plate-edge-check", "plate-edge-fe", "plate-edge-convergence", "plate-edge-notes"]);
     // Each switched card opens with its segmented control; the chosen segment is the input's value.
     for c in wb.inputs.iter().filter(|c| c.id != "plate-edge-geometry") {
         let DockItem::Segmented(seg) = &c.items[0] else { panic!("{} starts with a switch", c.id) };
         assert_eq!(seg.iter().filter(|e| e.checked == Some(true)).count(), 1, "{}", c.id);
     }
-    assert_eq!(wb.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Save case", "Report", "Run 2D", "Run 2D + 3D"]);
+    assert_eq!(wb.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Undo", "Redo", "Save case", "Report", "Evidence tables", "Run 2D", "Run 2D + 3D"]);
     assert!(wb.chips.iter().any(|(t, tone)| t.starts_with("Governing: ") && *tone == Tone::On), "{:?}", wb.chips);
     // Before a run: the plate, no plot, the 3D view and the strain field not offered, a hint line in the status.
     assert!(wb.under.is_empty() && wb.view_status.as_ref().is_some_and(|(t, _)| t.starts_with("Allowables only")));

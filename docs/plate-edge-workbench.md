@@ -43,6 +43,12 @@ with the change from the previous one; a single graded mesh says it has no conve
 
 ## The window (the mockup layout, 2026-11-24)
 
+The owner approved the later interior layout in `.audit/plate-edge-modern-mockup.html` on 2026-12-04. The implementation keeps
+the shared app frame and three-pane `Look::Boxed` shell. A hero above the model names the lowest current advisory capability,
+its load, and the separate legacy `Fbru + 0.8 p` governing check. After an edit, the hero shows a computing state until the
+quick allowables refresh. Undo, Redo and Evidence tables appear among the workbench actions; results still retain their
+existing cards and FE limitations below. This changes the order and presentation of evidence, not the calculations.
+
 The window is the three-pane workbench of `.audit/edge-workbench-mockup.html` (the Bushing window's `Workbench`, drawn with
 `ui::Look::Boxed`): inputs on the left, the views and the load-travel plot in the middle, results on the right. The top bar has
 the units, the verdict chip ("Governing: <mode> <load>"), an "advisory" chip and the actions (Save case, Report, Run 2D,
