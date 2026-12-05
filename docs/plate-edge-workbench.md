@@ -424,6 +424,35 @@ No run needed a step cut.
 * **A coarser mesh:** the model already uses quarter symmetry; 2 layers read 1 % high and 3 to 6 layers scatter up to 1.7 % (above),
   so no cheaper mesh stays within 0.1 %.
 
+### 3D pin stage: adaptive load steps, measured and rejected (2026-12-05)
+
+The idea: spend pin-stage steps only where plasticity changes fast. Measured on 1 layer / 18 around, base case, release, with the
+extrapolated start, against a 136-step run. The adaptive runs are `NlOptions::ep_step` (largest rise of the peak equivalent plastic
+strain per step) under a 14-step cap, set by a temporary probe that is not committed.
+
+| Run | load points | pin factorisations | user CPU s | collapse lbf | against 136 steps |
+|---|---:|---:|---:|---:|---:|
+| 14 uniform | 16 | 87 | 11.6 | 3251.217 | -0.157 % |
+| `ep_step` 0.02 | 23 | 143 | 18.8 | 3253.644 | -0.083 % |
+| 34 uniform (shipped) | 36 | 163 | 19.7 | 3254.014 | -0.072 % |
+| `ep_step` 0.01 | 41 | 207 | 24.4 | 3255.280 | -0.033 % |
+| `ep_step` 0.005 | 78 | 292 | 35.6 | 3255.753 | -0.018 % |
+| 136 uniform | 138 | 397 | 47.8 | 3256.344 | 0 |
+
+`ep_step` 0.04 never shortens a step (the 14 uniform run, to the last digit). At an equal factorisation count the adaptive runs land on
+the uniform-step curve (interpolated: 143 factorisations of uniform steps give about -0.084 %), so there is no gain.
+
+Why, from the force at equal travel in the same runs:
+
+* After first yield the peak plastic strain grows at a nearly constant rate, so limiting its rise per step gives nearly uniform steps.
+  Only the short elastic start differs, and a 14-step cap is already coarse there.
+* The force error of a coarse run is largest just after first yield (14 steps: -0.65 % at 0.29 of the travel) and fades to -0.16 % at
+  the end. The collapse load therefore depends mostly on the late steps and the onset load on the steps around first yield. A schedule
+  that is coarse only between the two would save few steps (inferred from these curves, not run) and would be a hand-picked schedule.
+
+No adaptive rule is added. The error is that of the load-step integration itself, which the next measurement addresses at the material
+point.
+
 ## Limits
 
 * The FE models a rigid pin in a clearance or line-to-line hole, or an elastic pin pressed in by interference. In 3D the elastic
