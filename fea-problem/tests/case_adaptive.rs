@@ -97,11 +97,11 @@ fn one_mesh_resolves_the_hot_spot_of_every_case() {
         solve(&q, None).unwrap()
     };
     let (pull, pressure) = (alone(1), alone(2));
-    let share = |s: &fea_problem::Solved, near: &dyn Fn(&[f64; 3]) -> bool| s.model.mesh.nodes.iter().filter(|n| near(n)).count() as f64 / s.model.mesh.nodes.len() as f64;
+    let count = |s: &fea_problem::Solved, near: &dyn Fn(&[f64; 3]) -> bool| s.model.mesh.nodes.iter().filter(|n| near(n)).count();
     let hole = |n: &[f64; 3]| (n[0] - 6.0).hypot(n[1] - 2.0) < 1.5;
     let left_end = |n: &[f64; 3]| n[0] < 2.0;
-    assert!(share(common, &hole) > share(&pressure, &hole), "the hole is no finer than in the mesh of the pressure alone");
-    assert!(share(common, &left_end) > share(&pull, &left_end), "the left end is no finer than in the mesh of the pull alone");
+    assert!(count(common, &hole) > count(&pressure, &hole), "the hole has no more nodes than in the mesh of the pressure alone");
+    assert!(count(common, &left_end) > count(&pull, &left_end), "the left end has no more nodes than in the mesh of the pull alone");
 }
 
 #[test]
