@@ -110,6 +110,8 @@ pub struct CaseSet {
     pub entries: Vec<Entry>,
     /// What the run did that the person should know (adaptive refinement switched off so the cases share one mesh).
     pub notes: Vec<String>,
+    /// For an imported mesh: the fingerprint of the file text the set was solved from (`case_store::import_fingerprint`).
+    pub import: Option<String>,
 }
 
 /// Smallest and largest value of a field with the node where each occurs.
@@ -291,7 +293,8 @@ pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usiz
         };
         entries.push(Entry { name, kind: EntryKind::Case(k), data: result.map(|s| Data::Solved(Box::new(s))) });
     }
-    let mut set = CaseSet { problem: p.clone(), entries, notes };
+    let import = matches!(p.geometry, Geometry::Imported { .. }).then(|| import_text.map(crate::case_store::import_fingerprint)).flatten();
+    let mut set = CaseSet { problem: p.clone(), entries, notes, import };
     for (j, combo) in p.combinations.iter().enumerate() {
         step(n_cases + j, total, &combo.name)?;
         let data = match p.combination_refusal(&combo.terms) {
@@ -329,7 +332,7 @@ impl CaseSet {
         if self.entries.len() < n || self.problem.cases != p.cases {
             return None;
         }
-        let mut set = CaseSet { problem: p.clone(), entries: self.entries[..n].to_vec(), notes: self.notes.clone() };
+        let mut set = CaseSet { problem: p.clone(), entries: self.entries[..n].to_vec(), notes: self.notes.clone(), import: self.import.clone() };
         for (j, combo) in p.combinations.iter().enumerate() {
             let data = match p.combination_refusal(&combo.terms) {
                 None => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
