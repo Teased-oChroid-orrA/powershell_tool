@@ -298,8 +298,9 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
   Regression tests: `a_frictionless_plane_stress_fit_converges_on_the_one_penalty` (default, 15 s in debug) and the ignored
   `a_plane_stress_pin_run_converges_on_the_one_penalty`.
 * **3D elastic pin pressed in by interference: convergence measured, refusal lifted for one box (2026-11-29, release).** 7075
-  plate, pin 0.25 in, e 0.5, t 0.125, friction 0.12, 0.0008 in, penalty 10, guard on, collapse load at 0.1 D, 14 pin-stage steps
-  unless noted: 2 layers / 36 around (24420 dof) 3176.73 lbf in 241 s (#389 re-measure); same at 28 steps 3177.54 lbf (+0.026 %,
+  plate, pin 0.25 in, e 0.5, t 0.125, friction 0.12, 0.0008 in, penalty 10, guard on, collapse load at 0.1 D, the default pin-stage
+  steps unless noted (34 for these bushed runs, not 14 as first written here: see the 2026-12-05 section):
+  2 layers / 36 around (24420 dof) 3176.73 lbf in 241 s (#389 re-measure); same at 28 steps 3177.54 lbf (+0.026 %,
   780 s, 0 cuts); 2 / 48 (33810 dof) 3171.57 lbf (-0.16 % against 2 / 36, 573 s); **3 / 36 (34188 dof) 3146.41 lbf (-0.95 % against
   2 layers, 1084 s, 0 cuts); 3 / 48 (47334 dof) 3137.26 lbf (-0.29 % against 3 / 36, 2403 s); 4 / 36 (43956 dof) 3141.29 lbf
   (-0.16 % against 3 / 36, 2116 s)**. Fit pressure 18580 psi throughout; force balance <= 1.3e-4 and penetration <= 2.5e-4 D (gate
@@ -315,7 +316,7 @@ contact AMR is 2D only and was deliberately not exposed (`docs/hybrid-meshing-am
 
 ### 3D interference box, widened evidence (2026-12-02)
 
-Release solves used penalty 10, 14 pin-stage steps and collapse at 0.1 hole diameter. Base case: 7075 plate, steel pin
+Release solves used penalty 10, the default 34 pin-stage steps (first written here as 14) and collapse at 0.1 hole diameter. Base case: 7075 plate, steel pin
 `E = 29e6 psi`, `nu = 0.32`, pin diameter 0.25 in, edge 0.5 in, thickness 0.125 in, interference 0.0008 in and friction 0.12.
 All logged runs passed accounting (balance 9.24e-6 to 2.41e-4; penetration 2.91e-5 to 4.62e-4 hole diameters). The base
 3/36 run had one pin-stage step cut, the e/D 3.0 4/36 run had two, and the 3/60 run had one; other probe runs had none.
@@ -354,6 +355,74 @@ length squared and modulus for a bushed fit. No change to the 0.5 % gate was mad
   `lug-solver/tests/validation_naca_tn1503.rs::the_evidence_page_data_equals_the_transcription` fails if the two differ. The
   handbook allowables are already offline (`mechanics-core/src/handbook.rs`, generated from MIL-HDBK-5J), so this is the only
   external table Plate Edge cites that was not in the Evidence tables.
+
+### 3D solve time: element tangent reuse and extrapolated load steps (2026-12-05)
+
+Two changes, neither of which changes the mesh, the tolerances or the number of load steps:
+
+* `fea-core` builds an element tangent once per nonlinear solve when it cannot change: elastic blocks, and small-strain plastic
+  elements whose every Gauss point returns the elastic tangent bit for bit. The result is identical to rebuilding it, so this is on
+  for every caller (`a_cached_elastic_tangent_changes_nothing`).
+* `NlOptions::secant_predictor` (new, off by default) starts each load step from the free displacements extrapolated linearly from
+  the last accepted step. The pin is a rigid master moved by the load factor, so the kernel's tangent predictor (prescribed
+  displacements only) never ran there and every step started from the previous solution. The bracket sets it for 3D solids; the 2D
+  models and every other caller are unchanged (`the_secant_predictor_saves_factorizations_and_moves_no_result`,
+  `the_extrapolated_3d_pin_stage_keeps_the_collapse_load`).
+
+**Correction.** The bracket takes `ceil(0.1 D / (0.015 a))` pin-stage load steps, with `a = bore_radius`. For a bushed case that is
+the radius of the pin ring's inner core (0.2 D), so every bushed run, including those the sections above quote as "14 pin-stage
+steps", took **34** steps (36 reported points). Unbushed runs take 14. The loads quoted above are 34-step loads.
+
+Before (main at `2643db7`) and after, release, base case (7075 plate, steel pin, 0.25 in, e 0.5, t 0.125, 0.0008 in, friction 0.12)
+on a shared Apple silicon Mac under other load, so user CPU seconds and counts are the better measure than wall time:
+
+| Mesh (layers / around) | | wall s | user CPU s | pin factorisations (= Newton iterations) | element assembly s | step cuts | collapse lbf |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 / 18 (5472 dof) | before | 15.9 | 48.7 | 241 | 5.6 | 0 | 3254.013 |
+| 1 / 18 | after | 7.5 | 13.8 | 163 | 1.3 | 0 | 3254.014 |
+| 3 / 36 (34188 dof) | before | 933 | 3110 | 508 | 345 | 1 | 3138.732 |
+| 3 / 36 | after | 556 | 1238 | 373 | 69 | 0 | 3138.063 (-0.021 %) |
+
+So 3 / 36 is 1.7x faster in wall time and 2.5x in user CPU: **a 3D run on the advisory box still takes minutes**; the 10x aimed at was
+not reached. Of the 545 s pin stage after the change, 381 s is factorisation. Fit-stage factorisations are unchanged (16 and 8). Onset
+and peak loads moved by less than 0.001 % and the force balance is the same; penetration on 3 / 36 went from 3.45e-5 to 4.04e-5 hole
+diameters (gate 1e-3).
+
+Predictor alone against the cached kernel at 34 steps, 1 layer / 36 around, every corner of the box:
+
+| Case | without predictor, lbf | with, lbf | difference | pin factorisations | step cuts |
+|---|---:|---:|---:|---:|---:|
+| Base | 3221.850 | 3221.841 | -0.0003 % | 283 to 208 | 0 |
+| Edge 0.375 in | 3015.132 | 3015.128 | -0.0001 % | 282 to 221 | 0 |
+| Edge 0.75 in | 3241.173 | 3241.116 | -0.0018 % | 322 to 256 | 0 |
+| 2024-T3 plate | 2444.322 | 2444.325 | +0.0001 % | 277 to 189 | 0 |
+| 4340 plate, Al pin | 9798.111 | 9797.930 | -0.0018 % | 316 to 255 | 0 |
+| Interference 0.003 in | 3221.993 | 3221.984 | -0.0003 % | 265 to 199 | 0 |
+
+The predictor is also on for the unbushed 3D solid (rigid pin with friction on a line-to-line hole, 14 pin-stage steps, 36 around),
+where it was measured the same way:
+
+| Case | without predictor, lbf | with, lbf | difference | pin factorisations | user CPU s |
+|---|---:|---:|---:|---:|---:|
+| 1 layer, friction 0 | 2783.187 | 2783.181 | -0.0002 % | 119 to 83 | 14.9 to 10.8 |
+| 1 layer, friction 0.12 | 3199.475 | 3199.475 | 0.0000 % | 124 to 88 | 16.0 to 11.9 |
+| 1 layer, friction 0.3 | 3591.036 | 3591.036 | 0.0000 % | 123 to 89 | 16.7 to 12.2 |
+| 3 layers, friction 0.12 | 3180.754 | 3180.753 | -0.0000 % | 125 to 87 | 120.5 to 87.7 |
+
+No run needed a step cut.
+
+**Measured and rejected.**
+
+* **14 pin-stage steps in 3D** (hole radius instead of core radius), with the predictor. At 1 / 18 the collapse moved -0.086 %
+  against 34 steps (87 pin factorisations), but at 1 / 36 the base case moved **-0.113 %**
+  (3221.850 to 3218.225 lbf), over the 0.1 % limit set for this change, so the step count stays. At 1 / 18, 14 steps also moved the
+  onset load by -0.41 % and the peak by -0.25 %. 10 steps: -0.16 % collapse. The shear reading is first order in the step (above) and
+  was not measured: no 3D case run here has a shear path.
+* **Quadratic extrapolation:** 168 pin factorisations at 34 steps against 163 for linear; not kept.
+* **Parallel factorisation threshold:** on 3 / 36 the 8 fit-stage factorisations take 7.3 to 7.4 s sequential, 4.9 s on 8 threads and
+  4.5 s on 4. Every 3D box size is already above the threshold and the best thread count is machine specific: no change.
+* **A coarser mesh:** the model already uses quarter symmetry; 2 layers read 1 % high and 3 to 6 layers scatter up to 1.7 % (above),
+  so no cheaper mesh stays within 0.1 %.
 
 ## Limits
 
