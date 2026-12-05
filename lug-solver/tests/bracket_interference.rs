@@ -125,10 +125,8 @@ fn a_frictionless_plane_stress_fit_converges_on_the_one_penalty() {
     assert!((o.at_limit() / 3759.589 - 1.0).abs() < 0.005, "{} against the 3759.6 lbf the ladder's third rung gave", o.at_limit());
 }
 
-/// The elastic pin pressed into a 3D hole (Plate Edge's 3D interference, advisory): 3 layers / 36 around, 14 pin-stage steps
-/// converge with no step cut and read 3146.4 lbf (2026-11-29, `docs/plate-edge-workbench.md`, 3D interference
-/// table: 4 layers / 36 around 3141.3, 3 / 48 3137.3, 2 / 36 3176.7, doubled steps +0.03 %), so the load agrees with the finer
-/// meshes within the window's 0.5 % tolerance and the accounting gate passes. 15 to 40 minutes.
+/// Original 3/36 reference for the advisory 3D fit. Later 5/6-layer and 4/72 measurements scatter beyond the 0.5 % gate;
+/// see the widened evidence table in `docs/plate-edge-workbench.md`.
 #[test]
 #[ignore = "15 to 40 minutes in release"]
 fn a_three_d_elastic_pin_on_three_layers_converges_within_the_tolerance() {
@@ -137,5 +135,36 @@ fn a_three_d_elastic_pin_on_three_layers_converges_within_the_tolerance() {
     assert!(o.accounting.refusal().is_none());
     for (what, reference) in [("4 layers / 36 around", 3141.29), ("3 layers / 48 around", 3137.26), ("the recorded 3 / 36", 3146.41)] {
         assert!((o.at_limit() / reference - 1.0).abs() < 0.005, "{} against {what} {reference}", o.at_limit());
+    }
+}
+
+/// Individual changes at the measured box edges pass the 3/4-layer gate. Cross-combinations remain unmeasured and advisory.
+#[test]
+#[ignore = "eight 3D interference solves take hours in release"]
+fn measured_3d_interference_box_edges_pass_the_layer_gate() {
+    let mut edge = case(0.0008);
+    edge.ed = 0.375 / edge.dia;
+    edge.width = 2.0 * (3.0 * 0.375f64).max(5.0 * edge.dia);
+    edge.length = 0.5 * edge.width;
+
+    let mut far_edge = case(0.0008);
+    far_edge.ed = 0.75 / far_edge.dia;
+    far_edge.width = 2.0 * (3.0 * 0.75f64).max(5.0 * far_edge.dia);
+    far_edge.length = 0.5 * far_edge.width;
+
+    let fit = case(0.003);
+    let steel = Strengths::from_material(mechanics_core::materials::get_material("steel4340"));
+    let mut pair = case(0.0008);
+    pair.housing = Housing { e: steel.e, nu: steel.nu, flow: flow_stress(&steel), law: None };
+    let pin = pair.bush.as_mut().unwrap();
+    pin.e = 10.3e6;
+    pin.nu = 0.33;
+
+    for (name, c, expected) in [("e/D 1.5", edge, 2995.747), ("e/D 3.0", far_edge, 3140.091), ("fit 0.003 in", fit, 3135.699), ("4340 plate / Al pin", pair, 9593.407)] {
+        let coarse = try_run(c, Idealisation::Solid { layers: 3, lock_z: false }, None).unwrap();
+        let fine = try_run(c, Idealisation::Solid { layers: 4, lock_z: false }, None).unwrap();
+        assert!(coarse.accounting.refusal().is_none() && fine.accounting.refusal().is_none(), "{name}: accounting");
+        assert!((coarse.at_limit() / expected - 1.0).abs() < 0.01, "{name}: {} vs {expected}", coarse.at_limit());
+        assert!((fine.at_limit() / coarse.at_limit() - 1.0).abs() < 0.005, "{name}: 3/36 {} vs 4/36 {}", coarse.at_limit(), fine.at_limit());
     }
 }

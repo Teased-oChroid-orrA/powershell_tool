@@ -8,7 +8,7 @@ use fea_core::adapt::{refine, AdaptOptions};
 use fea_core::kernel::von_mises;
 use fea_core::loads::{self, FaceField, Loads, SurfaceLoad};
 use fea_core::fit::{interference_contacts, start_from, Tuning};
-use fea_core::{Dirichlet, ElementKind, Mesh, Model, Physics};
+use fea_core::{Dirichlet, ElementKind, Mesh, Model, Physics, Solution};
 
 /// A scalar result field, per node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -520,7 +520,7 @@ pub fn build_loads(mesh: &mut Mesh, p: &Problem) -> Result<Loads, String> {
 
 // ----------------------------------------------------------------------------- solve
 
-struct Pass {
+pub(crate) struct Pass {
     model: Model,
     u: Vec<f64>,
     nodal: Vec<[f64; 6]>,
@@ -616,7 +616,12 @@ struct StaticSolve {
     fallback: Option<String>,
 }
 
-fn solve_mesh(p: &Problem, mut mesh: Mesh) -> Result<Pass, String> {
+pub(crate) fn solve_mesh(p: &Problem, mesh: Mesh) -> Result<Pass, String> {
+    solve_mesh_with_solution(p, mesh, None)
+}
+
+/// Use a solution from `Model::solve_static_many` while keeping the same per-case validation, checks and recovery.
+pub(crate) fn solve_mesh_with_solution(p: &Problem, mut mesh: Mesh, precomputed: Option<Solution>) -> Result<Pass, String> {
     if p.study.is_thermal() && (!p.bushings.is_empty() || !p.contacts.is_empty()) {
         return Err("a thermal study does not support bushings or contact pairs".into());
     }
@@ -673,7 +678,11 @@ fn solve_mesh(p: &Problem, mut mesh: Mesh) -> Result<Pass, String> {
             }
         })
     };
-    let mut sol = solve(&model)?;
+    let shared_ms = precomputed.as_ref().map_or(0.0, |s| s.timings.assemble_ms + s.timings.symbolic_ms + s.timings.factor_ms + s.timings.solve_ms);
+    let mut sol = match precomputed {
+        Some(s) => StaticSolve { u: s.u, reactions: s.reactions, rel_residual: s.rel_residual, fallback: s.fallback },
+        None => solve(&model)?,
+    };
     let d = model.mesh.dim();
     let f = loads::assemble(&model.mesh, &loads)?;
     let (mut reaction, mut applied) = totals(d, &sol.reactions, &f);
@@ -701,7 +710,7 @@ fn solve_mesh(p: &Problem, mut mesh: Mesh) -> Result<Pass, String> {
         }
         warnings.push(format!("A solve failed its own checks (residual {:.1e}, force imbalance {:.1e}) and was recomputed on one thread; the result shown passed them.", first.0, first.1));
     }
-    let solve_ms = t0.elapsed().as_secs_f64() * 1e3;
+    let solve_ms = shared_ms + t0.elapsed().as_secs_f64() * 1e3;
     let field = loads.temperature.as_deref();
     let gauss = model.gauss_stresses_field(&sol.u, p.delta_t, field)?;
     let nodal = match recover_nodal(&model, &gauss) {
@@ -1330,21 +1339,32 @@ fn solve_resolved(p: &Problem, import_text: Option<&str>, premeshed: Option<&Mes
     } else {
         let first = solve_mesh(p, first)?;
         if adaptive {
-            let order = if p.mesh.element.is_quadratic() { 2.0 } else { 1.0 };
-            let opt = AdaptOptions { target_rel_error: p.mesh.target_error, order, h_min: p.mesh.size / 16.0, h_max: p.mesh.size * 2.0, ..AdaptOptions::default() };
+            let opt = adapt_options(p);
             refine(first, p.mesh.adapt_passes as usize, p.mesh.element.is_quad(), &opt, |field| solve_mesh(p, sketch_mesh(p, Some(field))?), |pass| history.push(info(pass)))?
         } else {
             history.push(info(&first));
             first
         }
     };
+    Ok(finish_solved(p, pass, history, mesh_notes))
+}
+
+/// The adaptive loop's options for `p`: its target error, the order of its elements, sizes between a sixteenth and twice the
+/// mesh size.
+pub(crate) fn adapt_options(p: &Problem) -> AdaptOptions {
+    let order = if p.mesh.element.is_quadratic() { 2.0 } else { 1.0 };
+    AdaptOptions { target_rel_error: p.mesh.target_error, order, h_min: p.mesh.size / 16.0, h_max: p.mesh.size * 2.0, ..AdaptOptions::default() }
+}
+
+/// The result of a solved pass: summary, notes (`mesh_notes` first) and the pass's fields. `p` is the problem the pass solved.
+pub(crate) fn finish_solved(p: &Problem, pass: Pass, history: Vec<PassInfo>, mut mesh_notes: Vec<String>) -> Solved {
     let mut summary = summarize(p, &pass);
     if p.mesh.bond_regions && p.has_region_materials() {
         mesh_notes.push("Several materials: the yield margin is not given, and at a material interface the stress shown is that of the side with the larger von Mises stress.".into());
     }
     summary.notes.extend(mesh_notes);
     let zz_eta = pass.zz.eta.clone();
-    Ok(Solved { problem: p.clone(), model: pass.model, u: pass.u, temperature: pass.heat.map(|h| h.0), plastic: pass.plastic.map(|q| q.nodal), nodal: pass.nodal, summary, history, zz_eta })
+    Solved { problem: p.clone(), model: pass.model, u: pass.u, temperature: pass.heat.map(|h| h.0), plastic: pass.plastic.map(|q| q.nodal), nodal: pass.nodal, summary, history, zz_eta }
 }
 
 // ----------------------------------------------------------------------------- elastic-plastic
@@ -1525,7 +1545,7 @@ fn solve_goal_oriented(p: &Problem, first: Mesh, history: &mut Vec<PassInfo>, no
     Ok(pass)
 }
 
-fn info(pass: &Pass) -> PassInfo {
+pub(crate) fn info(pass: &Pass) -> PassInfo {
     let vm = pass.nodal.iter().map(von_mises).fold(0.0f64, f64::max);
     PassInfo { nodes: pass.model.mesh.nodes.len(), elements: pass.model.mesh.n_elems(), zz_error: pass.zz.relative(), max_von_mises: vm }
 }

@@ -46,7 +46,7 @@ pub const WORKBENCHES: [Workbench; 14] = [
     Workbench { id: "fastener-hole", name: "Fastener Hole", summary: "Hole, fastener and edge-distance geometry.", kind: EditorKind::FastenerHole , group: Group::Joints },
     Workbench { id: "assembly", name: "Assembly Joints", summary: "Holes, fastener sites and contact faces of a STEP assembly, shown on the model.", kind: EditorKind::Assembly , group: Group::Joints },
     Workbench { id: "bushing", name: "Bushing", summary: "Press fit, tolerance stack, edge-distance cross-check and verified fixes.", kind: EditorKind::Bushing , group: Group::Joints },
-    Workbench { id: "bushing-stackup", name: "Bushing Stackup", summary: "Line-reamed through holes and per-member bushing bore preparation.", kind: EditorKind::BushingStackup , group: Group::Joints },
+    Workbench { id: "bushing-stackup", name: "Hole Perpendicularity & Alignment", summary: "Common-axis hole alignment, cleanup sizing, bushing bore preparation, and per-member wall checks.", kind: EditorKind::BushingStackup , group: Group::Joints },
     Workbench { id: "pressure-vessel", name: "Pressure Vessel", summary: "Shell and head stresses, Lamé thick wall.", kind: EditorKind::PressureVessel , group: Group::Structures },
     Workbench { id: "preload", name: "Preload Analysis", summary: "Fastened joint preload and member stiffness.", kind: EditorKind::Preload , group: Group::Joints },
     Workbench { id: "lug", name: "Lug Analysis", summary: "Pin-loaded lug on the general FE kernel.", kind: EditorKind::Lug , group: Group::Structures },

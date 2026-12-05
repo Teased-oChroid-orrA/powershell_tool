@@ -12,6 +12,7 @@ use crate::gpu_viewer::{
 use fea_core::locate::Locator;
 use fea_problem::{
     case_set::{self, CaseSet, Data, EntryKind},
+    margin::{self, Strength},
     probe::Probe,
     section::{Plane, Section},
     Field,
@@ -35,6 +36,8 @@ pub enum SourceKind {
     Envelope,
     /// The difference of two results.
     Diff,
+    /// The margin of safety (`Multi::strength`) at every node: the smallest over all results.
+    Margin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +73,8 @@ pub enum MultiAct {
     Show(usize),
     EnvView(EnvView),
     EnvElement(bool),
+    /// Colour the model by the margin of safety against this strength (the smallest over all results).
+    Margin(Strength),
     DiffA(usize),
     DiffB(usize),
     NewCombination,
@@ -113,6 +118,8 @@ pub(super) struct Multi {
     pub entry: usize,
     pub env: EnvView,
     pub env_element: bool,
+    /// The strength the margin of safety compares with.
+    pub strength: Strength,
     pub diff: (usize, usize),
     pub probe_kind: ProbeKind,
     pub probe: Option<ProbeAt>,
@@ -137,6 +144,7 @@ impl Multi {
             entry: 0,
             env: EnvView::Max,
             env_element: false,
+            strength: Strength::Yield,
             diff: (0, 1),
             probe_kind: ProbeKind::Node,
             probe: None,
@@ -319,6 +327,24 @@ impl SolidSession {
                 self.mc.kind = SourceKind::Envelope;
                 self.mc.show = true;
             }
+            MultiAct::Margin(strength) => {
+                self.mc.strength = strength;
+                // The check is shown in the card either way; the viewport follows only when it can be worked out.
+                match self.mc.set.as_ref().map(|set| set.margins(strength, &[])) {
+                    Some(Ok(_)) => {
+                        self.mc.kind = SourceKind::Margin;
+                        self.mc.show = true;
+                    }
+                    Some(Err(why)) => {
+                        // Nothing to colour by: leave the margin source for a case (the card shows the reason).
+                        if self.mc.kind == SourceKind::Margin {
+                            self.multi_act(MultiAct::Source(SourceKind::Case));
+                        }
+                        self.status = why;
+                    }
+                    None => {}
+                }
+            }
             MultiAct::DiffA(i) => {
                 self.mc.diff.0 = i;
                 self.mc.kind = SourceKind::Diff;
@@ -430,10 +456,12 @@ impl SolidSession {
         match m.kind {
             SourceKind::Case | SourceKind::Combination => set.node_values(m.entry, field),
             SourceKind::Diff => set.difference(m.diff.0, m.diff.1, field),
-            SourceKind::Envelope => {
+            SourceKind::Envelope | SourceKind::Margin => {
                 let env = set.envelope(field, &[])?;
                 let mesh = set.mesh().ok_or("no mesh")?;
-                Ok(match (m.env, m.env_element) {
+                // The other fields of a margin source are the envelope maximum.
+                let (view, per_element) = if m.kind == SourceKind::Margin { (EnvView::Max, false) } else { (m.env, m.env_element) };
+                Ok(match (view, per_element) {
                     (EnvView::Max, false) => env.node_max,
                     (EnvView::Min, false) => env.node_min,
                     (EnvView::Governing, false) => env.node_max_entry.iter().map(|e| (*e + 1) as f64).collect(),
@@ -451,7 +479,7 @@ impl SolidSession {
         match m.kind {
             SourceKind::Case | SourceKind::Combination => u(m.entry),
             SourceKind::Diff => u(m.diff.0).zip(u(m.diff.1)).map(|(a, b)| a.iter().zip(&b).map(|(x, y)| x - y).collect()),
-            SourceKind::Envelope => None,
+            SourceKind::Envelope | SourceKind::Margin => None,
         }
         .unwrap_or_else(|| vec![0.0; n])
     }
@@ -463,6 +491,7 @@ impl SolidSession {
         match m.kind {
             SourceKind::Case | SourceKind::Combination => name(m.entry),
             SourceKind::Diff => format!("{} - {}", name(m.diff.0), name(m.diff.1)),
+            SourceKind::Margin => format!("{}, smallest over all results", m.strength.title()),
             SourceKind::Envelope => format!(
                 "Envelope {}{}",
                 match m.env {
@@ -504,6 +533,10 @@ impl SolidSession {
                 f.label().to_string()
             };
             arrays.push((label, self.multi_values(f)?));
+        }
+        if self.mc.kind == SourceKind::Margin {
+            let margins = set.margins(self.mc.strength, &[])?;
+            arrays.insert(0, (format!("{} (shown up to {})", self.mc.strength.title(), margin::MARGIN_SHOWN_MAX), margins.field()));
         }
         let disp = self.multi_displacement(mesh.nodes.len() * mesh.dim());
         if disp.len() != mesh.nodes.len() * mesh.dim() {

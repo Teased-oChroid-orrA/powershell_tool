@@ -1,8 +1,12 @@
 > Historical preliminary notes below are superseded by the Precision Studio update and verification record at the end of this document. Preliminary dimensions are not accepted designs.
 
-# Bushing Stackup toolbox
+# Hole Perpendicularity & Alignment workbench
 
-The toolbox is available from the Toolbench dashboard as **Bushing Stackup**, opening a native window (`--gpu-bushing-stackup`). A terminal view remains available as `app-tui --toolbox bushing-stackup`. New engineering workbenches launch in native windows from the dashboard by owner preference.
+**Current workbench name (2026-12-04): Hole Perpendicularity & Alignment.** This describes the primary common-axis
+hole alignment and perpendicularity calculation. The `bushing-stackup` case filename, command-line flag, internal IDs and
+optional Bushing transfer remain stable for existing saved cases and integrations.
+
+The workbench opens from the Toolbench dashboard in a native window (`--gpu-bushing-stackup`). It has no terminal view.
 
 The original hole has one straight axis through the full stack, bounded by the original angularity input. Line reaming makes one new straight axis through the same full stack, bounded independently by the cleaned-hole angularity input. Each member has an original hole diameter and thickness. The bushings are separate pieces; the optional common OD setting uses one required reamed-hole diameter for all members.
 
@@ -16,7 +20,7 @@ Verification: focused `app-tui` tests cover worst-case cleanup sizing, common di
 
 ## Precision Studio update (2026-10-29)
 
-The current native implementation supersedes the preliminary workflow above. Bushing Stackup is native-only; it has no terminal transfer route. Current member hole diameter is an input. The calculated angularity-only cleanup diameter contains the original cylindrical hole on one common finished axis through the stack. The search includes interior finished-axis orientations as well as interval endpoints, and uses the member face bounds and pilot datum.
+The current native implementation supersedes the preliminary workflow above. Hole Perpendicularity & Alignment is native-only; it has no terminal transfer route. Current member hole diameter is an input. The calculated angularity-only cleanup diameter contains the original cylindrical hole on one common finished axis through the stack. The search includes interior finished-axis orientations as well as interval endpoints, and uses the member face bounds and pilot datum.
 
 Optional bushing sizing can enlarge the calculated hole to meet the required radial wall. Results retain the angularity-only diameter separately and explicitly identify enlargement and its reason. With bushings disabled, only hole sizing applies. The native Bushing Workbench transfer preserves sizing context and blocks unsupported tilted geometry.
 
