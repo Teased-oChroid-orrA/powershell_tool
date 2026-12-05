@@ -459,6 +459,8 @@ fn multicase_snapshot() {
         p2d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Probe)));
         p2d.do_action(SolidAction::Multi(MultiAct::ProbeKind(ProbeKind::Node)));
         frame(&mut r, &mut p2d, "multi-probe", [0.0, 0.0], true);
+        p2d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+        frame(&mut r, &mut p2d, "multi-line", [0.0, 0.0], true);
         p3d.do_action(SolidAction::Multi(MultiAct::Show(1)));
         p3d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
         p3d.do_action(SolidAction::Multi(MultiAct::SectionAxis(SectionAxis::X)));
