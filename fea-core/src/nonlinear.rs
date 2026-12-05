@@ -598,6 +598,12 @@ pub struct NlOptions {
     /// meets its stiffest transition at the first touch, and a step that fails there costs a full set of iterations
     /// before it is halved.
     pub first_step: f64,
+    /// Load control: start each step's Newton iterations from the free displacements extrapolated linearly from the last
+    /// accepted step (`u + du x ratio of the load-factor lengths`). For loads and rigid masters that move while every
+    /// prescribed displacement is zero: nothing else predicts those. Ignored when a prescribed value is non-zero (the
+    /// tangent predictor covers that), and the step after a cut starts from the converged displacements. It changes the
+    /// starting point only, so a converged step satisfies the same tolerances. Off by default.
+    pub secant_predictor: bool,
     /// Load control: largest rise of the peak equivalent plastic strain one step may add (`0` = off). A plastic path is
     /// integrated step by step, so its accuracy follows the plastic increment, not the Newton effort: a step that adds more
     /// is taken again with a shorter one (down to `1/64` of the cap `1 / steps`), and the step does not grow while the
@@ -639,7 +645,7 @@ impl NlOptions {
 
 impl Default for NlOptions {
     fn default() -> Self {
-        Self { control: Control::Load, steps: 10, max_iter: 25, tol: 1e-9, line_search: true, max_cuts: 12, max_cuts_total: DEFAULT_MAX_CUTS_TOTAL, failure_ep: None, failure_monitor: None, chord_iters: 0, max_outer: 12, outer_tol: 1e-4, stop_on_plateau: false, stop_on_fall: 0.0, stop_at_force: 0.0, stall_tol: 0.0, first_step: 1.0, ep_step: 0.0, interrupt: Interrupt::default(), stick_slip_guard: false, drop_stagnant_passes: false, observer: None }
+        Self { control: Control::Load, steps: 10, max_iter: 25, tol: 1e-9, line_search: true, max_cuts: 12, max_cuts_total: DEFAULT_MAX_CUTS_TOTAL, failure_ep: None, failure_monitor: None, chord_iters: 0, max_outer: 12, outer_tol: 1e-4, stop_on_plateau: false, stop_on_fall: 0.0, stop_at_force: 0.0, stall_tol: 0.0, first_step: 1.0, secant_predictor: false, ep_step: 0.0, interrupt: Interrupt::default(), stick_slip_guard: false, drop_stagnant_passes: false, observer: None }
     }
 }
 
@@ -1829,13 +1835,24 @@ impl Ctx<'_> {
         let (mut lambda, dl_max) = (lambda0, 1.0 / self.opt.steps.max(1) as f64);
         let mut dl = self.opt.first_step * dl_max;
         let (mut steps, mut cuts_total, mut stagnated_cuts, mut cuts_all) = (Vec::new(), 0usize, 0usize, 0usize);
+        // `NlOptions::secant_predictor`: the displacement increment of the last accepted step and its load-factor length.
+        // With a non-zero prescribed displacement the tangent predictor of `newton_iterations` starts the step instead.
+        let secant = self.opt.secant_predictor && self.fixed.iter().all(|&i| self.bc.value[i] == 0.0);
+        let mut last: Option<(Vec<f64>, f64)> = None;
         while lambda < 1.0 - 1e-12 {
             if self.opt.interrupt.triggered() {
                 return Ok(self.finish(u, state, lambda, steps, Stop::Interrupted));
             }
             let target = (lambda + dl).min(1.0);
             let lambda_before = lambda;
-            match self.newton(lambda, target, &u, &state) {
+            let predicted = last.as_ref().map(|(du, length)| {
+                let (mut guess, ratio) = (u.clone(), (target - lambda) / length);
+                for &i in &self.free {
+                    guess[i] += ratio * du[i];
+                }
+                guess
+            });
+            match self.newton(lambda, target, predicted.as_deref().unwrap_or(&u), &state) {
                 Ok((un, sn, mut residuals)) => {
                     let (mut un, mut sn) = (un, sn);
                     // Step growth follows the Newton effort of the step itself, not of its AL passes.
@@ -1865,6 +1882,9 @@ impl Ctx<'_> {
                         (obs.0)(&StepEvent { step: steps.len() + 1, lambda, master_force: master_force.first().map(|f| norm(f)), factorisations: self.factorisations.get(), u: &un, before: &state });
                     }
                     steps.push(StepInfo { lambda, iterations, residuals, max_ep, plastic_fraction: sn.plastic_fraction(), cuts: cuts_total, indefinite: false, master_force });
+                    if secant {
+                        last = Some((un.iter().zip(&u).map(|(a, b)| a - b).collect(), target - lambda_before));
+                    }
                     u = un;
                     *self.last_start.borrow_mut() = Some(state.clone());
                     state = sn;
@@ -1895,6 +1915,7 @@ impl Ctx<'_> {
                     }
                     cuts_total += 1;
                     cuts_all += 1;
+                    last = None; // the retry starts from the converged displacements
                     self.note(EventKind::StepCut, target, f64::NAN, e.clone());
                     if self.opt.stick_slip_guard && e.starts_with(STAGNATED) {
                         stagnated_cuts += 1;

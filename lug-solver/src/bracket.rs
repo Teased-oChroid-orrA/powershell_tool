@@ -508,7 +508,10 @@ fn solve_unit_along(case: Case, ideal: Idealisation, interrupt: Interrupt, path:
     let history: Arc<Mutex<Vec<(Vec<f64>, NlState)>>> = Arc::default();
     let sink = history.clone();
     let observer = StepObserver(Arc::new(move |e| sink.lock().expect("the step history is only pushed to").push((e.u.to_vec(), e.before.clone()))));
-    let nl = model.solve_nonlinear_contact_from(&loads, &bc, specs, &NlOptions { interrupt: interrupt.clone(), observer: Some(observer), ..tune.options(steps) }, start.as_ref()).map_err(|e| e.to_string())?;
+    // In 3D the factorizations dominate: the extrapolated start saves about a third of them. The 2D models keep the plain
+    // start (their recorded results are theirs bit for bit).
+    let options = NlOptions { interrupt: interrupt.clone(), observer: Some(observer), secant_predictor: solid, ..tune.options(steps) };
+    let nl = model.solve_nonlinear_contact_from(&loads, &bc, specs, &options, start.as_ref()).map_err(|e| e.to_string())?;
     if trace {
         eprintln!("[{:.1}s] pin stage: stop {:?}, cuts {}", t0.elapsed().as_secs_f64(), nl.stop, nl.steps.iter().map(|s| s.cuts).sum::<usize>());
     }
