@@ -32,8 +32,9 @@ on Windows and macOS. This distribution elects its MIT license; `licenses/wry-LI
 copyright and permission notice.
 
 On Windows the program links the **Microsoft Edge WebView2 loader** supplied with the `webview2-com-sys` crate. The
-loader is Copyright (C) Microsoft Corporation and is covered by the license of the Microsoft.Web.WebView2 SDK package
-(<https://www.nuget.org/packages/Microsoft.Web.WebView2>); that license text is not yet copied into `licenses/` and
-should be added before a release is distributed. The WebView2 runtime itself is not part of this program; a Fixed
+loader is Copyright (C) Microsoft Corporation and is covered by the BSD 3-Clause license of the Microsoft.Web.WebView2
+SDK package (<https://www.nuget.org/packages/Microsoft.Web.WebView2>); `licenses/webview2-sdk-LICENSE.txt` is that
+package's `LICENSE.txt` (copied from version 1.0.4314.35, 2026-12-06) and must accompany a distributed build. The
+package's `NOTICE.txt` covers its own build tooling, not the loader, and is not reproduced. The WebView2 runtime itself is not part of this program; a Fixed
 Version runtime placed beside it keeps Microsoft's own terms.
 
