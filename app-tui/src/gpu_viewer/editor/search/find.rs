@@ -4,25 +4,30 @@
 
 /// How the Find text is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FindAs {
+pub enum FindAs {
     Auto,
     Words,
     Sentence,
 }
 
 impl FindAs {
-    pub(super) fn next(self) -> Self {
-        match self {
-            Self::Auto => Self::Words,
-            Self::Words => Self::Sentence,
-            Self::Sentence => Self::Auto,
-        }
-    }
+    /// The three readings in the order they are offered.
+    pub(super) const ALL: [FindAs; 3] = [Self::Auto, Self::Words, Self::Sentence];
+
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Find as: auto",
-            Self::Words => "Find as: words",
-            Self::Sentence => "Find as: sentence",
+            Self::Auto => "Auto",
+            Self::Words => "Words",
+            Self::Sentence => "Sentence",
+        }
+    }
+
+    /// What the reading does, for the hover text.
+    pub(super) fn hint(self) -> &'static str {
+        match self {
+            Self::Auto => "a sentence is read as conditions, anything else as exact words and phrases",
+            Self::Words => "always search the exact words and phrases as typed",
+            Self::Sentence => "always read what you typed as a sentence of conditions",
         }
     }
 }
@@ -69,11 +74,9 @@ mod tests {
     }
 
     #[test]
-    fn a_pinned_reading_cycles() {
-        let mut m = FindAs::Auto;
-        for _ in 0..3 {
-            m = m.next();
-        }
-        assert_eq!(m, FindAs::Auto);
+    fn the_three_readings_are_offered_once_each_in_order() {
+        assert_eq!(FindAs::ALL, [FindAs::Auto, FindAs::Words, FindAs::Sentence]);
+        let labels: Vec<_> = FindAs::ALL.iter().map(|m| m.label()).collect();
+        assert_eq!(labels, ["Auto", "Words", "Sentence"]);
     }
 }

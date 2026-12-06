@@ -1112,6 +1112,7 @@ impl Authoring for StackupSession {
                             badge: None,
                             mark: None,
                             cue: None,
+                            snippets: Vec::new(),
                         }
                     })
                     .collect(),
@@ -1184,6 +1185,7 @@ impl Authoring for StackupSession {
                 badge: None,
                 mark: None,
                 cue: None,
+                snippets: Vec::new(),
             };
             let state = if self.current() {
                 format!("{:?}: {}", lr.status, lr.comparison)

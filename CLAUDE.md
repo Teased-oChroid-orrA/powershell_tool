@@ -251,7 +251,7 @@ The app writes `toolbench-debug.log` into the folder it was launched from (`app-
 
 ## Architecture Decisions
 
-Formal ADRs live in `docs/adr/` (ADR-001 through ADR-025: ADR-001..011
+Formal ADRs live in `docs/adr/` (ADR-001 through ADR-026: ADR-001..011
 cover the Rust/native-search boundary, Tantivy, extraction and index
 location; ADR-012..024 cover the FEA kernel, eigen/transient methods,
 native CAD, sketch history, mesh lifecycle, front end/layout, the

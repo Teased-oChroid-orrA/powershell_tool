@@ -110,8 +110,8 @@ pub enum SearchAct {
     DeleteAlert(usize),
     #[cfg(feature = "semantic-search")]
     SemanticSearch,
-    /// Step the Find reading: auto, words, sentence.
-    FindAs,
+    /// Pin how Find reads what was typed: auto, words or sentence.
+    FindAs(find::FindAs),
     #[cfg(feature = "semantic-search")]
     OpenSemantic(usize),
     #[cfg(feature = "nl-find")]
@@ -2732,7 +2732,7 @@ impl SearchSession {
             SearchAct::DeleteAlert(i) => self.delete_alert(i),
             #[cfg(feature = "semantic-search")]
             SearchAct::SemanticSearch => self.semantic_search(),
-            SearchAct::FindAs => self.find_as = self.find_as.next(),
+            SearchAct::FindAs(reading) => self.find_as = reading,
             #[cfg(feature = "nl-find")]
             SearchAct::NlUnderstand => self.nl_understand(),
             #[cfg(feature = "nl-find")]

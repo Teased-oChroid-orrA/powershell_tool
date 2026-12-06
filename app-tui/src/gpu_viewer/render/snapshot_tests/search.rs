@@ -119,6 +119,13 @@ fn search_snapshot() {
     let shoot = |session: &SearchSession, name: &str, dark: bool, size: (u32, u32)| {
         shoot_with(session, name, dark, size, None, None)
     };
+    {
+        // The opening screen, before any search: the spotlight card and the three cards under it.
+        let idle = SearchSession::in_memory();
+        shoot(&idle, "search-idle-dark", true, (1440, 900));
+        shoot(&idle, "search-idle-light", false, (1440, 900));
+        shoot(&idle, "search-idle-narrow", true, (760, 760));
+    }
     shoot_with(
         &session,
         "search-guide",

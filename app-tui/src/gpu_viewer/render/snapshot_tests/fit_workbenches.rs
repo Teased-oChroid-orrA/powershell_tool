@@ -49,7 +49,7 @@ fn thread_assembly_snapshots() {
                 &mut gui,
                 &texture,
                 &input,
-                [-0.7854, -0.6155],
+                [-std::f32::consts::FRAC_PI_4, -0.6155],
                 false,
             );
             std::fs::write(

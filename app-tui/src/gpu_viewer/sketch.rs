@@ -571,7 +571,7 @@ mod tests {
                 Dim::Linear { a: [0.0, 1.0], b: [2.0, 1.0], horizontal: true, side: 1, tier: 1, text: "2.000".into(), ink: Ink::Thin },
                 Dim::Linear { a: [2.0, 0.0], b: [2.0, 1.0], horizontal: false, side: 1, tier: 0, text: "1.000".into(), ink: Ink::Thin },
                 Dim::Linear { a: [0.55, 0.0], b: [0.65, 0.0], horizontal: true, side: -1, tier: 0, text: "0.100 slot".into(), ink: Ink::Thin },
-                Dim::Leader { at: [0.6 + 0.2 * 0.7071, 0.5 + 0.2 * 0.7071], text: "dia 0.400 bore".into(), ink: Ink::Thin },
+                Dim::Leader { at: [0.6 + 0.2 * std::f64::consts::FRAC_1_SQRT_2, 0.5 + 0.2 * std::f64::consts::FRAC_1_SQRT_2], text: "dia 0.400 bore".into(), ink: Ink::Thin },
                 Dim::Leader { at: [0.6, 0.3], text: "a second callout on the same feature".into(), ink: Ink::Thin },
                 Dim::Note { at: [0.0, 0.5], text: "free edge".into(), ink: Ink::Thin },
             ],

@@ -92,52 +92,13 @@ fn the_search_page_takes_typed_input_runs_on_enter_and_a_row_click_shows_its_mat
 }
 
 #[test]
-fn search_sidebar_resize_stays_after_pointer_moves() {
-    use crate::gpu_viewer::editor::search::SearchSession;
-    let mut v = viewer(Some(Box::new(SearchSession::in_memory())));
-    v.size_override = Some((800, 900));
-    frame(&mut v);
-    let before = v.viewport().x;
-    let from = (before as f64 - 8.0, 450.0);
-    drag(&mut v, from, (from.0 + 120.0, from.1));
-    move_to(&mut v, (from.0 + 220.0, from.1));
-    let after = v.viewport().x;
-    assert!(
-        after > before + 80,
-        "sidebar width reset: before={before}, after={after}"
-    );
-    move_to(&mut v, (from.0 + 300.0, from.1 + 120.0));
-    let after_pointer_move = v.viewport().x;
-    assert!(
-        after_pointer_move > before + 80,
-        "sidebar width reset after pointer moved: before={before}, after={after_pointer_move}"
-    );
-}
-
-#[test]
-fn search_sidebar_and_controls_reflow_when_window_shrinks() {
+fn search_controls_reflow_when_window_shrinks() {
     use crate::gpu_viewer::editor::search::SearchSession;
     let mut v = viewer(Some(Box::new(SearchSession::in_memory())));
     v.size_override = Some((725, 740));
     frame(&mut v);
-    let before = v.viewport().x;
-    drag(
-        &mut v,
-        (before as f64 - 8.0, 400.0),
-        (before as f64 + 72.0, 400.0),
-    );
-    let widened = v.viewport().x;
-    assert!(
-        widened > before,
-        "sidebar did not resize: before={before}, widened={widened}"
-    );
     v.size_override = Some((600, 700));
     frame(&mut v);
-    let after = v.viewport().x;
-    assert!(
-        after <= 240,
-        "sidebar did not adapt to narrower window: {after}px"
-    );
     for control in [
         "Folder input",
         "Find input",
@@ -205,22 +166,10 @@ fn the_search_page_exclude_row_opens_and_results_keep_the_approved_layout() {
         frame(&mut v);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert_eq!(
-        v.view.page_layout, None,
-        "Search keeps artifact's results-left, preview-right layout"
-    );
-    assert!(
-        v.gui.find_target("Move the results").is_none(),
-        "approved layout has no draggable card chrome"
-    );
-    assert!(
-        v.gui.find_target("Move the matches").is_none(),
-        "approved layout has no draggable card chrome"
-    );
-    assert!(
-        v.gui.find_target("Resize the cards").is_none(),
-        "approved layout has no splitter chrome"
-    );
+    assert_eq!(v.view.page_layout, None, "the stored layout starts at the default (results left, preview right)");
+    for grip in ["Move the results", "Move the matches", "Resize the cards"] {
+        assert!(v.gui.find_target(grip).is_some(), "the Search cards stay movable: no `{grip}`");
+    }
 }
 
 #[test]

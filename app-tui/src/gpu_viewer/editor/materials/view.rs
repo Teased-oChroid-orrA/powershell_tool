@@ -173,6 +173,8 @@ pub(super) fn document(s: &MaterialsSession) -> Document {
         extra_inputs: Vec::new(),
         buttons: vec![export_entry()],
         chips,
+        reading: Vec::new(),
+        matching: Vec::new(),
         notice: None,
         progress: None,
         stats,
@@ -390,6 +392,7 @@ fn table(s: &MaterialsSession) -> DocTable {
                             action: act(MaterialsAct::ToggleMark(i)),
                         }),
                         cue: None,
+                        snippets: Vec::new(),
                     }
                 })
                 .collect();

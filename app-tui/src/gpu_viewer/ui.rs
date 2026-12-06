@@ -506,6 +506,10 @@ pub struct Document {
     pub buttons: Vec<Entry>,
     /// Switches under the bar (`Entry::checked`).
     pub chips: Vec<Entry>,
+    /// How the Find text is read (Auto / Words / Sentence), one segmented choice beside the Find box (Search only).
+    pub reading: Vec<Entry>,
+    /// How the Find terms combine (any line / all in file / proximity), one segmented choice under the bar (Search only).
+    pub matching: Vec<Entry>,
     pub notice: Option<DocNotice>,
     pub progress: Option<DocProgress>,
     /// Figures shown as small tiles: label and value.
@@ -579,9 +583,31 @@ pub struct DocSidebar {
     pub index_state: String,
     pub index_name: String,
     pub index_detail: String,
-    pub index_action: Option<Entry>,
     /// Choices that narrow the results already found; `None` while there are none.
     pub narrow: Option<DocNarrow>,
+    /// No search has been started yet: the page shows its opening screen (headline, the search card, recent searches,
+    /// presets and the index card) instead of results.
+    pub idle: bool,
+    /// Saved settings, applied or deleted from the opening screen and the Presets menu.
+    pub presets: Vec<DocPreset>,
+    /// Saves the current settings as a preset.
+    pub save_preset: UiAction,
+    /// The fast index's actions in order: build / update, stop, verify content (disabled ones carry a reason).
+    pub index_actions: Vec<Entry>,
+    /// Also search every other folder that has a fast index (`inputs` folder row).
+    pub also_indexed: Entry,
+    /// Files in the fast index, for the header's index pill.
+    pub index_files: Option<usize>,
+    /// The index is being built (the pill pulses and the Stop action shows).
+    pub index_building: bool,
+}
+
+/// A saved set of Search settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocPreset {
+    pub label: String,
+    pub apply: UiAction,
+    pub delete: UiAction,
 }
 
 /// The sidebar's "narrow results" block: sections of options, a count of what is shown and a way back.
@@ -788,6 +814,16 @@ pub struct DocRow {
     pub mark: Option<DocMark>,
     /// A small pill on the second line (Search: this file has identical copies or other versions).
     pub cue: Option<DocCue>,
+    /// The first matching lines of a Search result, drawn under the name on its card.
+    pub snippets: Vec<DocSnippet>,
+}
+
+/// One matching line of a result card: its line number, the text and the byte ranges to highlight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocSnippet {
+    pub line: i32,
+    pub text: String,
+    pub marks: Vec<(usize, usize)>,
 }
 
 /// A short fact about a row, with the longer explanation shown on hover.
