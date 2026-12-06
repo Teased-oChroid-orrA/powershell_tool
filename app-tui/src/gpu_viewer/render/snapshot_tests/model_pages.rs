@@ -417,6 +417,10 @@ fn multicase_snapshot() {
     c.set_factor(1, 1.4);
     c.set_factor(2, 1.7);
     plate.combinations.push(c);
+    let mut ranged = fea_problem::CaseCombination::new("1.4 Pull + (0..1.7) Pressure");
+    ranged.set_factor(1, 1.4);
+    ranged.set_range(2, 0.0, 1.7);
+    plate.combinations.push(ranged);
     let mut p2d = SolidSession::new(plate, "demo-multicase.json".into());
     solved_all(&mut p2d);
     let mut block = fea_problem::templates::templates().remove(5).1;

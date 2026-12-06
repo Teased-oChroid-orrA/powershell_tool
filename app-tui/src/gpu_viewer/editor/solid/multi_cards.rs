@@ -41,6 +41,30 @@ fn number(text: &str, what: &str) -> Result<f64, String> {
     }
 }
 
+/// A combination factor: one number (`1.4`) or a range `lo..hi` (`0..1.7`, lower end below the upper end).
+pub(super) fn factor_range(text: &str, what: &str) -> Result<(f64, f64), String> {
+    match text.split_once("..") {
+        None => number(text, what).map(|f| (f, f)),
+        Some((lo, hi)) => {
+            let (lo, hi) = (number(lo, what)?, number(hi, what)?);
+            if lo < hi {
+                Ok((lo, hi))
+            } else {
+                Err(format!("{what}: the range '{}' needs its lower end below its upper end", text.trim()))
+            }
+        }
+    }
+}
+
+/// The text of a combination factor: `1.4`, or `0..1.7` for a range.
+fn factor_text(c: &CaseCombination, case: usize) -> String {
+    if c.upper.iter().any(|(k, _)| *k == case) {
+        format!("{}..{}", fmt(c.factor(case)), fmt(c.upper_factor(case)))
+    } else {
+        fmt(c.factor(case))
+    }
+}
+
 impl SolidSession {
     /// The multi-case card: shown when the model has load cases (or results of them).
     pub(super) fn multi_cards(&self) -> Vec<Card> {
@@ -133,6 +157,7 @@ impl SolidSession {
                     values: vec![sig(v.max), sig(u.max)],
                     governing: peak == Some(row.entry),
                     chip: match entry.data.as_ref().map(Data::method) {
+                        _ if set.combination_entry(row.entry).is_some_and(|c| c.ranged) => Some(("range end".to_string(), Tone::Warn)),
                         Ok(fea_problem::case_set::Method::Superposed) => Some(("superposed".to_string(), Tone::On)),
                         Ok(_) if matches!(entry.kind, EntryKind::Combination(_)) => Some(("solved".to_string(), Tone::Warn)),
                         _ => None,
@@ -168,12 +193,18 @@ impl SolidSession {
     fn combinations_items(&self) -> Vec<DockItem> {
         let mut out = vec![DockItem::Heading("Combinations".into())];
         for (j, c) in self.problem.combinations.iter().enumerate() {
-            let terms: Vec<String> = c.terms.iter().map(|(k, f)| format!("{} {}", fmt(*f), self.problem.cases.get(*k).map_or("?", |c| c.name.as_str()))).collect();
+            let terms: Vec<String> = c.terms.iter().map(|(k, _)| format!("{} {}", factor_text(c, *k), self.problem.cases.get(*k).map_or("?", |c| c.name.as_str()))).collect();
             out.push(DockItem::row(format!("\u{03A3} {}: {}", c.name, terms.join(" + ")), Tone::Normal, Some(card_ui(SolidAction::OpenCard(CardForm::Combination(j)))), false));
-            let how = match self.problem.combination_refusal(&c.terms) {
+            let mut how = match self.problem.combination_refusal(&c.terms) {
                 None => "superposed: the case results are added (linear static)".to_string(),
                 Some(why) => format!("solved as a load case of its own, not added: {why}"),
             };
+            if c.is_ranged() {
+                how = match c.patterns() {
+                    Ok(p) => format!("range: {} end patterns, each {}", p.len(), how.split(": ").next().unwrap_or("worked out")),
+                    Err(why) => why,
+                };
+            }
             out.push(DockItem::Pills(vec![Pill::new("Remove", Tone::Dim, Some(ui(MultiAct::RemoveCombination(j))), false)]));
             out.push(DockItem::text(how, Tone::Dim));
         }
@@ -200,7 +231,11 @@ impl SolidSession {
                 let top = share.iter().copied().max().unwrap_or(0).max(1);
                 let mut table = Compare { heads: vec!["Result".into(), "Governs".into()], rows: Vec::new(), footer: String::new() };
                 for (i, e) in set.entries.iter().enumerate().filter(|(i, _)| env.entries.contains(i)) {
-                    table.rows.push(CompareRow { title: e.name.clone(), values: vec![format!("{:.0} %", 100.0 * share[i] as f64 / n)], governing: share[i] == top, bar: Some(share[i] as f32 / top as f32), ..Default::default() });
+                    let chip = set.combination_entry(i).is_some_and(|c| c.ranged).then(|| ("range end".to_string(), Tone::Warn));
+                    table.rows.push(CompareRow { title: e.name.clone(), values: vec![format!("{:.0} %", 100.0 * share[i] as f64 / n)], governing: share[i] == top, bar: Some(share[i] as f32 / top as f32), chip, ..Default::default() });
+                }
+                if self.problem.combinations.iter().any(CaseCombination::is_ranged) {
+                    out.push(DockItem::text("A ranged combination counts as its end patterns. The maximum covers every loading inside the ranges (none exceeds it). The minimum is exact for signed fields (stress components, displacements); for von Mises it is the smallest end value, and the true minimum can lie between the ends.", Tone::Dim));
                 }
                 table.footer = "Share of the nodes whose maximum von Mises comes from that result.".into();
                 out.push(DockItem::Compare(Box::new(table)));
@@ -343,7 +378,7 @@ impl SolidSession {
             CardForm::Combination(j) => {
                 let cases = self.problem.cases.len();
                 let (name, factors) = match self.problem.combinations.get(j) {
-                    Some(c) => (c.name.clone(), (0..cases).map(|k| fmt(c.factor(k))).collect::<Vec<_>>()),
+                    Some(c) => (c.name.clone(), (0..cases).map(|k| factor_text(c, k)).collect::<Vec<_>>()),
                     None => (format!("Combination {}", self.problem.combinations.len() + 1), (0..cases).map(|k| if k == 0 { "1".to_string() } else { "0".to_string() }).collect()),
                 };
                 if cases < 2 {
@@ -390,6 +425,7 @@ impl SolidSession {
                     rows.push(field(&case.name, k + 1, "factor"));
                 }
                 rows.push(CardRow::Text("The result is the sum of each case's result times its factor (0 leaves a case out). Linear static problems add the results; contact, plasticity and thermal studies solve the combined loads instead.".into()));
+                rows.push(CardRow::Text(format!("A factor may be a range, 0..1.7: it then takes any value between its ends, independently of the others, and the envelope is taken over all of them. Each ranged factor doubles the results (at most {} ranged factors): one for every end of every range.", fea_problem::cases::MAX_RANGED)));
                 Some((if j == usize::MAX { "New combination".into() } else { "Combination".into() }, "factored sum of cases".into(), 330.0, rows, "Apply".into()))
             }
             CardForm::Probe => {
@@ -437,8 +473,8 @@ impl SolidSession {
                 }
                 let mut combo = CaseCombination::new(&name);
                 for (k, t) in c.fields.iter().skip(1).enumerate() {
-                    match number(t, &format!("Factor of case {}", k + 1)) {
-                        Ok(f) => combo.set_factor(k, f),
+                    match factor_range(t, &format!("Factor of case {}", k + 1)) {
+                        Ok((lo, hi)) => combo.set_range(k, lo, hi),
                         Err(e) => {
                             self.status = e;
                             return Some(false);
@@ -447,6 +483,10 @@ impl SolidSession {
                 }
                 if combo.terms.is_empty() {
                     self.status = "Give at least one case a factor other than 0.".into();
+                    return Some(false);
+                }
+                if let Err(e) = combo.patterns() {
+                    self.status = e;
                     return Some(false);
                 }
                 self.edit(|p| match p.combinations.get_mut(j) {

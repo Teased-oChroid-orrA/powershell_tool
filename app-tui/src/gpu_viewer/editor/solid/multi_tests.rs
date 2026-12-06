@@ -646,3 +646,43 @@ fn reading_a_changed_mesh_file_drops_what_was_solved_from_the_old_one() {
     let late = reopen(&path);
     assert!(late.multi_current().is_none() && late.status.contains("mesh file has changed"), "{}", late.status);
 }
+
+#[test]
+fn a_ranged_factor_is_typed_as_a_range_and_its_end_patterns_are_recombined_without_a_solve() {
+    let mut s = SolidSession::new(plate_cases(), temp("range"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::NewCombination));
+    set_field(&mut s, 0, "1.4 D + (0..1.7) L");
+    for (i, text) in [(1, "0"), (2, "1.4"), (3, "0..1.7"), (4, "0")] {
+        set_field(&mut s, i, text);
+    }
+    s.do_action(SolidAction::CardApply);
+    let c = &s.problem.combinations[0];
+    assert_eq!((c.terms.clone(), c.upper.clone()), (vec![(1, 1.4), (2, 0.0)], vec![(2, 1.7)]), "the zero end of a range keeps its term");
+    s.poll();
+    let set = s.multi_current().expect("recombined from the solved cases").clone();
+    assert!(!s.solving(), "no new solve");
+    assert_eq!(set.entries.len(), 6, "one result for each end of the range");
+    assert!(set.entries[4..].iter().all(|e| e.data.as_ref().unwrap().method() == fea_problem::case_set::Method::Superposed));
+    // both end patterns are marked in the table of results and in the envelope's shares, and the minimum is explained
+    let marked = |s: &SolidSession| card_items(s).into_iter().filter_map(|i| if let DockItem::Compare(c) = i { Some(c) } else { None }).flat_map(|c| c.rows).filter(|r| r.chip.as_ref().is_some_and(|c| c.0 == "range end")).count();
+    assert_eq!(marked(&s), 2);
+    assert!(texts(&s).iter().any(|t| t.contains("0..1.7 Pressure") && t.contains("2 end patterns")), "{:?}", texts(&s));
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Envelope)));
+    assert!(marked(&s) >= 2, "the envelope names the end pattern that governs");
+    assert!(texts(&s).iter().any(|t| t.contains("smallest end value")), "{:?}", texts(&s));
+    // the card shows the range as it was typed and refuses what is not one
+    s.do_action(SolidAction::OpenCard(CardForm::Combination(0)));
+    let shown = s.card_view().unwrap().rows.iter().find_map(|r| match r {
+        CardRow::Field { label, text, .. } if label == "Pressure" => Some(text.clone()),
+        _ => None,
+    });
+    assert_eq!(shown.as_deref(), Some("0..1.7"));
+    set_field(&mut s, 3, "2..1");
+    s.do_action(SolidAction::CardApply);
+    assert!(s.status.contains("lower end below") && s.card_view().is_some(), "{}", s.status);
+    set_field(&mut s, 3, "x..1");
+    s.do_action(SolidAction::CardApply);
+    assert!(s.status.contains("not a number") && s.card_view().is_some(), "{}", s.status);
+    assert_eq!(s.problem.combinations[0].upper, vec![(2, 1.7)], "a refused card changes nothing");
+}
