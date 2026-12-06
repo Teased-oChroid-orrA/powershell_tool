@@ -6,6 +6,7 @@ use crate::gpu_viewer::{
     editor::{handoff, stackup::WindowLease},
     gui::PageState,
     nav::{NavAct, NavStrip, NavTab},
+    EditorKind,
 };
 use std::path::PathBuf;
 

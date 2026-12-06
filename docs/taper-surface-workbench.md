@@ -70,6 +70,9 @@ If no web view can start, the program says why and offers to choose a folder.
 section, units, undo, export, import, options) and exits with a failure code if anything is wrong. It does not touch
 the autosaved session. `.github/workflows/taper-surface-windows.yml` runs it on hosted Windows.
 
+Evidence (2026-12-05, macOS, release build, system WebKit): 14 of 14 checks pass; the sample solved in 11.9 s on a
+machine under load. The Windows host code type-checks for `x86_64-pc-windows-gnu`; it has not run on Windows yet.
+
 ## Limits
 
 - Not validated against a physical part or a CAD system's measurements; it computes on the surface defined by the
