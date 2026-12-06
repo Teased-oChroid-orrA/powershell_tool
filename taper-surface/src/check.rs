@@ -3,7 +3,7 @@
 use crate::project::{EdgeKind, Project, Rule};
 use crate::surface::EdgeCurve;
 use crate::v3::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -15,7 +15,7 @@ pub enum Severity {
 }
 
 /// A repair that cannot change the intended shape.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Fix {
     /// Put the patch's nodes in this order.
