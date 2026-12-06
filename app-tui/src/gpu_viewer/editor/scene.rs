@@ -45,6 +45,7 @@ impl Builder {
             range: [CODE_TRUSS, CODE_SELECTED],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: "entity state (see color key)".into(),
             fields: Vec::new(),
         };
@@ -145,6 +146,7 @@ pub fn build(problem: &MemberProblem, view: &EditView) -> Result<Scene, String> 
             range: [CODE_TRUSS, CODE_SELECTED],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: "entity state (see color key)".into(),
             fields: Vec::new(),
         };
@@ -212,6 +214,7 @@ pub fn build(problem: &MemberProblem, view: &EditView) -> Result<Scene, String> 
         range: [lo, hi],
         gain: if peak > 0.0 { (0.08 / peak).min(1e12) } else { 1.0 },
         harmonic_period: None,
+        weld: Vec::new(),
         field_label: name.into(),
         fields: vec![ScalarField::from_f64(others_names[0], others[0])?, ScalarField::from_f64(others_names[1], others[1])?],
     };

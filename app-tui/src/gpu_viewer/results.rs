@@ -133,6 +133,7 @@ mod tests {
             range: [0.0, 250.0],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: "von Mises stress".into(),
             fields: (0..fields).map(|k| ScalarField { label: format!("Field {k}"), range: [0.0, 1.0], values: vec![0.0; 3] }).collect(),
         }

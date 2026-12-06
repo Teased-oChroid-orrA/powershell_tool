@@ -363,6 +363,13 @@ fn a_solid_superposes_and_cuts_with_the_same_numbers_as_its_direct_solve() {
         assert!((v.pos[0] - 1.0).abs() < 1e-11 * extent, "vertex off the plane by {:e}", (v.pos[0] - 1.0).abs());
         assert!((v.weights.iter().map(|w| w.1).sum::<f64>() - 1.0).abs() < 1e-12);
     }
+    // each vertex names the element it lies in (counted through the blocks): its weights' nodes are that element's
+    let first_of: Vec<usize> = mesh.blocks.iter().scan(0, |at, b| { let f = *at; *at += b.n_elems(); Some(f) }).collect();
+    for v in &section.vertices {
+        let bi = first_of.iter().rposition(|&f| f <= v.element).unwrap();
+        let conn = mesh.blocks[bi].elem(v.element - first_of[bi]);
+        assert!(v.weights.iter().all(|w| conn.contains(&(w.0 as usize))), "vertex weights outside element {}", v.element);
+    }
     // the x coordinate is a field the map reproduces exactly
     let xs: Vec<f64> = mesh.nodes.iter().map(|n| n[0]).collect();
     let on_cut = section.values(&xs);

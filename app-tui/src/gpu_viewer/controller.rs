@@ -451,6 +451,7 @@ mod tests {
             range: [0.0, 1.0],
             gain: 2.0,
             harmonic_period: period,
+            weld: Vec::new(),
             field_label: String::new(),
             fields: Vec::new(),
         }
@@ -668,6 +669,7 @@ mod swing_tests {
             range: [0.0, 1.0],
             gain: 5.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: String::new(),
             fields: (0..fields).map(|_| super::super::scene::ScalarField::from_f64("f", &[0.0]).unwrap()).collect(),
         }

@@ -1267,6 +1267,7 @@ impl SolidSession {
             range: [0.0, 1.0],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: "no mesh".into(),
             fields: Vec::new(),
         }

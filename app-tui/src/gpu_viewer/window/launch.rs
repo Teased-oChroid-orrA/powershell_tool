@@ -98,6 +98,7 @@ pub(super) fn blank_scene(label: &str) -> Scene {
         range: [0.0, 1.0],
         gain: 1.0,
         harmonic_period: None,
+        weld: Vec::new(),
         field_label: String::new(),
         fields: Vec::new(),
     }

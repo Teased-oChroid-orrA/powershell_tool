@@ -30,6 +30,7 @@ fn materials_snapshot() {
                 range: [0.0, 1.0],
                 gain: 1.0,
                 harmonic_period: None,
+                weld: Vec::new(),
                 field_label: String::new(),
                 fields: Vec::new(),
             };
@@ -470,6 +471,16 @@ fn multicase_snapshot() {
         p3d.do_action(SolidAction::Multi(MultiAct::SectionAxis(SectionAxis::X)));
         frame(&mut r, &mut p3d, "multi-section", [0.7, 0.45], true);
         frame(&mut r, &mut p3d, "multi-section-light", [0.7, 0.45], false);
+        // the envelope maximum drawn element by element (follow-up 6)
+        p2d.do_action(SolidAction::Multi(MultiAct::Source(SourceKind::Envelope)));
+        p2d.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Envelope)));
+        p2d.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Max)));
+        p2d.do_action(SolidAction::Multi(MultiAct::EnvElement(true)));
+        frame(&mut r, &mut p2d, "multi-element", [0.0, 0.0], true);
+        p3d.do_action(SolidAction::Multi(MultiAct::Source(SourceKind::Envelope)));
+        p3d.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Max)));
+        p3d.do_action(SolidAction::Multi(MultiAct::EnvElement(true)));
+        frame(&mut r, &mut p3d, "multi-element-section", [0.7, 0.45], true);
     });
 }
 

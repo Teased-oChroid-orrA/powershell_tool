@@ -58,6 +58,7 @@ fn search_snapshot() {
                 range: [0.0, 1.0],
                 gain: 1.0,
                 harmonic_period: None,
+                weld: Vec::new(),
                 field_label: String::new(),
                 fields: Vec::new(),
             };
@@ -374,6 +375,7 @@ fn search_term_clusters_snapshot() {
                 range: [0.0, 1.0],
                 gain: 1.0,
                 harmonic_period: None,
+                weld: Vec::new(),
                 field_label: String::new(),
                 fields: Vec::new(),
             };
@@ -471,6 +473,7 @@ fn passages_snapshot() {
                 range: [0.0, 1.0],
                 gain: 1.0,
                 harmonic_period: None,
+                weld: Vec::new(),
                 field_label: String::new(),
                 fields: Vec::new(),
             };
@@ -549,6 +552,7 @@ fn nl_find_snapshot() {
                 range: [0.0, 1.0],
                 gain: 1.0,
                 harmonic_period: None,
+                weld: Vec::new(),
                 field_label: String::new(),
                 fields: Vec::new(),
             };

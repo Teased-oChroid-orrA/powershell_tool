@@ -83,6 +83,7 @@ pub fn scene(mesh: &AssemblyMesh, exploded: bool, is_selected: impl Fn(FaceKey) 
         range: [0.0, 3.0],
         gain: 1.0,
         harmonic_period: None,
+        weld: Vec::new(),
         field_label: "entity state (see color key)".into(),
         fields: Vec::new(),
     };

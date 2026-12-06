@@ -54,8 +54,8 @@ render `multicase_snapshot`. Notes:
   Goal-oriented or elastic-plastic case sets use one first-pass mesh and state why adaptivity is off in `CaseSet::notes`.
 - Editing only the combinations recombines the solved cases without a solve (`CaseSet::recombine`); any other edit makes the
   results stale. A combination that needs its own solve (contact, plasticity) needs Solve all cases again.
-- Elements are drawn smoothed to the nodes (an element envelope is the mean of its nodes); the governing result is drawn as its
-  number (1-based, cases then combinations) with the shares in the Envelope tab.
+- The element envelope is drawn element by element (follow-up 6); the governing result is drawn as its number (1-based, cases
+  then combinations) with the shares in the Envelope tab.
 - `Plane::axes` of an axis plane gives the other two axes in cyclic order (x plane: u = y, v = z), so the card's line coordinates
   read naturally; the default line runs along the longer side of the cut through the middle of the other.
 - Everything prints in the model's own unit system; no conversion exists anywhere on the path.
@@ -142,6 +142,35 @@ The editor UI was not looked at in a rendered window (status text only, no new l
 
 Not done: only load-case results are saved (not the single solve or a study); the terminal FEA Workbench drops the `view` key
 when it saves; a `.cases` file left behind by an older version of the model stays on disk and is reported as not used.
+
+## Follow-up 6: the element envelope drawn per element (2026-12-05)
+The `Per element` envelope (maximum, minimum, governing result) is drawn element by element: `Scene::colour_by_element` gives
+every element its own copies of its nodes, all carrying that element's value, so a triangle is one flat colour and the
+colour range is that of the element values (before, an element's value was spread back to its nodes and smoothed). A 2D model
+draws every element, a 3D model the faces on its boundary. `Scene::weld` names, for each vertex, the vertex it is a copy of, so
+`feature_edges` draws the model's outline and creases and not the edge of every element; it is validated and not part of the
+packed session transport (the editor draws its scenes in process). The Section tab cuts the element-coloured scene too: the cut
+face takes each vertex's value from the element it passes through (`SectionVertex::element`), the cut edges stay welded. When the
+copies would exceed the GPU budget (500 000 vertices or the sample budget) the scene stays nodal and the field label says so.
+
+Also fixed (projectmem #0247), in the Governing view of the envelope: the probe label printed a result number with a stress unit
+and now names the result that governs there (`P1  governed by <name>`); the probe started at the node of highest *result
+number* instead of the envelope's peak node; and "per element" averaged result numbers (a mean of 1 and 4 names no result), which
+is now the element's own governing result. An element probe on the element envelope reads the element's own value.
+
+Tests: `multi_tests.rs` (flat triangles equal to an `envelope().elem_max` / `elem_min` value, the colour range, the outline equal
+to the nodal scene's, whole governing numbers, probe labels, the 3D cut with cap, `weld` in step), `scene.rs`
+`vertex_copies_joined_by_a_weld_draw_the_edges_of_one_vertex`, `fea-problem/tests/case_set.rs` (a section vertex's weights lie in
+its `element`). Render check: `multicase_snapshot` now also writes `multi-element` (plate) and `multi-element-section` (3D cut),
+looked at on 2026-12-05: flat colour per element, outline intact, cap and cut surface in element colours.
+
+Full debug run before the PR (2026-12-05, macOS, `--no-fail-fast`, main at #431 merged in): `fea-core`, `fea-problem`,
+`lug-solver`, `eccentric-bushing`, `bushing-solver`, `edge-check`, `fastened-joint-solver` and `pressure-vessel-solver` together
+1658 passed, 0 failed, 99 ignored; `app-tui --lib` 1440 passed, 0 failed, 49 ignored.
+
+Not done: the Per element drawing of a 3D model shows only boundary faces (the cut face shows the inside); the packed
+transport (a second process opened with Shift-click) would draw an element scene without the weld, hence every element edge, if
+an editor scene were ever sent through it.
 
 ## Follow-up 7: combination ranges, pattern loading (2026-12-06; layout approved by the owner from `.audit/loadcase-7-combination-ranges-mockup.html`)
 A combination factor may be a range `lo..hi` (a live load `0..1.7`). `CaseCombination::terms` keeps the lower end and the new

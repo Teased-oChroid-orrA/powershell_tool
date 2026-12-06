@@ -23,6 +23,10 @@ pub struct Scene {
     /// Alternative nodal scalars for a static scene (one value per node each), selectable in the viewer.
     #[serde(default)]
     pub fields: Vec<ScalarField>,
+    /// Empty, or for each vertex the vertex it is a copy of (itself when it is none). A scene coloured element by element
+    /// repeats a node once per element; edge detection reads the copies as one vertex.
+    #[serde(default)]
+    pub weld: Vec<u32>,
 }
 /// A named nodal scalar with its own colour range; units are the model's consistent units.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -46,6 +50,17 @@ impl ScalarField {
         })
     }
 }
+/// The triangles that draw a face of `n` nodes (corners, then midsides, then the face centre).
+fn face_triangles(n: usize) -> Result<&'static [[usize; 3]], String> {
+    Ok(match n {
+        3 => &[[0, 1, 2]],
+        4 => &[[0, 1, 2], [0, 2, 3]],
+        6 => &[[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]],
+        8 => &[[0, 4, 7], [4, 1, 5], [5, 2, 6], [6, 3, 7], [4, 5, 7], [5, 6, 7]],
+        9 => &[[0, 4, 8], [4, 1, 8], [1, 5, 8], [5, 2, 8], [2, 6, 8], [6, 3, 8], [3, 7, 8], [7, 0, 8]],
+        _ => return Err("unsupported mesh face topology".into()),
+    })
+}
 impl Scene {
     /// The model's visible edges as vertex-index pairs: boundary edges (one triangle, or more than two) and creases whose
     /// two faces differ by more than `crease_deg`. A flat triangulated face contributes only its outline, so the result
@@ -53,6 +68,7 @@ impl Scene {
     pub fn feature_edges(&self, crease_deg: f32) -> Vec<u32> {
         use std::collections::HashMap;
         let p = |i: u32| self.positions[i as usize];
+        let welded = |i: u32| self.weld.get(i as usize).copied().unwrap_or(i);
         let mut edges: HashMap<(u32, u32), Vec<[f32; 3]>> = HashMap::new();
         for t in self.triangles.chunks_exact(3) {
             let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
@@ -61,6 +77,7 @@ impl Scene {
             let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             let n = if len > 0.0 { [n[0] / len, n[1] / len, n[2] / len] } else { [0.0; 3] };
             for (i, j) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                let (i, j) = (welded(i), welded(j));
                 edges.entry((i.min(j), i.max(j))).or_default().push(n);
             }
         }
@@ -160,6 +177,8 @@ impl Scene {
             || self
                 .harmonic_period
                 .is_some_and(|p| !p.is_finite() || p <= 0.0 || self.times.len() != 1)
+            || (!self.weld.is_empty() && self.weld.len() != n)
+            || self.weld.iter().any(|&i| i as usize >= n)
         {
             return Err("invalid or oversized GPU scene".into());
         }
@@ -230,31 +249,7 @@ impl Scene {
             if c.iter().any(|&i| i >= n) {
                 return Err("invalid mesh face".into());
             }
-            let local: &[[usize; 3]] = match c.len() {
-                3 => &[[0, 1, 2]],
-                4 => &[[0, 1, 2], [0, 2, 3]],
-                6 => &[[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]],
-                8 => &[
-                    [0, 4, 7],
-                    [4, 1, 5],
-                    [5, 2, 6],
-                    [6, 3, 7],
-                    [4, 5, 7],
-                    [5, 6, 7],
-                ],
-                9 => &[
-                    [0, 4, 8],
-                    [4, 1, 8],
-                    [1, 5, 8],
-                    [5, 2, 8],
-                    [2, 6, 8],
-                    [6, 3, 8],
-                    [3, 7, 8],
-                    [7, 0, 8],
-                ],
-                _ => return Err("unsupported mesh face topology".into()),
-            };
-            for t in local {
+            for t in face_triangles(c.len())? {
                 triangles.extend(t.map(|i| c[i] as u32));
             }
             if triangles.len() > 3_000_000 {
@@ -294,11 +289,74 @@ impl Scene {
                 1.0
             },
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: String::new(),
             fields: Vec::new(),
         };
         scene.validate()?;
         Ok(scene)
+    }
+    /// Recolour a single-frame scene of [`Self::from_frames`] on `mesh` element by element: every element's faces get their
+    /// own copies of its nodes, all carrying that element's value. `values[0]` is the primary scalar and `values[1..]` those
+    /// of `fields`, one per element counted through the blocks in order. Colour ranges span all elements. Returns `false`,
+    /// leaving the scene as it was, when the copies would not fit the GPU budget.
+    pub fn colour_by_element(&mut self, mesh: &Mesh, values: &[Vec<f64>]) -> Result<bool, String> {
+        let (n, elements) = (mesh.nodes.len(), mesh.n_elems());
+        if self.times.len() != 1 || self.positions.len() != n || !self.weld.is_empty() || values.len() != self.fields.len() + 1 {
+            return Err("element colouring needs the single-frame scene of its mesh".into());
+        }
+        if values.iter().any(|v| v.len() != elements || v.iter().any(|x| !x.is_finite())) {
+            return Err("element colouring needs one finite value per element".into());
+        }
+        let faces: Vec<(Vec<usize>, usize)> = if mesh.dim() == 2 {
+            mesh.blocks.iter().flat_map(|b| b.conn.chunks_exact(b.kind.n_nodes())).enumerate().map(|(e, c)| (c.to_vec(), e)).collect()
+        } else {
+            let mut first = Vec::with_capacity(mesh.blocks.len());
+            mesh.blocks.iter().fold(0, |at, b| {
+                first.push(at);
+                at + b.n_elems()
+            });
+            mesh.boundary_faces().into_iter().map(|f| (f.nodes, first[f.block] + f.elem)).collect()
+        };
+        let mut copies: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
+        let mut of: Vec<(usize, usize)> = Vec::new();
+        let mut triangles = Vec::new();
+        for (nodes, element) in &faces {
+            for t in face_triangles(nodes.len())? {
+                triangles.extend(t.map(|i| {
+                    *copies.entry((nodes[i], *element)).or_insert_with(|| {
+                        of.push((nodes[i], *element));
+                        (of.len() - 1) as u32
+                    })
+                }));
+            }
+        }
+        if of.is_empty() || of.len() > 500_000 || of.len().checked_mul(self.fields.len().max(1)).is_none_or(|c| c > SAMPLE_BUDGET) {
+            return Ok(false);
+        }
+        let mut first_copy = vec![u32::MAX; n];
+        let weld = of.iter().enumerate().map(|(v, &(node, _))| {
+            if first_copy[node] == u32::MAX {
+                first_copy[node] = v as u32;
+            }
+            first_copy[node]
+        }).collect();
+        let positions = of.iter().map(|&(node, _)| self.positions[node]).collect();
+        let samples = of.iter().map(|&(node, e)| {
+            let mut s = self.samples[node];
+            s[3] = values[0][e] as f32;
+            s
+        }).collect();
+        let spread = |v: &[f64], label: &str| -> Result<ScalarField, String> {
+            let mut field = ScalarField::from_f64(label, v)?;
+            field.values = of.iter().map(|&(_, e)| v[e] as f32).collect();
+            Ok(field)
+        };
+        let fields = self.fields.iter().zip(&values[1..]).map(|(f, v)| spread(v, &f.label)).collect::<Result<Vec<_>, _>>()?;
+        self.range = ScalarField::from_f64("", &values[0])?.range;
+        (self.positions, self.samples, self.triangles, self.fields, self.weld) = (positions, samples, triangles, fields, weld);
+        self.validate()?;
+        Ok(true)
     }
     pub fn frame_at(&self, t: f32) -> (usize, usize, f32) {
         let b = self
@@ -328,6 +386,7 @@ mod tests {
             range: [0.0, 1.0],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: String::new(),
             fields: Vec::new(),
         }
@@ -677,7 +736,7 @@ mod session_tests {
 mod feature_edge_tests {
     use super::*;
     fn scene(positions: Vec<[f32; 3]>, triangles: Vec<u32>) -> Scene {
-        Scene { label: "t".into(), samples: vec![[0.0; 4]; positions.len()], positions, triangles, times: vec![0.0], range: [0.0, 1.0], gain: 1.0, harmonic_period: None, field_label: String::new(), fields: Vec::new() }
+        Scene { label: "t".into(), samples: vec![[0.0; 4]; positions.len()], positions, triangles, times: vec![0.0], range: [0.0, 1.0], gain: 1.0, harmonic_period: None, weld: Vec::new(), field_label: String::new(), fields: Vec::new() }
     }
     #[test]
     fn a_cube_has_its_twelve_edges_and_no_face_diagonals() {
@@ -686,6 +745,21 @@ mod feature_edge_tests {
         let tris: Vec<u32> = quads.iter().flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]]).collect();
         let e = scene(v, tris).feature_edges(30.0);
         assert_eq!(e.len() / 2, 12, "{e:?}");
+    }
+    #[test]
+    fn vertex_copies_joined_by_a_weld_draw_the_edges_of_one_vertex() {
+        // Two squares side by side, each with its own copies of the shared corners: unwelded the shared edge is a boundary of both.
+        let v = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0], [1.0, 1.0, 0.0]];
+        let tris = vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        let mut s = scene(v, tris);
+        assert_eq!(s.feature_edges(30.0).len() / 2, 8, "copies are separate vertices");
+        s.weld = vec![0, 1, 2, 3, 1, 5, 6, 2];
+        assert!(s.validate().is_ok());
+        assert_eq!(s.feature_edges(30.0).len() / 2, 6, "the shared edge is no feature once the copies are one vertex");
+        s.weld[7] = 8;
+        assert!(s.validate().is_err(), "a weld target outside the scene");
+        s.weld = vec![0, 1];
+        assert!(s.validate().is_err(), "a weld that is not one entry per vertex");
     }
     #[test]
     fn a_flat_face_is_its_outline_whatever_its_triangulation_or_winding() {
