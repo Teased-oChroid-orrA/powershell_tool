@@ -747,6 +747,21 @@ mod feature_edge_tests {
         assert_eq!(e.len() / 2, 12, "{e:?}");
     }
     #[test]
+    fn vertex_copies_joined_by_a_weld_draw_the_edges_of_one_vertex() {
+        // Two squares side by side, each with its own copies of the shared corners: unwelded the shared edge is a boundary of both.
+        let v = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0], [1.0, 1.0, 0.0]];
+        let tris = vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        let mut s = scene(v, tris);
+        assert_eq!(s.feature_edges(30.0).len() / 2, 8, "copies are separate vertices");
+        s.weld = vec![0, 1, 2, 3, 1, 5, 6, 2];
+        assert!(s.validate().is_ok());
+        assert_eq!(s.feature_edges(30.0).len() / 2, 6, "the shared edge is no feature once the copies are one vertex");
+        s.weld[7] = 8;
+        assert!(s.validate().is_err(), "a weld target outside the scene");
+        s.weld = vec![0, 1];
+        assert!(s.validate().is_err(), "a weld that is not one entry per vertex");
+    }
+    #[test]
     fn a_flat_face_is_its_outline_whatever_its_triangulation_or_winding() {
         // A 2 x 1 grid of squares, the second one wound the other way: 6 outline edges, the two diagonals and the shared edge are not features.
         let v = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [2.0, 1.0, 0.0]];

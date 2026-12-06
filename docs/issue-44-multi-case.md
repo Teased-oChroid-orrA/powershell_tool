@@ -54,8 +54,8 @@ render `multicase_snapshot`. Notes:
   Goal-oriented or elastic-plastic case sets use one first-pass mesh and state why adaptivity is off in `CaseSet::notes`.
 - Editing only the combinations recombines the solved cases without a solve (`CaseSet::recombine`); any other edit makes the
   results stale. A combination that needs its own solve (contact, plasticity) needs Solve all cases again.
-- Elements are drawn smoothed to the nodes (an element envelope is the mean of its nodes); the governing result is drawn as its
-  number (1-based, cases then combinations) with the shares in the Envelope tab.
+- The element envelope is drawn element by element (follow-up 6); the governing result is drawn as its number (1-based, cases
+  then combinations) with the shares in the Envelope tab.
 - `Plane::axes` of an axis plane gives the other two axes in cyclic order (x plane: u = y, v = z), so the card's line coordinates
   read naturally; the default line runs along the longer side of the cut through the middle of the other.
 - Everything prints in the model's own unit system; no conversion exists anywhere on the path.

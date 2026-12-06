@@ -493,3 +493,117 @@ fn the_case_set_is_written_beside_the_model_with_the_probe_and_the_line_shown() 
     s.edit(|p| p.mesh.size *= 0.5);
     assert!(!offered(&s) && s.multi_export_availability().is_err_and(|e| e.contains("changed")));
 }
+
+/// The scene of the envelope drawn per element.
+fn element_scene(s: &mut SolidSession, view: EnvView) -> crate::gpu_viewer::scene::Scene {
+    s.do_action(SolidAction::Multi(MultiAct::EnvView(view)));
+    s.do_action(SolidAction::Multi(MultiAct::EnvElement(true)));
+    s.build_scene().unwrap()
+}
+
+/// Every triangle of `scene` has one scalar over its three vertices; returns those scalars.
+fn flat_triangle_values(scene: &crate::gpu_viewer::scene::Scene) -> Vec<f32> {
+    scene
+        .triangles
+        .chunks_exact(3)
+        .map(|t| {
+            let v = t.map(|i| scene.samples[i as usize][3]);
+            assert!(v[0] == v[1] && v[1] == v[2], "a triangle shows one value per element: {v:?}");
+            v[0]
+        })
+        .collect()
+}
+
+#[test]
+fn the_element_envelope_is_drawn_one_colour_per_element_not_smoothed_to_the_nodes() {
+    let mut s = SolidSession::new(plate_cases(), temp("per-element"));
+    all_solved(&mut s);
+    let env = s.mc.set.as_ref().unwrap().envelope(fea_problem::Field::VonMises, &[]).unwrap();
+    let nodal = {
+        s.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Max)));
+        s.do_action(SolidAction::Multi(MultiAct::EnvElement(false)));
+        s.build_scene().unwrap()
+    };
+    let scene = element_scene(&mut s, EnvView::Max);
+    assert!(scene.label.contains("per element"), "{}", scene.label);
+    assert!(scene.positions.len() > nodal.positions.len(), "elements do not share vertices");
+    assert_eq!(scene.weld.len(), scene.positions.len());
+    // every triangle shows the envelope maximum of one element, and each element's value is shown
+    let values = flat_triangle_values(&scene);
+    let want: std::collections::BTreeSet<u32> = env.elem_max.iter().map(|v| (*v as f32).to_bits()).collect();
+    assert!(values.iter().all(|v| want.contains(&v.to_bits())), "a triangle shows a value no element has");
+    let shown: std::collections::BTreeSet<u32> = values.iter().map(|v| v.to_bits()).collect();
+    assert!(shown.len() > nodal.positions.len() / 10, "{} distinct values", shown.len());
+    // the colour range is that of the element values
+    let (lo, hi) = env.elem_max.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(*v), h.max(*v)));
+    assert!((scene.range[0] as f64 - lo).abs() <= 1e-5 * hi && (scene.range[1] as f64 - hi).abs() <= 1e-5 * hi, "{:?} vs {lo} {hi}", scene.range);
+    // the copies of a node are one vertex to the edge detection: the outline is the nodal scene's
+    assert_eq!(scene.feature_edges(30.0).len(), nodal.feature_edges(30.0).len());
+    assert!(scene.validate().is_ok());
+    // the minimum is drawn the same way
+    let low = element_scene(&mut s, EnvView::Min);
+    let want_min: std::collections::BTreeSet<u32> = env.elem_min.iter().map(|v| (*v as f32).to_bits()).collect();
+    assert!(flat_triangle_values(&low).iter().all(|v| want_min.contains(&v.to_bits())));
+}
+
+#[test]
+fn the_governing_result_per_element_is_a_result_number_and_is_never_averaged() {
+    let mut s = SolidSession::new(plate_cases(), temp("governing"));
+    all_solved(&mut s);
+    let scene = element_scene(&mut s, EnvView::Governing);
+    let values = flat_triangle_values(&scene);
+    assert!(values.iter().all(|v| v.fract() == 0.0 && (1.0..=4.0).contains(v)), "result numbers are whole: {values:?}");
+    // at the nodes too: the governing result of a node is its own, not a mean over elements
+    s.do_action(SolidAction::Multi(MultiAct::EnvElement(false)));
+    let nodal = s.build_scene().unwrap();
+    assert!(nodal.samples.iter().all(|v| v[3].fract() == 0.0 && (1.0..=4.0).contains(&v[3])));
+    // the probe names the result that governs where it is, and gives no stress unit to a result number
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Probe)));
+    let text = s.multi_probe_text(&s.multi_probe().unwrap());
+    assert!(text.starts_with("P1  governed by ") && !text.contains(s.problem.units.stress()), "{text}");
+    let peak = s.mc.set.as_ref().unwrap().envelope(fea_problem::Field::VonMises, &[]).unwrap().node_max;
+    let top = peak.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, _)| i);
+    assert!(matches!((s.mc.probe, top), (Some(ProbeAt::Node(a)), Some(b)) if a == b), "the probe starts at the envelope's peak node");
+}
+
+#[test]
+fn an_element_probe_on_the_element_envelope_reads_the_elements_own_value() {
+    let mut s = SolidSession::new(plate_cases(), temp("element-probe"));
+    all_solved(&mut s);
+    let env = s.mc.set.as_ref().unwrap().envelope(fea_problem::Field::VonMises, &[]).unwrap();
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Probe)));
+    s.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Max)));
+    s.do_action(SolidAction::Multi(MultiAct::EnvElement(true)));
+    s.do_action(SolidAction::Multi(MultiAct::ProbeKind(ProbeKind::Element)));
+    let e = 7.min(env.elem_max.len() - 1);
+    s.mc.probe = Some(ProbeAt::Element(e));
+    let text = s.multi_probe_text(&s.multi_probe().unwrap());
+    assert_eq!(text, format!("P1  {} {}", super::multi::sig(env.elem_max[e]), s.problem.units.stress()));
+    // the governing view names the case that governs that element
+    s.do_action(SolidAction::Multi(MultiAct::EnvView(EnvView::Governing)));
+    let text = s.multi_probe_text(&s.multi_probe().unwrap());
+    let name = &s.mc.set.as_ref().unwrap().entries[env.elem_max_entry[e]].name;
+    assert_eq!(text, format!("P1  governed by {name}"));
+}
+
+#[test]
+fn the_element_envelope_is_cut_with_the_element_values_on_the_cap() {
+    let mut s = SolidSession::new(block_cases(), temp("element-cut"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    s.do_action(SolidAction::Multi(MultiAct::SectionAxis(SectionAxis::X)));
+    s.do_action(SolidAction::OpenCard(CardForm::Section));
+    set_field(&mut s, 0, "1");
+    s.do_action(SolidAction::CardApply);
+    let env = s.mc.set.as_ref().unwrap().envelope(fea_problem::Field::VonMises, &[]).unwrap();
+    let cut = element_scene(&mut s, EnvView::Max);
+    assert_eq!(cut.weld.len(), cut.positions.len(), "the cut keeps the vertex copies in step");
+    let want: std::collections::BTreeSet<u32> = env.elem_max.iter().map(|v| (*v as f32).to_bits()).collect();
+    let values = flat_triangle_values(&cut);
+    assert!(values.iter().all(|v| want.contains(&v.to_bits())), "the cut surface and its cap show element values only");
+    assert!(cut.validate().is_ok());
+    // leaving the per-element drawing restores the nodal scene of the same cut
+    s.do_action(SolidAction::Multi(MultiAct::EnvElement(false)));
+    let nodal = s.build_scene().unwrap();
+    assert!(nodal.weld.is_empty() && nodal.positions.len() < cut.positions.len());
+}
