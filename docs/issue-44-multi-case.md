@@ -135,6 +135,11 @@ the view, not the results.
 Also fixed: reading a changed imported mesh file again left the mesh, the single result and the case results shown as
 current, because the model names the file and not its contents.
 
+Full debug run before the PR (2026-12-05, macOS, `--no-fail-fast`, built on item 4's code at `e5f0b3b`): `fea-core`,
+`fea-problem`, `lug-solver`, `eccentric-bushing`, `bushing-solver`, `edge-check`, `fastened-joint-solver` and
+`pressure-vessel-solver` together 1658 passed, 0 failed, 99 ignored; `app-tui --lib` 1435 passed, 0 failed, 49 ignored.
+The editor UI was not looked at in a rendered window (status text only, no new layout).
+
 Not done: only load-case results are saved (not the single solve or a study); the terminal FEA Workbench drops the `view` key
 when it saves; a `.cases` file left behind by an older version of the model stays on disk and is reported as not used.
 
