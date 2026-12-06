@@ -507,7 +507,7 @@ fn flat_triangle_values(scene: &crate::gpu_viewer::scene::Scene) -> Vec<f32> {
         .triangles
         .chunks_exact(3)
         .map(|t| {
-            let v = t.map(|i| scene.samples[i as usize][3]);
+            let v = [t[0], t[1], t[2]].map(|i| scene.samples[i as usize][3]);
             assert!(v[0] == v[1] && v[1] == v[2], "a triangle shows one value per element: {v:?}");
             v[0]
         })
