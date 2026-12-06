@@ -237,6 +237,8 @@ pub(crate) struct Scratch {
     pub ke: Vec<f64>,
     /// Element stiffness of the fast kernel (`10 MAX_NODES^2`).
     pub kk: Vec<f64>,
+    /// Material updates of the Gauss points of one plastic element (`assemble_nl`).
+    pub ups: Vec<crate::material::Update>,
 }
 
 impl Scratch {
@@ -249,6 +251,7 @@ impl Scratch {
             fe: vec![0.0; 3 * MAX_NODES],
             ke: vec![0.0; 9 * MAX_NODES * MAX_NODES],
             kk: vec![0.0; MAX_NODES * MAX_NODES * 10],
+            ups: Vec::with_capacity(64),
         }
     }
 }

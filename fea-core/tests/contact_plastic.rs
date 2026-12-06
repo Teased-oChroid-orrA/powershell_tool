@@ -3,7 +3,7 @@
 //! `Y' = 2 sigma_y / sqrt 3`, and a pressure `p` at the bore of a cylinder `a..b` with the elastic-plastic boundary at `c` is
 //! `p = Y' [ ln(c / a) + (1 - c^2 / b^2) / 2 ]`; fully plastic `p -> Y' ln(b / a)`).
 
-use fea_core::contact::ContactSpec;
+use fea_core::contact::{ContactSpec, RigidMaster, RigidShape};
 use fea_core::delaunay::MeshOptions;
 use fea_core::geometry::{Curve, Loop, Region, Segment};
 use fea_core::material::J2;
@@ -264,4 +264,46 @@ fn the_plastic_increment_control_takes_long_steps_while_the_fit_stays_elastic() 
     assert_eq!(adaptive.steps.len(), 2, "no plastic strain: the steps stay at the cap");
     let du: f64 = fixed.u.iter().zip(&adaptive.u).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
     assert!(du < 1e-3 * delta, "max displacement difference {du:e}");
+}
+
+/// A rigid cylinder pressed 0.02 into a yielding plane-strain block, or with `lifted` the block pushed up into a standing one
+/// (a non-zero prescribed displacement).
+fn pressed_block(secant_predictor: bool, lifted: bool) -> NlSolution {
+    let (rad, travel) = (1.0, 0.02);
+    let region = Region::new(Loop::rectangle(0.0, -1.0, 1.0, 0.0).unwrap(), vec![], Elastic::new(E, NU)).unwrap();
+    let size = |x: [f64; 2]| (0.03 + 0.3 * x[0].hypot(x[1])).min(0.25);
+    let mut mesh = mesh_region(&region, Physics::PlaneStrain { thickness: 1.0 }, ElementKind::Tri6, &size, MeshOptions::default()).unwrap();
+    mesh.set_plasticity(0, J2::small(Hardening::linear(2.0e4, 0.0, 5.0).unwrap())).unwrap();
+    let model = Model::new(mesh).unwrap();
+    let mut bc = model.dirichlet();
+    for &n in model.mesh.node_set("left").unwrap() {
+        bc.fix(n, 0, 0.0);
+    }
+    for &n in model.mesh.node_set("bottom").unwrap() {
+        bc.fix(n, 0, 0.0);
+        bc.fix(n, 1, if lifted { travel } else { 0.0 });
+    }
+    let master = RigidMaster::new(RigidShape::Circle { c: [0.0, rad], r: rad }).with_travel([0.0, if lifted { 0.0 } else { -travel }, 0.0]);
+    let spec = ContactSpec::rigid("pin", model.mesh.surfaces["top"].clone(), master, 1.0e9);
+    let sol = model.solve_nonlinear_contact(&Loads::default(), &bc, vec![spec], &NlOptions { steps: 10, secant_predictor, ..NlOptions::default() }).unwrap();
+    assert!(sol.complete(), "{:?}", sol.stop);
+    sol
+}
+
+/// `NlOptions::secant_predictor` moves the starting point of each step only: the same steps converge to the same displacements
+/// and pin force, in fewer factorizations. With a non-zero prescribed displacement it does nothing at all.
+#[test]
+fn the_secant_predictor_saves_factorizations_and_moves_no_result() {
+    let (plain, predicted) = (pressed_block(false, false), pressed_block(true, false));
+    let force = |s: &NlSolution| s.contact.as_ref().unwrap().master_force[0][1];
+    let du: f64 = plain.u.iter().zip(&predicted.u).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+    eprintln!("factorizations {} plain, {} predicted; force {:.6} / {:.6}; max du {du:.2e}", plain.factorisations, predicted.factorisations, force(&plain), force(&predicted));
+    assert!(plain.state.max_ep() > 0.0, "the block must yield");
+    assert_eq!(plain.steps.len(), predicted.steps.len());
+    assert!((force(&predicted) / force(&plain) - 1.0).abs() < 1e-6);
+    assert!(du < 1e-6 * 0.02, "max displacement difference {du:e}");
+    assert!(predicted.factorisations < plain.factorisations);
+
+    let (off, on) = (pressed_block(false, true), pressed_block(true, true));
+    assert_eq!((off.factorisations, off.u), (on.factorisations, on.u), "the tangent predictor owns prescribed displacements");
 }
