@@ -16,6 +16,7 @@ pub mod mouse;
 pub mod nav;
 pub mod notifications;
 pub mod paths;
+pub mod taper_host;
 pub mod theme;
 pub mod toolboxes;
 pub mod widgets;

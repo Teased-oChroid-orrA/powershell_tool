@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [features]
 default = ["gpu-viewer", "neural-search", "semantic-search", "nl-find"]
-gpu-viewer = ["dep:wgpu", "dep:winit", "dep:bytemuck", "dep:pollster", "dep:egui", "dep:egui-wgpu", "dep:egui-winit", "dep:rfd"]
+gpu-viewer = ["dep:wgpu", "dep:winit", "dep:bytemuck", "dep:pollster", "dep:egui", "dep:egui-wgpu", "dep:egui-winit", "dep:rfd", "dep:wry"]
 neural-search = ["search-core/neural-search"]
 semantic-search = ["search-core/semantic-search"]
 # Natural-language Find in the Search workbench (rule-based, no model).
@@ -62,6 +62,8 @@ open = "5"
 getrandom = "0.3"
 fs4 = "0.13"
 arboard = "3"
+# Taper Surface workbench: the solver and its HTML front end (hosted by `src/taper_host`).
+taper-surface = { path = "../taper-surface" }
 # Pressure Vessel Analyzer toolbox - pure calculation crates, the same ones
 # `app`/`app-egui` already consume unchanged (see
 # `pressure-vessel-solver/Cargo.toml`'s own module doc for what each
@@ -83,6 +85,10 @@ eccentric-bushing = { path = "../eccentric-bushing" }
 # Fastened Joint Preload Analysis toolbox - a new solver crate, zero UI
 # dependencies, same "reused unchanged by every GUI head" pattern.
 fastened-joint-solver = { path = "../fastened-joint-solver" }
+
+# The web view of the Taper Surface window: WebView2 on Windows, WebKit on macOS. Not built on Linux.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+wry = { version = "0.58", default-features = false, features = ["os-webview"], optional = true }
 
 # Windows-only: embeds the .exe icon via build.rs (rc.exe from the Windows SDK).
 [target.'cfg(windows)'.build-dependencies]

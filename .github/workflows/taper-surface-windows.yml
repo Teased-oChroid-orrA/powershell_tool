@@ -1,0 +1,57 @@
+name: Taper Surface window on Windows
+# Builds app-tui on hosted Windows x64 and drives the real Taper Surface window (`--gpu-taper --selftest`) in WebView2:
+# once with the installed runtime and once with a runtime folder chosen in the options file. Evidence for the host that
+# ran it; not a Windows 10, Fixed Version, offline or no-admin test.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'taper-surface/**'
+      - 'app-tui/src/taper_host/**'
+      - 'app-tui/Cargo.toml'
+      - '.github/workflows/taper-surface-windows.yml'
+      - '!**/*.md'
+concurrency:
+  group: taper-surface-windows-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  window:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Solver tests
+        run: cargo test -p taper-surface --release --locked
+      - name: Build the application
+        run: cargo build -p app-tui --release --locked
+      - name: Self test in the window
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          function Invoke-SelfTest($name) {
+            $report = "$PWD\evidence\$name.txt"
+            $p = Start-Process -FilePath target\release\app-tui.exe -ArgumentList '--gpu-taper', '--selftest', "`"$report`"" -PassThru
+            $null = $p.Handle  # keeps ExitCode readable after exit
+            if (-not $p.WaitForExit(400000)) { $p.Kill(); Write-Error "$name did not finish" }
+            if (Test-Path $report) { Get-Content $report; Add-Content $env:GITHUB_STEP_SUMMARY ("### $name`n``````n" + ((Get-Content $report) -join "`n") + "`n``````") }
+            if ($p.ExitCode -ne 0) { throw "$name failed with exit code $($p.ExitCode)" }
+            if (-not (Select-String -Path $report -Pattern '^SELFTEST PASSED$' -Quiet)) { throw "$name did not pass" }
+          }
+          Invoke-SelfTest installed
+          $runtime = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Directory | Where-Object { Test-Path "$($_.FullName)\msedgewebview2.exe" } | Select-Object -First 1
+          if (-not $runtime) { throw 'no installed runtime folder to point the option at' }
+          $data = "$env:APPDATA\GSEngineeringToolbench\taper-surface"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          @{ webview_folder = $runtime.FullName } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM "$data\options.json"
+          Invoke-SelfTest chosen-folder
+          if (-not (Select-String -Path evidence\chosen-folder.txt -SimpleMatch "runtime: $($runtime.FullName)" -Quiet)) { throw 'the chosen folder was not used' }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: taper-surface-windows
+          path: evidence

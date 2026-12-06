@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["native-search", "search-core", "search-ml", "app-tui", "cli", "bushing-solver", "engineering-math", "mechanics-core", "pressure-vessel-solver", "fastened-joint-solver", "edge-check", "lug-solver", "fea-core", "fea-problem", "eccentric-bushing", "solid-kernel"]
+members = ["native-search", "search-core", "search-ml", "app-tui", "cli", "bushing-solver", "engineering-math", "mechanics-core", "pressure-vessel-solver", "fastened-joint-solver", "edge-check", "lug-solver", "fea-core", "fea-problem", "eccentric-bushing", "solid-kernel", "taper-surface"]
 # Vendored crate with a local change (third_party/ocrs/NOTICE.md); a path dependency, not a member, so workspace test runs skip its upstream tests.
 exclude = ["third_party/ocrs"]
 
@@ -48,4 +48,8 @@ opt-level = 3
 
 # The surface-distance queries of the solid kernel run per lattice vertex while meshing: keep them fast in dev builds.
 [profile.dev.package.solid-kernel]
+opt-level = 3
+
+# The distance-along-surface solver runs on every edit in the Taper Surface window: keep it fast in dev builds.
+[profile.dev.package.taper-surface]
 opt-level = 3

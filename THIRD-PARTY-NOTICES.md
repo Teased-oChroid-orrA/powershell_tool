@@ -24,3 +24,16 @@ The OCR fallback uses **ocrs 0.12.2** (<https://github.com/robertknight/ocrs>), 
 `third_party/ocrs/` with one change (per-character recognition confidence; see `third_party/ocrs/NOTICE.md`). This
 distribution elects its MIT license; `licenses/ocrs-LICENSE-MIT.txt` retains the upstream copyright and permission notice
 (also kept as `third_party/ocrs/LICENSE-MIT`).
+
+## Taper Surface window
+
+The window of the Taper Surface workbench uses **wry 0.58.2** (<https://github.com/tauri-apps/wry>), Apache-2.0 OR MIT,
+on Windows and macOS. This distribution elects its MIT license; `licenses/wry-LICENSE-MIT.txt` retains the upstream
+copyright and permission notice.
+
+On Windows the program links the **Microsoft Edge WebView2 loader** supplied with the `webview2-com-sys` crate. The
+loader is Copyright (C) Microsoft Corporation and is covered by the license of the Microsoft.Web.WebView2 SDK package
+(<https://www.nuget.org/packages/Microsoft.Web.WebView2>); that license text is not yet copied into `licenses/` and
+should be added before a release is distributed. The WebView2 runtime itself is not part of this program; a Fixed
+Version runtime placed beside it keeps Microsoft's own terms.
+

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taper Surface Workbench</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.7" stroke-linejoin="round"><path d="M3 15.5 9 9l6 3 6-6v9l-6 4-6-2-6 4Z"/><path d="M9 9v8M15 12v7"/></svg></span><span class="titles"><span class="brand">GS TOOLBENCH</span><h1>Taper Surface Workbench</h1></span>
+  <button id="newBtn">New</button><button id="openBtn" title="Open a saved project">Open…</button><button id="saveBtn" title="Save (Ctrl/Cmd+S)">Save</button><button id="saveAsBtn">Save as…</button><span class="sub" id="fileName"></span>
+  <span class="spacer"></span>
+  <button id="undo" title="Undo (Ctrl/Cmd+Z)">Undo</button><button id="redo" title="Redo (Shift+Ctrl/Cmd+Z)">Redo</button>
+  <span class="seg" id="unitSeg" role="group" aria-label="Units"><button data-unit="in">in</button><button data-unit="mm">mm</button></span>
+  <button id="importBtn">Import / paste…</button><button id="compareBtn" title="Compare the nodes with another saved revision">Compare…</button><button id="exportBtn">Export points…</button><button id="optionsBtn">Options</button><button id="helpBtn">Help</button><button id="theme">Light</button>
+</header>
+<nav class="steps" aria-label="Workflow">
+  <button class="step" data-step="nodes"><b>1</b>Geometry</button>
+  <button class="step" data-step="check"><b>2</b>Check</button>
+  <button class="step" data-step="locate"><b>3</b>Locate points</button>
+  <button class="step" data-step="export"><b>4</b>Export</button>
+  <span class="hint" id="hint"></span>
+</nav>
+<main>
+<aside class="left" aria-label="Geometry">
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="nodes">Nodes</button><button role="tab" data-tab="patches">Patches</button><button role="tab" data-tab="curves">Curves</button><button role="tab" data-tab="check">Check <span class="badge" id="checkBadge"></span></button>
+  </div>
+  <div class="scroll" id="left"></div>
+</aside>
+<section class="center" aria-label="Surface view">
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <canvas id="cv" aria-label="Surface map. Drag to pan or orbit, wheel to zoom."></canvas>
+    <div class="float glass">
+      <span class="seg" id="viewSeg" role="group" aria-label="View"><button data-view="plan">Plan map</button><button data-view="3d">3D</button></span>
+      <details class="pop" id="layers"><summary>Layers ▾</summary><div class="popbody">
+        <label>Contour lines<input type="checkbox" id="contours" checked></label>
+        <label>Downhill arrows<input type="checkbox" id="arrows"></label>
+        <label>Patches &amp; nodes<input type="checkbox" id="mesh" checked></label>
+        <label>Offset lines <select id="lines"><option value="sel">Selected point only</option><option value="all">All, faint</option><option value="none">Hidden</option></select></label>
+        <label>Max extrapolation <span><input id="margin" type="number" step="any" min="0" style="width:72px"> <span data-u></span></span></label>
+        <label id="exagWrap">Z exaggeration <span><input type="range" id="exag" min="1" max="10" step="0.5" value="4" style="width:90px"> <output id="exagOut">4</output>×</span></label>
+      </div></details>
+      <label class="toggle" title="Search and report points past the outer edge by continuing the edge patch"><input type="checkbox" id="extrap">Extrapolate</label>
+      <button id="secBtn" title="Show a section profile; press again to pick its two ends on the map">Section</button><button id="fit">Fit</button>
+    </div>
+    <div class="readout" id="readout" hidden></div>
+    <div class="legend" id="legend"><select id="colorBy" aria-label="Colour by"><option value="z">Z height</option><option value="slope">Taper angle</option><option value="ratio">Rise / run</option></select><div id="legendBody"></div></div>
+    <div class="busy" id="busy" hidden><span id="busyText">Solving along surface…</span></div>
+    <div class="viewfoot" id="foot"></div>
+  </div>
+  <div class="drawer" id="section"></div>
+  <div class="drawer">
+    <div class="head"><strong>Point table</strong><span class="sub" id="tableSum"></span><span class="spacer"></span><button class="ghost" id="tableToggle" aria-expanded="false">Expand</button></div>
+    <div class="body" id="tableBody" hidden></div>
+  </div>
+</section>
+<aside class="right" aria-label="Points of interest"><div class="scroll" id="right"></div></aside>
+</main>
+</div>
+
+<dialog id="importDlg" aria-labelledby="impTitle">
+  <div class="dh"><strong id="impTitle">Import nodes and patches</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db">
+    <p class="sub" style="margin-top:0">Paste straight from Excel (tab separated) or CSV. A header row is detected and skipped. Nothing changes until you press Import.</p>
+    <div class="row" style="margin-bottom:8px">
+      <label>Units of these numbers <select id="impUnit"><option value="">Choose…</option><option value="in">inch</option><option value="mm">millimetre</option></select></label>
+      <label>Action <select id="impMode"><option value="replace">Replace model</option><option value="merge">Add / update by ID</option></select></label>
+      <button id="impFill">Fill current model</button>
+    </div>
+    <div class="cols">
+      <div><div class="row between"><strong>Nodes</strong><input type="file" id="fileN" accept=".csv,.txt,.tsv" style="max-width:210px"></div><div class="sub">ID, X, Y, Z</div><textarea id="impN" rows="9" spellcheck="false"></textarea></div>
+      <div><div class="row between"><strong>Patches (connectivity)</strong><input type="file" id="fileP" accept=".csv,.txt,.tsv" style="max-width:210px"></div><div class="sub">ID, N1, N2, N3 [, N4] — in order around the patch</div><textarea id="impP" rows="9" spellcheck="false"></textarea></div>
+    </div>
+    <div id="impReport" aria-live="polite"></div>
+  </div>
+  <div class="df"><span class="sub" id="impSum" style="margin-right:auto"></span><button data-close>Cancel</button><button class="primary" id="impGo" disabled>Import</button></div>
+</dialog>
+
+<dialog id="exportDlg" aria-labelledby="expTitle">
+  <div class="dh"><strong id="expTitle">Export points</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db">
+    <div class="row" style="margin-bottom:8px">
+      <label>Decimals <select id="expDec"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+      <label><input type="checkbox" id="expNormal" checked> Surface normal</label>
+      <label><input type="checkbox" id="expDef" checked> Definition &amp; status</label>
+    </div>
+    <textarea id="expText" rows="14" readonly></textarea>
+    <p class="sub">Flagged points export with their status text; unsolved points export with empty X, Y, Z, never with zeros. Rows export one line per point.</p>
+  </div>
+  <div class="df"><span class="sub" id="expSum" style="margin-right:auto"></span><button id="expCopy">Copy</button><button class="primary" id="expSave">Save .csv…</button></div>
+</dialog>
+
+<dialog id="compareDlg" aria-labelledby="cmpTitle">
+  <div class="dh"><strong id="cmpTitle">Revision comparison</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db" id="cmpBody"></div>
+  <div class="df"><span class="sub" id="cmpSum" style="margin-right:auto"></span><button id="cmpCopy">Copy as CSV</button><button class="primary" data-close>Close</button></div>
+</dialog>
+
+<dialog id="optionsDlg" aria-labelledby="optTitle">
+  <div class="dh"><strong id="optTitle">Options</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db">
+    <h4>Project</h4>
+    <label class="field">Name<input id="optName"></label>
+    <label class="field">Revision<input id="optRev"></label>
+    <label class="field">Accuracy target <span class="row" style="flex-wrap:nowrap"><input id="optTol" inputmode="decimal" style="width:120px"> <span data-u></span></span></label>
+    <p class="sub">The mesh is refined around each point until it moves less than this. A point that cannot meet it says so.</p>
+    <h4>WebView2 runtime folder (Windows)</h4>
+    <div id="optRuntime"></div>
+  </div>
+  <div class="df"><button class="primary" data-close>Done</button></div>
+</dialog>
+
+<dialog id="helpDlg" aria-labelledby="helpTitle">
+  <div class="dh"><strong id="helpTitle">How points are calculated</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db">
+    <ul>
+      <li><b>Surface:</b> patches of 3 or 4 nodes. Edges are straight unless you curve them. Walls, folds and two layers over one X, Y are allowed; patches join only where they share nodes.</li>
+      <li><b>Along-surface distance:</b> the exact shortest path over a fine triangle mesh of the surface, refined around each point until the point stops moving (see the accuracy target in Options).</li>
+      <li><b>Lines:</b> pick patch edges or nodes on the map, shift-click to build a chain. Between nodes with no shared edge the line is the shortest path on the surface. A line can carry straight on past its ends; the point says when that was used.</li>
+      <li><b>Extrapolation</b> continues the edge patch at its own slope. It is always flagged: hatched map, triangle marker, status, export column.</li>
+      <li><b>Rows</b> are equally spaced by length along an offset line, on the real surface only.</li>
+      <li>This program makes no network connection and starts no server.</li>
+    </ul>
+  </div>
+  <div class="df"><button class="primary" data-close>Close</button></div>
+</dialog>
+
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span><button id="toastUndo">Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>

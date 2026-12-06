@@ -170,6 +170,14 @@ pub(super) fn paint(painter: &Painter, rect: Rect, id: &str, p: &Palette, surfac
             pen.line(&[(36.0, 24.0), (44.0, 24.0)], a);
             pen.line(&[(41.0, 21.0), (44.0, 24.0), (41.0, 27.0)], a);
         }
+        "taper" => {
+            // A twisted, tapering surface with a point where two offset lines cross.
+            pen.closed(&[(5.0, 16.0), (43.0, 8.0), (43.0, 30.0), (5.0, 40.0)], d);
+            pen.line(&[(24.0, 12.0), (24.0, 35.0)], d);
+            pen.line(&cubic((5.0, 32.0), (16.0, 26.0), (30.0, 26.0), (43.0, 23.0), 16), a);
+            pen.line(&[(31.0, 10.5), (31.0, 33.0)], a);
+            pen.circle((31.0, 25.0), 3.4, a, af);
+        }
         "eccentric-bushing" => {
             pen.circle((22.0, 24.0), 17.0, d, None);
             pen.circle((27.0, 24.0), 8.0, a, af);
