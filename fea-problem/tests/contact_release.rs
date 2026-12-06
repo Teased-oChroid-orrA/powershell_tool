@@ -59,12 +59,6 @@ fn joint(list: &[(f64, f64)], a: usize, b: usize, friction: Option<f64>) -> Tie 
     }
 }
 
-/// The z displacement of the nodes at height `z` with `x` in `[lo, hi]`, as (smallest, largest).
-fn uz_in(s: &fea_problem::solve::Solved, z: f64, lo: f64, hi: f64) -> (f64, f64) {
-    let uz = s.model.mesh.nodes.iter().enumerate().filter(|(_, x)| (x[2] - z).abs() < 1e-9 && x[0] >= lo - 1e-9 && x[0] <= hi + 1e-9).map(|(i, _)| s.u[3 * i + 2]);
-    uz.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)))
-}
-
 fn scaled(p: &mut Problem, ratios: &[f64]) {
     p.region_materials = ratios
         .iter()

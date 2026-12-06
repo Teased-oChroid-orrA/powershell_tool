@@ -86,6 +86,8 @@ pub struct SectionVertex {
     pub pos: [f64; 3],
     /// `(node, weight)` of the element the vertex lies in; weights add to 1.
     pub weights: Vec<(u32, f64)>,
+    /// That element, counted through the mesh's blocks in order (the numbering of element results).
+    pub element: usize,
 }
 
 /// The cut surface: triangles over [`SectionVertex`] (wound so the triangle normal points to the plane normal's side).
@@ -130,10 +132,13 @@ impl Section {
         }
         let mut vertices: Vec<SectionVertex> = Vec::new();
         let mut triangles: Vec<[usize; 3]> = Vec::new();
+        let mut first = 0;
         for blk in &mesh.blocks {
             let kind = blk.kind;
             let tets = tetrahedra(kind);
             let ref_xi = kind.node_coords();
+            let base = first;
+            first += blk.n_elems();
             for e in 0..blk.n_elems() {
                 let conn = blk.elem(e);
                 let xyz: Vec<[f64; 3]> = conn.iter().map(|&n| mesh.nodes[n]).collect();
@@ -172,7 +177,7 @@ impl Section {
                         }
                         let (x, n) = map_point(kind, &xyz, xi_at(0.5 * (t0 + t1)));
                         let weights = conn.iter().enumerate().map(|(a, &node)| (node as u32, n[a])).collect();
-                        vertices.push(SectionVertex { pos: x, weights });
+                        vertices.push(SectionVertex { pos: x, weights, element: base + e });
                         on_edge.push((key, vertices.len() - 1));
                         vertices.len() - 1
                     };

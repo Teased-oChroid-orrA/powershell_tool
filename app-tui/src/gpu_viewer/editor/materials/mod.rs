@@ -213,7 +213,7 @@ impl Authoring for MaterialsSession {
     }
     fn select_at(&mut self, _px: [f32; 2], _size: [f32; 2], _cam: &Camera) {}
     fn scene(&mut self) -> Result<Scene, String> {
-        Ok(Scene { label: "materials".into(), positions: vec![[0.0; 3]; 3], triangles: vec![0, 1, 2], samples: vec![[0.0; 4]; 3], times: vec![0.0], range: [0.0, 1.0], gain: 1.0, harmonic_period: None, field_label: String::new(), fields: Vec::new() })
+        Ok(Scene { label: "materials".into(), positions: vec![[0.0; 3]; 3], triangles: vec![0, 1, 2], samples: vec![[0.0; 4]; 3], times: vec![0.0], range: [0.0, 1.0], gain: 1.0, harmonic_period: None, weld: Vec::new(), field_label: String::new(), fields: Vec::new() })
     }
     fn needs_scene(&self) -> bool {
         false

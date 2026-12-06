@@ -202,6 +202,8 @@ pub fn read_project(input: impl Read) -> Result<ViewerProject, String> {
             harmonic_period: h.harmonic_period,
             field_label: h.field_label,
             fields,
+            // Element-coloured editor scenes are drawn in process; the packed session format carries no vertex copies.
+            weld: Vec::new(),
         });
     }
     let mut trailing = [0];
@@ -231,6 +233,7 @@ mod tests {
             range: [0.0, 1.0],
             gain: 1.0,
             harmonic_period: Some(2.0),
+            weld: Vec::new(),
             field_label: "magnitude".into(),
             fields: vec![ScalarField {
                 label: "second".into(),
