@@ -442,7 +442,12 @@ impl SolidSession {
 
     /// The node where the shown source's von Mises is largest (where a probe starts).
     fn peak_node(&self) -> Option<usize> {
-        let values = self.multi_values(Field::VonMises).ok()?;
+        // the governing view colours by result number: the peak is that of the envelope it summarises
+        let values = if self.mc.kind == SourceKind::Envelope && self.mc.env == EnvView::Governing {
+            self.mc.set.as_ref()?.envelope(Field::VonMises, &[]).ok()?.node_max
+        } else {
+            self.multi_values(Field::VonMises).ok()?
+        };
         values.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, _)| i)
     }
 
@@ -497,10 +502,47 @@ impl SolidSession {
                     (EnvView::Governing, false) => env.node_max_entry.iter().map(|e| (*e + 1) as f64).collect(),
                     (EnvView::Max, true) => element_to_nodes(mesh, &env.elem_max),
                     (EnvView::Min, true) => element_to_nodes(mesh, &env.elem_min),
-                    (EnvView::Governing, true) => element_to_nodes(mesh, &env.elem_max_entry.iter().map(|e| (*e + 1) as f64).collect::<Vec<_>>()),
+                    // result numbers are names, not quantities: they are never averaged
+                    (EnvView::Governing, true) => env.node_max_entry.iter().map(|e| (*e + 1) as f64).collect(),
                 })
             }
         }
+    }
+
+    /// Per-element values of `field` when the shown source is the envelope per element, else `None`.
+    fn multi_element_values(&self, field: Field) -> Result<Option<Vec<f64>>, String> {
+        if self.mc.kind != SourceKind::Envelope || !self.mc.env_element {
+            return Ok(None);
+        }
+        let env = self.mc.set.as_ref().ok_or("no load-case results yet")?.envelope(field, &[])?;
+        Ok(Some(match self.mc.env {
+            EnvView::Max => env.elem_max,
+            EnvView::Min => env.elem_min,
+            EnvView::Governing => env.elem_max_entry.iter().map(|e| (*e + 1) as f64).collect(),
+        }))
+    }
+
+    /// The probe's label in the viewport: the von Mises value it reads on the shown source, or, on the governing-result view,
+    /// the result that governs there (a node or an element; between them there is none to name).
+    pub(super) fn multi_probe_text(&self, probe: &Probe) -> String {
+        let m = &self.mc;
+        if m.kind == SourceKind::Envelope && m.env == EnvView::Governing {
+            let entry = m.set.as_ref().and_then(|set| {
+                let env = set.envelope(Field::VonMises, &[]).ok()?;
+                let i = match m.probe? {
+                    ProbeAt::Element(e) if m.env_element => *env.elem_max_entry.get(e)?,
+                    ProbeAt::Node(n) => *env.node_max_entry.get(n)?,
+                    _ => return None,
+                };
+                Some(set.entries.get(i)?.name.clone())
+            });
+            return entry.map_or("P1".into(), |name| format!("P1  governed by {name}"));
+        }
+        let value = match (m.probe, self.multi_element_values(Field::VonMises)) {
+            (Some(ProbeAt::Element(e)), Ok(Some(v))) => v.get(e).copied(),
+            _ => self.multi_values(Field::VonMises).ok().map(|v| probe.value(&v)),
+        };
+        value.map_or("P1".into(), |v| format!("P1  {} {}", sig(v), self.problem.units.stress()))
     }
 
     fn multi_displacement(&self, n: usize) -> Vec<f64> {
@@ -529,7 +571,7 @@ impl SolidSession {
                     EnvView::Min => "minimum",
                     EnvView::Governing => "governing result",
                 },
-                if m.env_element { " (per element, drawn at the nodes)" } else { "" }
+                if m.env_element { " (per element)" } else { "" }
             ),
         }
     }
@@ -577,11 +619,24 @@ impl SolidSession {
         let mut scene = Scene::from_frames(mesh, std::slice::from_ref(&disp), vec![0.0], &primary, format!("{} | {}", self.problem.name, title))?;
         scene.field_label = format!("{primary_label} | {title}");
         scene.fields = arrays.iter().map(|(n, v)| ScalarField::from_f64(n, v)).collect::<Result<_, _>>()?;
+        // The element envelope: every element in its own colour, over the nodal scene built above.
+        let mut elements = None;
+        if self.mc.kind == SourceKind::Envelope && self.mc.env_element {
+            let mut per_element = Vec::new();
+            for f in self.multi_fields() {
+                per_element.extend(self.multi_element_values(f)?);
+            }
+            if scene.colour_by_element(mesh, &per_element)? {
+                elements = Some(per_element);
+            } else {
+                scene.field_label = format!("{} (mesh too fine to draw per element: drawn at the nodes)", scene.field_label);
+            }
+        }
         if self.mc.tab == MultiTab::Section && mesh.dim() == 3 {
             if let Some(plane) = self.section_plane() {
                 let section = Section::cut(mesh, plane)?;
                 let all: Vec<&Vec<f64>> = std::iter::once(&primary).chain(arrays.iter().map(|(_, v)| v)).collect();
-                super::multi_cut::clip_and_cap(&mut scene, mesh, &section, &disp, &all)?;
+                super::multi_cut::clip_and_cap(&mut scene, mesh, &section, &disp, &all, elements.as_deref())?;
             }
         }
         scene.validate()?;
@@ -738,12 +793,8 @@ impl SolidSession {
         let fmt = crate::toolboxes::fea_workbench::model::format_number;
         if self.mc.tab == MultiTab::Probe {
             if let Some(probe) = self.multi_probe() {
-                let value = self.multi_values(Field::VonMises).ok().map(|v| probe.value(&v));
                 let at = px(probe.at);
-                let text = match value {
-                    Some(v) => format!("P1  {} {}", sig(v), self.problem.units.stress()),
-                    None => "P1".into(),
-                };
+                let text = self.multi_probe_text(&probe);
                 out.push(Overlay { px: at, text: String::new(), kind: OverlayKind::Disc, tip: Some([at[0] + 6.0, at[1]]) });
                 let label = [at[0] + 56.0, at[1] - 44.0];
                 out.push(Overlay { px: at, text: String::new(), kind: OverlayKind::Line, tip: Some(label) });

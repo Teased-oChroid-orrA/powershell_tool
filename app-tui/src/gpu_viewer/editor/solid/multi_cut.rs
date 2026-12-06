@@ -9,11 +9,13 @@ use std::collections::HashMap;
 
 /// Clip `scene` (one frame, built by `Scene::from_frames` on `mesh`) at the section's plane keeping the side behind its normal,
 /// and add the cut face. `disp` is the nodal displacement the scene was built from (`dim` per node); `fields[0]` the primary
-/// scalar and `fields[1..]` the values of `scene.fields`, per node.
-pub(super) fn clip_and_cap(scene: &mut Scene, mesh: &Mesh, section: &Section, disp: &[f64], fields: &[&Vec<f64>]) -> Result<(), String> {
+/// scalar and `fields[1..]` the values of `scene.fields`, per node. For a scene recoloured by `Scene::colour_by_element`,
+/// `elements` holds the same scalars per element and the cut face takes the value of the element it passes through.
+pub(super) fn clip_and_cap(scene: &mut Scene, mesh: &Mesh, section: &Section, disp: &[f64], fields: &[&Vec<f64>], elements: Option<&[Vec<f64>]>) -> Result<(), String> {
     let n = mesh.nodes.len();
     let dim = mesh.dim();
-    if scene.positions.len() != n || scene.samples.len() != n || fields.len() != scene.fields.len() + 1 {
+    let vertices = if elements.is_some() { scene.weld.len() } else { n };
+    if scene.positions.len() != vertices || scene.samples.len() != vertices || fields.len() != scene.fields.len() + 1 || elements.is_some_and(|e| e.len() != fields.len()) {
         return Err("the section cut needs the single-frame scene of its mesh".into());
     }
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
@@ -32,6 +34,8 @@ pub(super) fn clip_and_cap(scene: &mut Scene, mesh: &Mesh, section: &Section, di
 
     // 1. the surface on the kept side: triangles cut at the plane, the new vertices interpolated along the cut edges
     let mut crossings: HashMap<(u32, u32), u32> = HashMap::new();
+    // in an element-coloured scene two elements cut a shared edge each for itself: the two points are one for edge drawing
+    let mut welded: HashMap<(u32, u32), u32> = HashMap::new();
     let mut triangles: Vec<u32> = Vec::with_capacity(scene.triangles.len());
     let old = scene.triangles.clone();
     for t in old.chunks_exact(3) {
@@ -54,7 +58,13 @@ pub(super) fn clip_and_cap(scene: &mut Scene, mesh: &Mesh, section: &Section, di
                         let v = lerp(f.values[a as usize], f.values[b as usize]);
                         f.values.push(v);
                     }
-                    (scene.positions.len() - 1) as u32
+                    let new = (scene.positions.len() - 1) as u32;
+                    if !scene.weld.is_empty() {
+                        let (wa, wb) = (scene.weld[a as usize], scene.weld[b as usize]);
+                        let first = *welded.entry((wa.min(wb), wa.max(wb))).or_insert(new);
+                        scene.weld.push(first);
+                    }
+                    new
                 });
                 poly.push(id);
             }
@@ -68,9 +78,15 @@ pub(super) fn clip_and_cap(scene: &mut Scene, mesh: &Mesh, section: &Section, di
     // 2. the cut face, carrying the shown result
     let comps: Vec<Vec<f64>> = (0..dim).map(|c| (0..n).map(|i| disp[i * dim + c] / span).collect()).collect();
     let comp_values: Vec<Vec<f64>> = comps.iter().map(|c| section.values(c)).collect();
-    let field_values: Vec<Vec<f64>> = fields.iter().map(|f| section.values(f)).collect();
+    let field_values: Vec<Vec<f64>> = match elements {
+        Some(per_element) => per_element.iter().map(|f| section.vertices.iter().map(|v| f[v.element]).collect()).collect(),
+        None => fields.iter().map(|f| section.values(f)).collect(),
+    };
     let base = scene.positions.len() as u32;
     for (k, v) in section.vertices.iter().enumerate() {
+        if !scene.weld.is_empty() {
+            scene.weld.push(scene.positions.len() as u32);
+        }
         scene.positions.push(to_scene(v.pos));
         let mut s = [0.0f32; 4];
         for c in 0..dim {

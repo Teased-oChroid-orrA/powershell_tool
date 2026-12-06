@@ -21,6 +21,7 @@ fn viewport_confines_the_scene_to_its_rectangle() {
             range: [0.0, 1.0],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: String::new(),
             fields: Vec::new(),
         };
@@ -111,6 +112,7 @@ fn pan_shifts_the_scene_on_the_screen_by_its_ndc_offset() {
             range: [0.0, 1.0],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: String::new(),
             fields: Vec::new(),
         };
@@ -200,6 +202,7 @@ fn headless_deformation_changes_pixels() {
             range: [0.0, 1.0],
             gain: 1.0,
             harmonic_period: None,
+            weld: Vec::new(),
             field_label: String::new(),
             fields: Vec::new(),
         };
