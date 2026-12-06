@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Search Workbench - modern redesign mockup</title>
+<!--
+  MOCKUP ONLY (no solver, no network). Owner approval needed before anything is built.
+  Same visual language as the approved Taper Surface workbench: warm graphite, amber accent, glass floating bars,
+  rounded cards, pill steps, dark and light themes. Everything the current Search window does stays reachable.
+  The page is interactive: Search runs a simulated run; "Mockup state" (bottom left) jumps to Idle / Running /
+  Finished / No hits; the grips of the two cards drag them to any side; the splitter resizes them (double-click: reset).
+-->
+<style>
+:root{color-scheme:dark;--bg:#1b1714;--panel:#25201b;--raised:#302922;--field:#1f1a16;--line:#453a30;--soft:#362e27;--text:#f4ede4;--dim:#d5c8ba;--muted:#ab9d8f;--accent:#f0a85a;--accentInk:#241505;--select:#4a3420;--ok:#9cc68a;--warn:#f3c453;--err:#f08a73;--view:#171310;--shadow:0 10px 30px #0008;--mark:#6a4a1c;--markInk:#ffe6bd}
+:root[data-theme=light]{color-scheme:light;--bg:#efe9df;--panel:#fbf7f0;--raised:#f1eadf;--field:#fffdf9;--line:#d6c9b6;--soft:#e6dccd;--text:#2a221b;--dim:#4d4136;--muted:#75675a;--accent:#a9540d;--accentInk:#fff8ee;--select:#f6ddbd;--ok:#3d7030;--warn:#8a6000;--err:#a83a22;--view:#f7f2ea;--shadow:0 10px 30px #4a321a33;--mark:#f9d9a0;--markInk:#2a1503}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:5px 11px;transition:background .15s,border-color .15s,transform .08s,box-shadow .15s}
+button:hover:not(:disabled){border-color:var(--accent);background:color-mix(in srgb,var(--raised) 75%,var(--accent) 12%)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:linear-gradient(180deg,#ffbd70,#ee9a46);border-color:transparent;color:#2a1503;font-weight:650;box-shadow:0 3px 14px #ee9a4640;padding:7px 18px}
+button.primary:hover:not(:disabled){background:linear-gradient(180deg,#ffca8a,#f6a655);box-shadow:0 5px 20px #ee9a4666}
+button.stop{background:var(--err);border-color:transparent;color:#2a0d05;font-weight:650;padding:7px 18px}
+button.ghost{background:transparent;border-color:transparent;color:var(--muted);padding:3px 8px}
+button.ghost:hover:not(:disabled){color:var(--text);background:var(--raised);border-color:var(--line)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=text]{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-width:0;width:100%;transition:border-color .15s,box-shadow .15s}
+input[type=text]:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);outline:none}
+input[type=checkbox]{accent-color:var(--accent)}
+select{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:4px 7px}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px;border:3px solid transparent;background-clip:padding-box}
+
+/* shell */
+.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 88%,var(--accent) 5%),var(--panel));white-space:nowrap}
+.mark{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(140deg,#ffc47a,#d96b2b);box-shadow:0 4px 14px #d96b2b55;flex:none}
+.titles{display:flex;flex-direction:column;line-height:1.15;margin-right:8px}
+.brand{font-size:10px;letter-spacing:.16em;color:var(--muted)}
+h1{font-size:15px;margin:0;font-weight:650;letter-spacing:-.01em}
+.spacer{flex:1}
+.sub{color:var(--muted);font-size:11.5px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px;background:var(--field);flex:none}
+.seg button{border:0;border-radius:8px;background:transparent;padding:3px 10px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--select);color:var(--text);font-weight:600;box-shadow:0 1px 5px #0004}
+main{display:grid;grid-template-columns:268px minmax(0,1fr);min-height:0}
+main.norail{grid-template-columns:minmax(0,1fr)}
+main.norail aside{display:none}
+aside{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px;min-height:0}
+.stage{display:flex;flex-direction:column;min-width:0;min-height:0;padding:14px 16px 12px;gap:12px;background:radial-gradient(120% 90% at 50% 0%,color-mix(in srgb,var(--view) 80%,var(--accent) 6%),var(--view) 70%);overflow:auto}
+
+/* cards */
+.card{background:linear-gradient(180deg,color-mix(in srgb,var(--raised) 94%,white 3%),var(--raised));border:1px solid var(--soft);border-radius:14px;box-shadow:0 2px 10px #0000002e;padding:12px}
+.card h3{margin:0 0 8px;font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:650;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.glass{background:color-mix(in srgb,var(--panel) 84%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--line) 80%,transparent);border-radius:14px;box-shadow:var(--shadow)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.badge{display:inline-block;min-width:17px;padding:0 6px;border-radius:99px;font-size:10px;font-weight:700;text-align:center;background:var(--select);color:var(--text)}
+.badge.ok{background:var(--ok);color:var(--bg)}.badge.warn{background:var(--warn);color:#241800}
+.pill{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);background:var(--raised);border-radius:99px;padding:1px 10px;font-size:11.5px;color:var(--dim)}
+.pill.warn{border-color:var(--warn);color:var(--warn)}.pill.ok{border-color:var(--ok);color:var(--ok)}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 11px;color:var(--muted);font-size:12px}
+.chip[aria-pressed=true]{background:var(--select);color:var(--text);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+
+/* query card */
+.query{display:grid;gap:10px;padding:14px}
+.qrow{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:8px;align-items:center}
+.qrow>label{color:var(--muted);font-size:11px;letter-spacing:.07em;text-transform:uppercase;font-weight:600}
+.field{position:relative}
+.field .trail{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;gap:6px;align-items:center}
+.field input{padding-right:150px}
+.field.plain input{padding-right:10px}
+.note{font-size:11.5px;color:var(--muted);margin:3px 0 0 70px}
+.sugg{margin:6px 0 0 70px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.sugg .pill{cursor:pointer}
+.sugg .pill:hover{border-color:var(--accent);color:var(--text)}
+.excl{border-top:1px dashed var(--line);padding-top:10px;display:grid;gap:4px}
+.excl[hidden]{display:none}
+.qfoot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--soft);padding-top:10px}
+.qfoot .go{margin-left:auto;display:flex;gap:8px;align-items:center}
+kbd{font:11px ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--muted)}
+
+/* notice */
+.notice{display:flex;gap:10px;align-items:center;border:1px solid var(--soft);border-left:4px solid var(--warn);background:var(--raised);border-radius:12px;padding:8px 12px}
+.notice[hidden]{display:none}
+.notice .spacer{flex:1}
+
+/* progress */
+.progress{display:grid;gap:10px;padding:14px}
+.progress[hidden]{display:none}
+.ph{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.ph strong{font-size:14px;letter-spacing:-.01em}
+.bar{height:8px;border-radius:99px;background:var(--field);border:1px solid var(--soft);overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#d96b2b,#ffc47a);border-radius:99px;transition:width .25s}
+.bar.done>i{background:linear-gradient(90deg,#6aa05a,#9cc68a)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tile{background:var(--field);border:1px solid var(--soft);border-radius:11px;padding:7px 11px}
+.tile small{display:block;color:var(--muted);font-size:10px;letter-spacing:.07em;text-transform:uppercase}
+.tile b{font-size:18px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.tiles.slim{display:flex;gap:8px}.tiles.slim .tile{display:flex;gap:8px;align-items:baseline;padding:4px 12px;flex:1}.tiles.slim .tile b{font-size:14px}
+.flight{display:grid;gap:4px}
+.flight .f{display:flex;gap:10px;align-items:center;background:var(--field);border:1px solid var(--soft);border-radius:9px;padding:4px 10px;font-size:12px}
+.flight .f .spin{width:10px;height:10px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin .8s linear infinite;flex:none}
+.flight .f .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}
+.flight .f .st{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.flight .f.slow .st{color:var(--warn)}
+@keyframes spin{to{transform:rotate(1turn)}}
+
+/* movable deck */
+.deck{flex:1 1 380px;min-height:380px;display:flex;gap:0;position:relative}
+.deck>.pane{display:flex;flex-direction:column;min-width:0;min-height:0;padding:0;overflow:hidden}
+.deck>.pane{container-type:inline-size}
+@container (max-width:700px){.c-size{display:none}.fpath{max-width:240px}}
+.pane .ph2{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--soft);cursor:grab;user-select:none}
+.pane .ph2:active{cursor:grabbing}
+.grip{color:var(--muted);letter-spacing:-2px;font-size:14px;line-height:1}
+.pane .ph2 strong{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:650}
+.pane .body{flex:1;min-height:0;overflow:auto}
+.splitter{flex:none;width:12px;cursor:col-resize;position:relative}
+.deck.col .splitter{width:auto;height:12px;cursor:row-resize}
+.splitter::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:36px;border-radius:9px;background:var(--line);transform:translate(-50%,-50%)}
+.deck.col .splitter::after{width:36px;height:3px}
+.splitter:hover::after{background:var(--accent)}
+.zone{position:absolute;display:none;border:2px dashed var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:14px;pointer-events:none;z-index:6}
+.deck.dragging .zone{display:block}
+.chiprow{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--soft);align-items:center}
+.chiprow .chip{padding:1px 9px}
+.chiprow .chip button{all:unset;cursor:pointer;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;background:var(--raised);z-index:1;font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;padding:6px 10px;border-bottom:1px solid var(--soft);cursor:pointer;white-space:nowrap}
+th.r,td.r{text-align:right}
+th.sorted{color:var(--accent)}
+td.r,td:nth-child(4){white-space:nowrap}
+td{padding:6px 10px;border-top:1px solid var(--soft);vertical-align:top;cursor:pointer}
+tr:hover td{background:color-mix(in srgb,var(--select) 40%,transparent)}
+tr.sel td{background:var(--select)}
+tr.sel td:first-child{box-shadow:inset 3px 0 var(--accent)}
+.fname{font-weight:600;display:flex;gap:7px;align-items:center}
+.fpath{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:380px}
+.ext{font-size:9.5px;font-weight:800;letter-spacing:.04em;border-radius:5px;padding:1px 5px;background:var(--field);border:1px solid var(--line);color:var(--muted);min-width:34px;text-align:center}
+.ext.t-pdf{color:#f08a73}.ext.t-xls{color:#9cc68a}.ext.t-doc{color:#8fb4f0}.ext.t-ppt{color:#f3c453}
+.rel{display:inline-block;width:44px;height:5px;border-radius:99px;background:var(--field);overflow:hidden;vertical-align:middle;margin-left:6px}
+.rel i{display:block;height:100%;background:var(--accent)}
+.cue{margin-left:6px;font-size:10px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--muted)}
+.empty{display:grid;place-items:center;text-align:center;color:var(--muted);padding:34px 20px;gap:6px}
+.empty b{color:var(--text);font-size:14px}
+
+/* preview */
+.pv{padding:12px;display:grid;gap:10px}
+.pvh{display:flex;gap:10px;align-items:flex-start}
+.pvh h2{margin:0;font-size:15px;letter-spacing:-.01em;word-break:break-all}
+.meters{display:grid;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.meter{background:var(--field);border:1px solid var(--soft);border-radius:10px;padding:6px 10px}
+.meter small{color:var(--muted);font-size:10px;letter-spacing:.07em;text-transform:uppercase;display:flex;justify-content:space-between}
+.meter .bar{height:5px;margin-top:4px}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.acts button.primary{padding:5px 14px}
+.doc{position:relative;background:var(--field);border:1px solid var(--soft);border-radius:12px;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;padding:6px 0;max-height:300px;overflow:auto}
+.doc .l{display:grid;grid-template-columns:42px 1fr;gap:8px;padding:0 10px}
+.doc .l i{color:var(--muted);font-style:normal;text-align:right;user-select:none}
+.doc .l.hit{background:color-mix(in srgb,var(--select) 55%,transparent)}
+mark{background:var(--mark);color:var(--markInk);border-radius:3px;padding:0 2px}
+mark.cur{outline:2px solid var(--accent)}
+.rlist{display:grid;gap:5px}
+.rl{display:flex;gap:8px;align-items:center;border:1px solid var(--soft);background:var(--raised);border-radius:10px;padding:5px 9px;font-size:12px}
+.rl .sp{flex:1}
+
+/* rail */
+.rail-sec{display:grid;gap:7px}
+.facet{display:flex;justify-content:space-between;align-items:center;gap:8px;border-radius:8px;padding:3px 8px;cursor:pointer;color:var(--dim)}
+.facet:hover{background:var(--raised)}
+.facet[aria-pressed=true]{background:var(--select);color:var(--text);font-weight:600}
+.facet span:last-child{color:var(--muted);font-variant-numeric:tabular-nums;font-size:11.5px}
+.recent{display:flex;gap:6px;align-items:center;border-radius:8px;padding:4px 8px;cursor:pointer;color:var(--dim)}
+.recent:hover{background:var(--raised)}
+.recent span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent button{padding:0 5px;visibility:hidden}
+.recent:hover button{visibility:visible}
+
+/* status */
+footer{display:flex;gap:14px;align-items:center;padding:6px 16px;border-top:1px solid var(--line);background:var(--panel);font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden}
+footer .on{color:var(--ok)}footer .building{color:var(--warn)}
+footer .warn{color:var(--warn);margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+
+/* popovers + dialogs */
+.pop{position:fixed;z-index:30;width:380px;max-height:78vh;overflow:auto;padding:14px;display:none;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.pop.open{display:grid;animation:rise .15s ease-out}
+.pop h4{margin:0;font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.opt{display:flex;gap:10px;align-items:center;justify-content:space-between;color:var(--dim)}
+.opt small{display:block;color:var(--muted);font-size:11px}
+.opt input[type=text]{width:120px;padding:4px 8px}
+.pop .tabs{display:flex;gap:3px;flex-wrap:wrap}
+.pop .tabs button{border:0;background:transparent;color:var(--muted);padding:4px 10px;border-radius:9px}
+.pop .tabs button[aria-selected=true]{background:var(--select);color:var(--text)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:0;width:min(560px,94vw);box-shadow:var(--shadow)}
+dialog::backdrop{background:#0009}
+dialog[open]{animation:rise .18s ease-out}
+dialog .dh{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+dialog .db{padding:14px 16px;display:grid;gap:10px;max-height:60vh;overflow:auto}
+dialog .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
+.typegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 14px}
+.typegrid label{display:flex;gap:7px;align-items:center;color:var(--dim)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+.toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);background:var(--raised);border:1px solid var(--accent);border-radius:10px;padding:8px 14px;box-shadow:var(--shadow);z-index:50;display:none}
+.toast.show{display:block;animation:rise .15s}
+.mockctl{position:fixed;left:12px;bottom:40px;z-index:40;padding:6px 8px;display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}
+.mockctl .seg button{padding:2px 8px;font-size:11.5px}
+@media(max-width:1180px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.deck{flex-direction:column!important}.splitter{display:none}.deck>.pane{flex:none!important;height:420px}}
+@media(max-width:860px){main{grid-template-columns:1fr}aside{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ============ header: identity, history, options, report ============ -->
+<header>
+  <span class="mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1>Search Workbench</h1></span>
+  <button id="bPresets" title="Saved search setups">Presets ▾</button>
+  <button id="bProjects" title="Suggestions from the machine catalog; nothing is applied for you">Projects <span class="badge" id="projBadge">3</span></button>
+  <span class="spacer"></span>
+  <button id="bOptions">Options <span class="badge ok" id="idxBadge">index on</span></button>
+  <button id="bReport">Report <span class="badge ok" id="repBadge" hidden>ready</span></button>
+  <button id="bRail" class="ghost" title="Show or hide the narrowing rail" aria-pressed="true">Rail</button>
+  <button id="bHelp" class="ghost">Help</button>
+  <button id="bTheme" class="ghost">Light</button>
+</header>
+
+<main id="main">
+<!-- ============ rail: narrow what was found, history, index ============ -->
+<aside aria-label="Narrow and history">
+  <div class="card rail-sec" id="narrowCard">
+    <h3>Narrow results <button class="ghost" id="clearNarrow" hidden>Clear</button></h3>
+    <div class="sub" id="narrowEmpty">Run a search; its results can then be narrowed here without searching again.</div>
+    <div id="facets" hidden>
+      <div class="sub" style="margin:2px 8px">File type</div><div id="fType"></div>
+      <div class="sub" style="margin:8px 8px 2px">Folder</div><div id="fFolder"></div>
+      <div class="sub" style="margin:8px 8px 2px">Modified</div><div id="fMod"></div>
+      <div class="sub" style="margin:8px 8px 2px">Text quality</div><div id="fQual"></div>
+    </div>
+  </div>
+  <div class="card rail-sec">
+    <h3>Recent searches <button class="ghost" id="clearRecent">Clear</button></h3>
+    <div id="recents"></div>
+  </div>
+  <div class="card rail-sec">
+    <h3>Fast index <span class="pill ok" id="idxPill">Ready</span></h3>
+    <div class="sub" id="idxDetail">Lug_Program · 18,402 indexed files</div>
+    <div class="bar" id="idxBar" hidden><i style="width:42%"></i></div>
+    <div class="row"><button id="idxBuild">Build / update index</button><button class="ghost" id="idxVerify" title="Reads every indexed file and compares its stored hash">Verify content</button></div>
+  </div>
+</aside>
+
+<!-- ============ stage: query, progress, movable cards ============ -->
+<section class="stage" id="stage">
+
+  <div class="card query glass" id="query">
+    <div class="qrow">
+      <label for="folder">Folder</label>
+      <div class="field"><input type="text" id="folder" value="D:\Programs\Lug_Program" spellcheck="false" aria-label="Folder to search">
+        <span class="trail"><button class="ghost" id="bFolderRecent" title="Recent folders">▾</button><button id="bBrowse">Browse…</button></span></div>
+      <button class="ghost" id="bAlso" title="Add every other folder that has a fast index to this search">+ indexed folders</button>
+    </div>
+    <div class="note" id="folderNote">Also searching 2 more folders</div>
+
+    <div class="qrow">
+      <label for="find">Find</label>
+      <div class="field"><input type="text" id="find" value="lug fatigue limit, 7075-T651" spellcheck="false" aria-label="Words, phrases or a sentence">
+        <span class="trail"><span class="pill" id="findAsPill">auto</span><button class="ghost" id="bGuide" title="How Find reads what you type">? Guide</button></span></div>
+      <span class="seg" id="findAs" role="group" aria-label="Find reading"><button data-v="auto" aria-pressed="true">Auto</button><button data-v="words">Words</button><button data-v="sentence">Sentence</button></span>
+    </div>
+    <div class="sugg" id="sugg"><span class="sub">Related from hits</span><span class="pill" data-add="fatigue life">+ fatigue life</span><span class="pill" data-add="S-N curve">+ S-N curve</span><span class="pill" data-add="Kt">+ Kt ×2</span></div>
+    <div class="note" id="findNote">Two groups: <b>lug fatigue limit</b> and <b>7075-T651</b>. A line counts when either is found (Any line).</div>
+
+    <div class="excl" id="exclRow" hidden>
+      <div class="qrow">
+        <label for="excl">Exclude</label>
+        <div class="field plain"><input type="text" id="excl" value="DRAFT, superseded" spellcheck="false" aria-label="Words to leave out"></div>
+        <span class="seg" id="exclScope" role="group" aria-label="What an exclusion leaves out"><button data-v="file" aria-pressed="true">Whole file</button><button data-v="line">Matching lines</button></span>
+      </div>
+      <div class="note" id="exclNote">Leaves out every file that contains DRAFT, superseded.</div>
+    </div>
+
+    <div class="qfoot">
+      <span class="seg" id="mode" role="group" aria-label="How filters combine"><button data-v="any" aria-pressed="true">Any line</button><button data-v="all">All in file</button><button data-v="prox">Proximity</button></span>
+      <button class="chip" id="cExcl" aria-pressed="false">Exclude: DRAFT, superseded</button>
+      <button class="chip" data-sw aria-pressed="false">Regex</button>
+      <button class="chip" data-sw aria-pressed="true">Whole word</button>
+      <button class="chip" data-sw aria-pressed="false">Hidden files</button>
+      <button class="chip" id="cIdx" data-sw aria-pressed="true"><span class="dot"></span>Fast index</button>
+      <button class="chip" id="cTypes" aria-pressed="false">Types: all</button>
+      <span class="go"><span class="sub"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span><button class="primary" id="bRun">Search</button><button class="stop" id="bStop" hidden>Stop <kbd style="border-color:#0004;color:#2a0d05">Esc</kbd></button></span>
+    </div>
+  </div>
+
+  <div class="notice" id="notice" hidden><span id="noticeText"></span><span class="spacer"></span><span id="noticeActs"></span></div>
+
+  <!-- progress: per-file progress, ticker, in-flight files (hard requirement kept) -->
+  <div class="card progress" id="progress" hidden>
+    <div class="ph"><strong id="pHead">Searching</strong><span class="sub" id="pDetail"></span><span class="spacer"></span><span class="pill" id="pPill"></span></div>
+    <div class="bar" id="pBar"><i></i></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="flight" id="flight" aria-label="Files being read right now"></div>
+  </div>
+
+  <!-- results + preview: two cards, no docks; grips drag them to any side, splitter resizes -->
+  <div class="deck" id="deck">
+    <div class="zone" id="zone"></div>
+    <section class="card pane" id="pRes" aria-label="Results">
+      <div class="ph2" data-grip="pRes"><span class="grip">⋮⋮</span><strong>Results</strong><span class="sub" id="resSum"></span><span class="spacer" style="flex:1"></span>
+        <input type="text" id="resFilter" placeholder="Filter name or folder" style="width:170px;padding:3px 9px" aria-label="Filter results"></div>
+      <div class="chiprow" id="narrowChips" hidden></div>
+      <div class="body" id="resBody"></div>
+    </section>
+    <div class="splitter" id="split" title="Drag to resize; double-click to reset" role="separator"></div>
+    <section class="card pane" id="pPrev" aria-label="Preview">
+      <div class="ph2" data-grip="pPrev"><span class="grip">⋮⋮</span><strong>Preview</strong><span class="spacer" style="flex:1"></span>
+        <button class="ghost" id="bPrevM" title="Previous match">↑</button><span class="sub" id="matchPos"></span><button class="ghost" id="bNextM" title="Next match">↓</button></div>
+      <div class="body" id="prevBody"></div>
+    </section>
+  </div>
+</section>
+</main>
+
+<footer id="status"></footer>
+</div>
+
+<!-- ============ popovers ============ -->
+<div class="pop glass" id="popOptions" role="dialog" aria-label="Options">
+  <div class="tabs" id="optTabs"><button aria-selected="true" data-t="Matching">Matching</button><button data-t="Files">Files</button><button data-t="Performance">Performance</button><button data-t="Index">Index</button></div>
+  <div id="optBody"></div>
+</div>
+<div class="pop glass" id="popReport" role="dialog" aria-label="Report">
+  <h4>Where reports go</h4>
+  <div class="field plain" style="position:relative"><input type="text" value="D:\Programs\Lug_Program\Reports" style="padding-right:90px" aria-label="Output folder"><span class="trail"><button>Browse…</button></span></div>
+  <div class="sub">Empty: the working folder. Export matches writes beside each file.</div>
+  <div class="opt"><span>Output name</span><input type="text" value="search-report"></div>
+  <div class="opt"><span>HTML report</span><input type="checkbox" checked></div>
+  <div class="opt"><span>CSV export</span><input type="checkbox"></div>
+  <div class="opt"><span>JSON export</span><input type="checkbox"></div>
+  <div class="row"><button class="primary" id="bOpenRep" disabled>Open report</button><span class="sub" id="repNote">Written after a search finishes. Never opens by itself.</span></div>
+</div>
+<div class="pop glass" id="popProjects" role="dialog" aria-label="Projects">
+  <h4>Project suggestions</h4>
+  <div class="sub">Read from the machine catalog only when you ask. Choosing one only sets the folder.</div>
+  <button id="bFindProj">Look for projects</button>
+  <div class="rlist" id="projList">
+    <div class="rl"><span class="sp"><b>Lug_Program</b><div class="sub">42 files linked by versions and part numbers</div></span><button>Use folder</button></div>
+    <div class="rl"><span class="sp"><b>Bracket_Redesign_2024</b><div class="sub">17 files · shares HL-2231, HL-2240</div></span><button>Use folder</button></div>
+    <div class="rl"><span class="sp"><b>Coupon_Testing</b><div class="sub">9 files · shared test plan identifiers</div></span><button>Use folder</button></div>
+  </div>
+  <h4>Possible gaps</h4>
+  <div class="sub">Hints only. They never filter or rank anything and can be wrong.</div>
+  <button id="bFindGap">Look for gaps</button>
+  <div class="rlist"><div class="rl"><span class="sp">MMPDS-2022 is cited by 4 files; no file is named after it.</span></div></div>
+</div>
+<div class="pop glass" id="popPresets" role="menu" aria-label="Presets" style="width:300px">
+  <h4>Presets</h4>
+  <div class="rlist"><div class="rl"><span class="sp">Stress memos, no drafts</span><button class="ghost">Apply</button><button class="ghost">✕</button></div>
+  <div class="rl"><span class="sp">Test data, CSV only</span><button class="ghost">Apply</button><button class="ghost">✕</button></div></div>
+  <button id="bSavePreset">Save current setup as preset…</button>
+</div>
+<div class="pop glass" id="popGuide" role="dialog" aria-label="Find guide" style="width:420px">
+  <h4>How Find reads what you type</h4>
+  <div class="rlist">
+    <div class="rl"><code>lug, bracket</code><span class="sp sub">Commas separate terms; any one counts (Any line).</span><button class="ghost">Use</button></div>
+    <div class="rl"><code>bolt;washer</code><span class="sp sub">Semicolon: all of them must be in the file.</span><button class="ghost">Use</button></div>
+    <div class="rl"><code>torque NEAR/3 spec</code><span class="sp sub">Two words within 3 words of each other.</span><button class="ghost">Use</button></div>
+    <div class="rl"><code>"edge distance" [all]</code><span class="sp sub">A trailing [tag] sets how that group combines.</span><button class="ghost">Use</button></div>
+    <div class="rl"><code>HL\d{2}</code><span class="sp sub">With Regex on: part numbers and codes.</span><button class="ghost">Use</button></div>
+  </div>
+  <div class="sub">A full sentence is read into conditions and found at once; anything else is the exact search of the words as typed.</div>
+</div>
+
+<dialog id="typesDlg" aria-labelledby="tTitle">
+  <div class="dh"><strong id="tTitle">File types to read</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><div class="sub">None ticked searches every supported type.</div>
+    <div class="typegrid" id="typeGrid"></div></div>
+  <div class="df"><button id="tAll">All types</button><button class="primary" data-close>Done</button></div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<div class="glass mockctl"><span>Mockup state</span><span class="seg" id="mockState"><button data-s="idle">Idle</button><button data-s="run">Running</button><button data-s="done" aria-pressed="true">Finished</button><button data-s="none">No hits</button></span></div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const H=(s)=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+/* ---------- data ---------- */
+const FILES=[
+ {n:'Lug_Fatigue_Report_Rev-D.pdf',d:'Reports\\Structures\\2024',h:14,sz:'2.4 MB',m:'2024-09-12',r:96,t:'pdf',cue:'3 versions',q:'clean',age:20},
+ {n:'7075-T651_Allowables_MMPDS.xlsx',d:'Materials\\Allowables',h:9,sz:'640 KB',m:'2024-03-02',r:91,t:'xlsx',q:'clean',age:200},
+ {n:'Bracket_Stress_Memo_0412.docx',d:'Memos\\Stress',h:6,sz:'118 KB',m:'2024-04-12',r:88,t:'docx',cue:'2 copies',q:'clean',age:150},
+ {n:'fatigue_limit_curves.csv',d:'Test\\Coupons',h:31,sz:'3.1 MB',m:'2024-06-30',r:82,t:'csv',q:'clean',age:90},
+ {n:'HL-Lug_Analysis_Summary.pptx',d:'Reviews\\PDR',h:4,sz:'5.8 MB',m:'2024-05-21',r:77,t:'pptx',q:'clean',age:120},
+ {n:'scan_0087_lug_drawing.pdf',d:'Reports\\Scans',h:2,sz:'11.2 MB',m:'2023-11-08',r:71,t:'pdf',q:'ocr',age:400},
+ {n:'test_plan_lug_coupons.txt',d:'Test\\Coupons',h:3,sz:'12 KB',m:'2024-02-17',r:68,t:'txt',q:'clean',age:230},
+ {n:'fastener_joint_notes.rtf',d:'Memos\\Stress',h:5,sz:'64 KB',m:'2023-09-30',r:61,t:'rtf',q:'clean',age:430},
+ {n:'Reports_2022.zip › Rev-B_lug_fatigue.pdf',d:'Archive',h:7,sz:'1.9 MB',m:'2022-12-01',r:55,t:'zip',q:'check',age:700},
+ {n:'lug_geometry_params.json',d:'Models\\Parametric',h:2,sz:'8 KB',m:'2024-08-04',r:49,t:'json',q:'clean',age:35},
+];
+const DONE_STATS={files:'1,284',hits:'86',checked:'18,402',time:'41.3 s'};
+const INFLIGHT=[['Reports\\Scans\\scan_0112.pdf','OCR page 4 of 11',6.2,1],['Models\\FE\\Large_FE_Results.xlsx','Reading sheets',2.1,0],['Archive\\Reports_2019.zip','Opening archive',1.4,0]];
+const RECENTS=['lug fatigue limit, 7075-T651','torque NEAR/3 spec','"edge distance" [all]','bushing interference, press fit'];
+const TYPES=['.txt','.md','.csv','.json','.xml','.docx','.pptx','.xlsx','.pdf','.rtf','.zip','.py','.rs','.c','.h'];
+const PREVIEW=[
+ [212,'4.3  Fatigue limit of the lug'],[213,'The lug fatigue limit was established from 24 coupon tests of 7075-T651 plate.'],[214,'Specimens were loaded axially through a pin at R = 0.1 and 10^7 cycles run-out.'],
+ [215,''],[216,'Table 4-2  Lug fatigue limit by edge-distance ratio (e/D)'],[217,'  e/D = 1.5   lug fatigue limit  21.4 ksi   (Kt = 3.1)'],[218,'  e/D = 2.0   lug fatigue limit  27.9 ksi   (Kt = 2.6)'],
+ [219,''],[220,'The 7075-T651 allowables are taken from MMPDS-2022 Table 3.7.4.0(b).'],[221,'A scatter factor of 1.15 is applied to the mean lug fatigue limit.'],[222,'See also the S-N curve in Appendix C.'],
+];
+const TERMS=['lug fatigue limit','7075-T651'];
+const hi=(t)=>{let o=H(t);TERMS.forEach(w=>{o=o.replace(new RegExp('('+w.replace(/[-.]/g,'\\$&')+')','gi'),'<mark>$1</mark>')});return o};
+
+/* ---------- state ---------- */
+const S={state:'done',sel:0,rail:true,narrow:{type:null,folder:null,mod:null,q:null},sort:['r',-1],filter:'',excl:false,run:null,prevHit:0,theme:'dark'};
+
+/* ---------- results + narrowing ---------- */
+const typeKey=f=>({xlsx:'.xlsx',pdf:'.pdf',docx:'.docx',csv:'.csv',pptx:'.pptx',txt:'.txt',rtf:'.rtf',zip:'.zip',json:'.json'}[f.t]);
+const modOf=f=>f.age<=30?'30 days':f.age<=365?'This year':'Older';
+function visible(){
+  const nr=S.narrow,q=S.filter.toLowerCase();
+  let v=FILES.map((f,i)=>({...f,i})).filter(f=>(!nr.type||typeKey(f)===nr.type)&&(!nr.folder||f.d.split('\\')[0]===nr.folder)&&(!nr.mod||modOf(f)===nr.mod)&&(!nr.q||f.q===nr.q)&&(!q||(f.n+f.d).toLowerCase().includes(q)));
+  const [k,dir]=S.sort;const key={r:'r',h:'h',n:'n',m:'m'}[k];
+  v.sort((a,b)=>(a[key]>b[key]?1:a[key]<b[key]?-1:0)*dir);
+  return v;
+}
+function countBy(fn){const m={};FILES.forEach(f=>{const k=fn(f);m[k]=(m[k]||0)+1});return Object.entries(m)}
+function renderRail(){
+  const has=S.state==='done';
+  $('#narrowEmpty').hidden=has;$('#facets').hidden=!has;
+  if(!has)return;
+  const mk=(el,list,key)=>{el.innerHTML=list.map(([k,c])=>`<div class="facet" tabindex="0" data-k="${key}" data-v="${H(k)}" aria-pressed="${S.narrow[key]===k}"><span>${H(k)}</span><span>${c}</span></div>`).join('')};
+  mk($('#fType'),countBy(typeKey),'type');mk($('#fFolder'),countBy(f=>f.d.split('\\')[0]),'folder');
+  mk($('#fMod'),countBy(modOf),'mod');
+  const qn={clean:'Clean text',ocr:'Read by OCR',check:'Check source'};
+  $('#fQual').innerHTML=countBy(f=>f.q).map(([k,c])=>`<div class="facet" tabindex="0" data-k="q" data-v="${k}" aria-pressed="${S.narrow.q===k}"><span>${qn[k]}</span><span>${c}</span></div>`).join('');
+  $('#clearNarrow').hidden=!Object.values(S.narrow).some(Boolean);
+  const chips=Object.entries(S.narrow).filter(([,v])=>v);
+  $('#narrowChips').hidden=!chips.length;
+  $('#narrowChips').innerHTML=chips.map(([k,v])=>`<span class="chip" aria-pressed="true">${H(v)} <button data-x="${k}" aria-label="Remove">✕</button></span>`).join('')+'<span class="sub">Narrowing what was found; nothing is searched again.</span>';
+}
+function renderResults(){
+  const body=$('#resBody');
+  if(S.state==='idle'){body.innerHTML='<div class="empty"><b>Nothing searched yet</b><span>Choose a folder, type what to find and press Search.</span><span class="sub">Try a sentence: “reports that mention lug fatigue limit but not drafts”.</span></div>';$('#resSum').textContent='';return}
+  if(S.state==='run'&&!S.run.count){body.innerHTML='<div class="empty"><b>Searching…</b><span>Results appear here as soon as the first file matches.</span></div>';$('#resSum').textContent='';return}
+  if(S.state==='none'){body.innerHTML='<div class="empty"><b>No file matches</b><span>Nothing in 18,402 files contains “lug fatigue limt”.</span><span class="row" style="justify-content:center"><span class="pill" data-fix="lug fatigue limit">Did you mean “lug fatigue limit”?</span><span class="pill" data-fix="lug fatigue">Try “lug fatigue”</span></span></div>';$('#resSum').textContent='0 files';return}
+  let v=visible();if(S.state==='run')v=v.slice(0,S.run.count);
+  $('#resSum').textContent=`${v.length} of ${S.state==='run'?S.run.count:FILES.length} files shown`;
+  const th=(k,t,r)=>`<th class="${r?'r':''} ${S.sort[0]===k?'sorted':''}" data-sort="${k}">${t}${S.sort[0]===k?(S.sort[1]<0?' ↓':' ↑'):''}</th>`;
+  body.innerHTML=`<table><thead><tr>${th('n','File')}${th('h','Matches',1)}<th class="r c-size">Size</th>${th('m','Modified')}${th('r','Relevance',1)}</tr></thead><tbody>${v.map(f=>`<tr data-i="${f.i}" class="${f.i===S.sel?'sel':''}" tabindex="0"><td><div class="fname"><span class="ext t-${f.t.slice(0,3)}">${f.t.toUpperCase()}</span>${H(f.n)}${f.cue?`<span class="cue" title="Facts from the catalog">${f.cue}</span>`:''}</div><div class="fpath">${H(f.d)}</div></td><td class="r">${f.h}</td><td class="r c-size">${f.sz}</td><td>${f.m}</td><td class="r">${f.r}%<span class="rel"><i style="width:${f.r}%"></i></span></td></tr>`).join('')}</tbody></table>`;
+}
+function renderPreview(){
+  const b=$('#prevBody');
+  if(S.state==='idle'||S.state==='none'||(S.state==='run'&&!S.run.count)){b.innerHTML='<div class="empty"><b>No file selected</b><span>The whole document opens here with every match marked.</span></div>';$('#matchPos').textContent='';return}
+  const f=FILES[S.sel];
+  const note=f.q==='ocr'?'<span class="pill warn" title="Read by optical character recognition">PDF: read by OCR at 71% · check source</span>':f.q==='check'?'<span class="pill warn">PDF text may be misread</span>':'';
+  const n=PREVIEW.filter(l=>/lug fatigue limit|7075-T651/i.test(l[1])).length;
+  b.innerHTML=`<div class="pv">
+   <div class="pvh"><span class="ext t-${f.t.slice(0,3)}" style="margin-top:3px">${f.t.toUpperCase()}</span><div style="flex:1"><h2>${H(f.n)}</h2><div class="sub">${H(f.d)} · ${f.sz} · modified ${f.m}</div></div></div>
+   <div class="acts"><button class="primary" id="aOpen">Open <kbd style="border-color:#0004;color:#2a1503">Enter</kbd></button><button>Open in default app</button><button>Show in folder</button><button id="aCopy">Copy path</button><button>Export matches</button></div>
+   <div class="meters"><div class="meter"><small><span>Match strength</span><span>${f.r}%</span></small><div class="bar"><i style="width:${f.r}%"></i></div></div><div class="meter"><small><span>Text quality</span><span>${f.q==='clean'?'good':f.q==='ocr'?'71%':'fair'}</span></small><div class="bar"><i style="width:${f.q==='clean'?96:f.q==='ocr'?71:60}%"></i></div></div></div>
+   <div class="row">${note}<span class="pill">${f.h} matching lines</span></div>
+   <div class="doc" id="docText">${PREVIEW.map(l=>{const m=/lug fatigue limit|7075-T651/i.test(l[1]);return `<div class="l ${m?'hit':''}" ${m?'data-m':''}><i>${l[0]}</i><span>${hi(l[1])||'&nbsp;'}</span></div>`}).join('')}</div>
+   <div><div class="sub" style="margin-bottom:5px">Related files · from the catalog, facts only</div><div class="rlist">
+     <div class="rl"><span class="pill">Earlier version</span><span class="sp">Lug_Fatigue_Report_Rev-C.pdf</span><button class="ghost">Open</button></div>
+     <div class="rl"><span class="pill">Identical text</span><span class="sp">Lug_Fatigue_Report_Rev-D (copy).pdf</span><button class="ghost">Open</button></div></div></div>
+  </div>`;
+  S.prevHit=0;$('#matchPos').textContent=`1 of ${n}`;markCur();
+  $('#aCopy').onclick=()=>toast('Path copied');$('#aOpen').onclick=()=>toast('Opening in the viewer tab (browser)…');
+}
+function markCur(){const ms=$$('#docText mark');ms.forEach(m=>m.classList.remove('cur'));if(!ms.length)return;S.prevHit=(S.prevHit+ms.length)%ms.length;const m=ms[S.prevHit];m.classList.add('cur');const box=$('#docText');box.scrollTop=m.closest('.l').offsetTop-box.clientHeight/3;$('#matchPos').textContent=`${S.prevHit+1} of ${ms.length}`}
+
+/* ---------- progress ---------- */
+function tilesHtml(a){return a.map(([k,v])=>`<div class="tile"><small>${k}</small><b>${v}</b></div>`).join('')}
+function renderProgress(){
+  const p=$('#progress');
+  if(S.state==='idle'||S.state==='none'&&false){p.hidden=true;return}
+  p.hidden=false;
+  const running=S.state==='run';
+  const r=S.run||{};
+  const total=18402,doneN=running?Math.round(total*(r.pct||0)):total;
+  $('#pBar').classList.toggle('done',!running);$('#tiles').classList.toggle('slim',!running);$('#progress').style.padding=running?'14px':'10px 14px';
+  $('#pBar').firstElementChild.style.width=(running?(r.pct||0)*100:100)+'%';
+  if(S.state==='none'){$('#pHead').textContent='Search complete · 0 files with matches';$('#pDetail').textContent='Finished in 38.9 s';$('#pPill').textContent='Complete';$('#tiles').innerHTML=tilesHtml([['Files with matches','0'],['Matching lines','0'],['Files checked','18,402'],['Time','38.9 s']]);$('#flight').innerHTML='';return}
+  if(running){
+    const rate=(doneN/Math.max(.5,(r.t||.5))).toFixed(0);
+    $('#pHead').textContent=`Searching · ${doneN.toLocaleString()} of ${total.toLocaleString()} files · ${r.count||0} matching lines`;
+    $('#pDetail').textContent=`${rate} files/s · about ${Math.max(1,Math.round((total-doneN)/Math.max(1,rate)))} s left · ${(r.t||0).toFixed(0)} s elapsed`;
+    $('#pPill').textContent='Running';
+    $('#tiles').innerHTML=tilesHtml([['Files with matches',r.count||0],['Matching lines',(r.count||0)*9],['Files checked',doneN.toLocaleString()],['Slowest file now',(INFLIGHT[0][2]+(r.t||0)%5).toFixed(1)+' s']]);
+    $('#flight').innerHTML=INFLIGHT.map(f=>`<div class="f ${f[3]?'slow':''}"><span class="spin"></span><span class="nm">${H(f[0])}</span><span class="st">${f[1]} · ${(f[2]+(r.t||0)%4).toFixed(1)} s</span></div>`).join('');
+  }else{
+    $('#pHead').textContent=`Search complete · ${FILES.length} files with matches`;
+    $('#pDetail').textContent=`Finished in ${DONE_STATS.time}`;$('#pPill').textContent='Complete';
+    $('#tiles').innerHTML=tilesHtml([['Files with matches',FILES.length],['Matching lines',FILES.reduce((a,f)=>a+f.h,0)],['Files checked',DONE_STATS.checked],['Time',DONE_STATS.time]]);
+    $('#flight').innerHTML='';
+  }
+}
+function renderNotice(){
+  const n=$('#notice');let t='',a='';
+  if(S.state==='done'&&S.stale!==false){t='The fast index is out of date (14 new or changed, 2 removed). Update it so the next search is quick?';a='<button id="nUpd">Update index</button> <button class="ghost" id="nNo">Not now</button>'}
+  else if(S.state==='none'){t='Matching terms were found, but none fell within 3 lines. Try a wider proximity window?';a='<button>Widen by 3 lines</button>'}
+  n.hidden=!t;$('#noticeText').textContent=t;$('#noticeActs').innerHTML=a;
+  if(t){const u=$('#nUpd');if(u)u.onclick=()=>{S.stale=false;renderNotice();toast('Index update started')};const no=$('#nNo');if(no)no.onclick=()=>{S.stale=false;renderNotice()}}
+}
+function renderStatus(){
+  const done=S.state==='done',run=S.state==='run';
+  const w=S.state==='done'&&FILES[S.sel].q!=='clean'?`⚠ ${FILES[S.sel].n}: ${FILES[S.sel].q==='ocr'?'read by OCR, check the source':'text may be misread'}`:'';
+  $('#status').innerHTML=`<span class="on">● Index ready</span><span>${done?FILES.length+' files · '+FILES.reduce((a,f)=>a+f.h,0)+' hits':run?'Searching…':'—'}</span><span>18,402 indexed</span><span>Exact search: the index only narrows candidates</span><span class="warn">${H(w)}</span>`;
+  $('#bRun').hidden=run;$('#bStop').hidden=!run;
+  $('#repBadge').hidden=!done;$('#bOpenRep').disabled=!done;
+  $('#repNote').textContent=done?'search-report.html written to D:\\Programs\\Lug_Program\\Reports':'Written after a search finishes. Never opens by itself.';
+}
+function renderRecents(){$('#recents').innerHTML=RECENTS.map((r,i)=>`<div class="recent" data-r="${i}"><span>${H(r)}</span><button class="ghost" title="Remove">✕</button></div>`).join('')||'<div class="sub">Nothing yet.</div>'}
+function renderAll(){renderRail();renderResults();renderPreview();renderProgress();renderNotice();renderStatus();$$('#mockState button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===S.state))}
+
+/* ---------- simulated run ---------- */
+let timer=null;
+function startRun(){
+  clearInterval(timer);S.state='run';S.run={t:0,pct:0,count:0};S.stale=undefined;renderAll();
+  timer=setInterval(()=>{S.run.t+=.25;S.run.pct=Math.min(1,S.run.pct+.012+Math.random()*.01);S.run.count=Math.min(FILES.length,Math.floor(S.run.pct*FILES.length*1.15));renderProgress();renderResults();renderStatus();renderPreview();
+    if(S.run.pct>=1){clearInterval(timer);S.state='done';renderAll()}},250);
+}
+function stopRun(){clearInterval(timer);S.state='done';S.stale=false;toast('Stopped. Results found so far are kept.');renderAll()}
+function setState(s){clearInterval(timer);if(s==='run')return startRun();S.state=s;S.run=null;renderAll()}
+
+/* ---------- movable cards ---------- */
+const deck=$('#deck'),L={first:'pRes',col:false,share:.58};
+function applyLayout(){
+  const a=$('#'+L.first),b=$('#'+(L.first==='pRes'?'pPrev':'pRes'));
+  deck.classList.toggle('col',L.col);deck.style.flexDirection=L.col?'column':'row';
+  a.style.order=0;$('#split').style.order=1;b.style.order=2;
+  a.style.flex=`${L.share} 1 0`;b.style.flex=`${1-L.share} 1 0`;
+}
+let drag=null;
+$$('.ph2[data-grip]').forEach(g=>g.addEventListener('pointerdown',e=>{if(e.target.closest('input,button'))return;drag={id:g.dataset.grip};g.setPointerCapture(e.pointerId);deck.classList.add('dragging')}));
+addEventListener('pointermove',e=>{
+  if(!drag)return;const r=deck.getBoundingClientRect();
+  const dx=[e.clientX-r.left,r.right-e.clientX,e.clientY-r.top,r.bottom-e.clientY];
+  const side=['left','right','top','bottom'][dx.indexOf(Math.min(...dx))];drag.side=side;const z=$('#zone');
+  Object.assign(z.style,{left:'0',top:'0',width:'100%',height:'100%'});
+  if(side==='left')z.style.width='48%';if(side==='right'){z.style.left='52%';z.style.width='48%'}
+  if(side==='top')z.style.height='48%';if(side==='bottom'){z.style.top='52%';z.style.height='48%'}
+});
+addEventListener('pointerup',()=>{
+  if(!drag)return;deck.classList.remove('dragging');
+  if(drag.side){const other=drag.id==='pRes'?'pPrev':'pRes';const first=(drag.side==='left'||drag.side==='top');L.first=first?drag.id:other;L.col=(drag.side==='top'||drag.side==='bottom');applyLayout()}
+  drag=null;
+});
+let sp=null;
+$('#split').addEventListener('pointerdown',e=>{sp=true;e.target.setPointerCapture(e.pointerId)});
+addEventListener('pointermove',e=>{if(!sp)return;const r=deck.getBoundingClientRect();L.share=Math.min(.8,Math.max(.2,L.col?(e.clientY-r.top)/r.height:(e.clientX-r.left)/r.width));applyLayout()});
+addEventListener('pointerup',()=>sp=null);
+$('#split').addEventListener('dblclick',()=>{L.share=.58;applyLayout()});
+
+/* ---------- popovers ---------- */
+const POPS={bOptions:'popOptions',bReport:'popReport',bProjects:'popProjects',bPresets:'popPresets',bGuide:'popGuide'};
+function closePops(){$$('.pop').forEach(p=>p.classList.remove('open'))}
+Object.entries(POPS).forEach(([b,p])=>$('#'+b).addEventListener('click',e=>{e.stopPropagation();const el=$('#'+p),was=el.classList.contains('open');closePops();if(was)return;const r=e.currentTarget.getBoundingClientRect();el.classList.add('open');el.style.top=(r.bottom+8)+'px';el.style.left=Math.max(8,Math.min(innerWidth-el.offsetWidth-8,r.right-el.offsetWidth+(b==='bGuide'||b==='bPresets'||b==='bProjects'?el.offsetWidth-r.width:0)))+'px'}));
+addEventListener('click',e=>{if(!e.target.closest('.pop'))closePops()});
+addEventListener('keydown',e=>{if(e.key==='Escape'){closePops();if(S.state==='run')stopRun()}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))startRun()});
+const OPT={
+ Matching:[['Fold accents','café = cafe','c'],['Typo tolerance (0–2)','Allow this many edits per word','t:1'],['Match across line breaks','Phrases may wrap onto the next line','c'],['Proximity lines','Used by the Proximity mode','t:3']],
+ Files:[['Extra folders','Comma-separated','t:Archive, Vault'],['Exclude folders','Whole folder names','t:node_modules, .git'],['Max file size (MB)','Larger files are skipped','t:200'],['Group by','Folder / type / none','t:Folder'],['Better PDF text (trial)','Alternative text-layer reader','c']],
+ Performance:[['Parallel','Read files at the same time','c1'],['Throttle limit','Files at once','t:8'],['Heavy throttle limit','PDF, zip, OCR at once','t:2'],['PDF timeout (seconds)','','t:60'],['OCR scanned PDFs','Slow; reads image-only pages','c1'],['File timeout (seconds)','','t:30'],['Max retries','','t:2'],['Dry run','Count files only','c']],
+ Index:[['Fast re-search index','Makes repeat searches near instant; search stays exact','c1'],['Index location','','t:Beside the folder'],['Semantic index','Finds passages by meaning','c1'],['Keep index current','Watch the folder for changes','c1'],['Embed in the background','','c']],
+};
+function optTab(t){$$('#optTabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+ $('#optBody').innerHTML=`<div style="display:grid;gap:10px">${OPT[t].map(([l,h,k])=>`<label class="opt"><span>${l}${h?`<small>${h}</small>`:''}</span>${k[0]==='c'?`<input type="checkbox" ${k==='c1'?'checked':''}>`:`<input type="text" value="${H(k.slice(2))}">`}</label>`).join('')}</div>`}
+$('#optTabs').addEventListener('click',e=>{if(e.target.dataset.t)optTab(e.target.dataset.t)});optTab('Matching');
+
+/* ---------- misc wiring ---------- */
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),1800)}
+$('#bRun').onclick=startRun;$('#bStop').onclick=stopRun;
+$('#mockState').onclick=e=>{if(e.target.dataset.s)setState(e.target.dataset.s)};
+$('#bTheme').onclick=()=>{S.theme=S.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=S.theme;$('#bTheme').textContent=S.theme==='dark'?'Light':'Dark'};
+$('#bRail').onclick=e=>{S.rail=!S.rail;$('#main').classList.toggle('norail',!S.rail);e.currentTarget.setAttribute('aria-pressed',S.rail)};
+$('#bBrowse').onclick=()=>toast('Opens the operating system folder picker');
+$('#bHelp').onclick=()=>toast('Help: Find guide, Exclude guide, shortcuts');
+$('#bFolderRecent').onclick=()=>toast('Recent folders list');
+$('#bAlso').onclick=()=>toast('Added every other folder with a fast index');
+$('#bFindProj').onclick=()=>toast('Reading the machine catalog…');$('#bFindGap').onclick=()=>toast('Reading the machine catalog…');
+$('#bSavePreset').onclick=()=>toast('Preset saved');
+$('#bOpenRep').onclick=()=>toast('Opening search-report.html');
+$('#idxBuild').onclick=()=>{$('#idxBar').hidden=false;$('#idxPill').textContent='Building';$('#idxPill').className='pill warn';$('#idxBadge').textContent='index building';setTimeout(()=>{$('#idxBar').hidden=true;$('#idxPill').textContent='Ready';$('#idxPill').className='pill ok';$('#idxBadge').textContent='index on'},2600)};
+$('#idxVerify').onclick=()=>toast('Verifying content hashes…');
+$('#findAs').onclick=e=>{const v=e.target.dataset.v;if(!v)return;$$('#findAs button').forEach(b=>b.setAttribute('aria-pressed',b===e.target));$('#findAsPill').textContent=v};
+$('#mode').onclick=e=>{if(!e.target.dataset.v)return;$$('#mode button').forEach(b=>b.setAttribute('aria-pressed',b===e.target));
+ $('#findNote').innerHTML={any:'A line counts when any group is found (Any line).',all:'Every group must appear somewhere in the file (All in file).',prox:'Groups must fall within 3 lines of each other (Proximity).'}[e.target.dataset.v]};
+$('#exclScope').onclick=e=>{const v=e.target.dataset.v;if(!v)return;$$('#exclScope button').forEach(b=>b.setAttribute('aria-pressed',b===e.target));$('#exclNote').textContent=v==='file'?'Leaves out every file that contains DRAFT, superseded.':'Ignores the lines that contain DRAFT, superseded; the rest of each file still counts.'};
+$('#cExcl').onclick=e=>{S.excl=!S.excl;$('#exclRow').hidden=!S.excl;e.currentTarget.setAttribute('aria-pressed',S.excl||true);if(S.excl)e.currentTarget.textContent='Exclude';else e.currentTarget.textContent='Exclude: DRAFT, superseded'};
+$$('[data-sw]').forEach(c=>c.addEventListener('click',()=>c.setAttribute('aria-pressed',c.getAttribute('aria-pressed')!=='true')));
+$('#sugg').onclick=e=>{const a=e.target.dataset.add;if(a){const f=$('#find');f.value+=', '+a;e.target.remove()}};
+$('#clearRecent').onclick=()=>{RECENTS.length=0;renderRecents()};
+$('#recents').onclick=e=>{const r=e.target.closest('.recent');if(!r)return;if(e.target.tagName==='BUTTON'){RECENTS.splice(+r.dataset.r,1);renderRecents()}else{$('#find').value=RECENTS[+r.dataset.r];toast('Applied; press Search')}};
+$('#cTypes').onclick=()=>$('#typesDlg').showModal();
+$$('#typesDlg [data-close]').forEach(b=>b.onclick=()=>$('#typesDlg').close());
+$('#typeGrid').innerHTML=TYPES.map(t=>`<label><input type="checkbox" data-ty="${t}"> ${t}</label>`).join('');
+function typesLabel(){const on=$$('[data-ty]:checked').map(c=>c.dataset.ty);$('#cTypes').textContent=on.length?on.length<=3?'Types: '+on.join(' '):`Types: ${on.length} selected`:'Types: all';$('#cTypes').setAttribute('aria-pressed',on.length>0)}
+$('#typeGrid').onchange=typesLabel;$('#tAll').onclick=()=>{$$('[data-ty]').forEach(c=>c.checked=false);typesLabel()};
+$('#facets').onclick=e=>{const f=e.target.closest('.facet');if(!f)return;const k=f.dataset.k;S.narrow[k]=S.narrow[k]===f.dataset.v?null:f.dataset.v;if(!visible().some(x=>x.i===S.sel)&&visible()[0])S.sel=visible()[0].i;renderAll()};
+$('#clearNarrow').onclick=()=>{S.narrow={type:null,folder:null,mod:null,q:null};renderAll()};
+$('#narrowChips').onclick=e=>{const k=e.target.dataset.x;if(k){S.narrow[k]=null;renderAll()}};
+$('#resBody').onclick=e=>{const th=e.target.closest('[data-sort]');if(th){const k=th.dataset.sort;S.sort=[k,S.sort[0]===k?-S.sort[1]:(k==='n'?1:-1)];renderResults();return}
+ const tr=e.target.closest('tr[data-i]');if(tr){S.sel=+tr.dataset.i;renderResults();renderPreview();renderStatus()}const fx=e.target.closest('[data-fix]');if(fx){$('#find').value=fx.dataset.fix;startRun()}};
+$('#resBody').ondblclick=e=>{if(e.target.closest('tr[data-i]'))toast('Opening in the viewer tab (browser)…')};
+$('#resFilter').oninput=e=>{S.filter=e.target.value;renderResults()};
+$('#bNextM').onclick=()=>{S.prevHit++;markCur()};$('#bPrevM').onclick=()=>{S.prevHit--;markCur()};
+$('#find').addEventListener('keydown',e=>{if(e.key==='Enter')startRun()});
+
+applyLayout();renderRecents();typesLabel();renderAll();
+</script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 //! Pin-loaded lug finite-element analysis. See `Cargo.toml`.
 pub mod affdl;
+// Digitized chart points: 1.4142 is a reading off a scanned figure, not the constant sqrt(2).
+#[allow(clippy::approx_constant)]
 mod affdl_data;
 pub mod bracket;
 pub mod contact;

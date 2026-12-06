@@ -469,7 +469,7 @@ fn completed_search_keeps_heading_and_progress_summary_visible() {
     s.st.run.matching_lines = 11;
 
     let doc = s.document().unwrap();
-    assert_eq!(doc.header.as_ref().unwrap().title, "Search files");
+    assert_eq!(doc.header.as_ref().unwrap().title, "Search every project file");
     let progress = doc.progress.unwrap();
     assert!(progress.headline.starts_with("Search complete"));
     assert_eq!(
@@ -1931,16 +1931,21 @@ fn the_options_panel_reports_build_progress_for_its_border() {
 }
 
 #[test]
-fn the_find_as_chip_cycles_the_pinned_reading() {
+fn the_reading_control_offers_each_reading_and_pins_the_chosen_one() {
+    use super::find::FindAs;
     let mut session = SearchSession::in_memory();
-    let label = |session: &SearchSession| view::document(session).chips[0].label.clone();
-    assert_eq!(label(&session), "Find as: auto");
-    for expected in ["Find as: words", "Find as: sentence", "Find as: auto"] {
-        act_on(&mut session, SearchAct::FindAs);
-        assert_eq!(label(&session), expected);
+    let lit = |session: &SearchSession| -> Vec<(String, Option<bool>)> {
+        view::document(session).reading.iter().map(|e| (e.label.clone(), e.checked)).collect()
+    };
+    assert_eq!(
+        lit(&session),
+        [("Auto".into(), Some(true)), ("Words".into(), Some(false)), ("Sentence".into(), Some(false))]
+    );
+    for (reading, expected) in [(FindAs::Words, "Words"), (FindAs::Sentence, "Sentence"), (FindAs::Auto, "Auto")] {
+        act_on(&mut session, SearchAct::FindAs(reading));
+        let on: Vec<_> = lit(&session).into_iter().filter(|(_, c)| *c == Some(true)).map(|(l, _)| l).collect();
+        assert_eq!(on, [expected], "exactly the pinned reading is lit");
     }
-    act_on(&mut session, SearchAct::FindAs);
-    assert_eq!(view::document(&session).chips[0].checked, Some(true), "a pinned reading is lit");
 }
 
 #[cfg(feature = "semantic-search")]
@@ -1952,7 +1957,7 @@ fn a_words_find_with_a_built_semantic_index_also_shows_cited_passages() {
     session.st.config.search_path = dir.path().to_string_lossy().into_owned();
     session.st.config.index.semantic = true;
     session.st.index_run.docs = Some(1);
-    act_on(&mut session, SearchAct::FindAs); // pin "words": the text is searched as typed
+    act_on(&mut session, SearchAct::FindAs(super::find::FindAs::Words)); // pin "words": the text is searched as typed
     find_and_wait(&mut session, "shaft rotates under torque");
     assert_eq!(session.st.run.results.len(), 1, "the exact search still runs");
     let doc = view::document(&session);
@@ -1973,7 +1978,7 @@ fn a_new_find_clears_the_previous_insight() {
     session.st.config.search_path = dir.path().to_string_lossy().into_owned();
     session.st.config.index.semantic = true;
     session.st.index_run.docs = Some(1);
-    act_on(&mut session, SearchAct::FindAs); // pin "words"
+    act_on(&mut session, SearchAct::FindAs(super::find::FindAs::Words)); // pin "words"
     find_and_wait(&mut session, "shaft rotates under torque");
     assert!(view::document(&session).insight.is_some(), "the passages card is shown");
     session.st.index_run.docs = None;
@@ -2391,7 +2396,7 @@ fn passages_from_several_files_are_briefed_by_folder() {
     session.st.config.search_path = dir.path().to_string_lossy().into_owned();
     session.st.config.index.semantic = true;
     session.st.index_run.docs = Some(3);
-    act_on(&mut session, SearchAct::FindAs);
+    act_on(&mut session, SearchAct::FindAs(super::find::FindAs::Words));
     find_and_wait(&mut session, "shaft torque");
     let doc = view::document(&session);
     let texts: Vec<String> = insight_items(&doc).iter().filter_map(DockItem::plain_text).map(|t| t.to_string()).collect();
@@ -2892,4 +2897,114 @@ fn clicking_the_suggestions_badge_opens_the_pills() {
         gui_frame(&mut gui, &s, Vec::new());
     }
     assert!(gui.target_labels().contains(&pill), "the badge did not open the pills: {:?}", gui.target_labels());
+}
+
+/// Clicks the control the page labelled `label` (press and release, then a few settling frames); returns what the two
+/// click frames reported.
+#[cfg(feature = "gpu-viewer")]
+fn click_label(gui: &mut crate::gpu_viewer::gui::Gui, s: &SearchSession, label: &str) -> Vec<crate::gpu_viewer::menu::Outcome> {
+    let (x, y) = gui.find_target(label).unwrap_or_else(|| panic!("no control {label:?}: {:?}", gui.target_labels()));
+    let at = egui::pos2(x as f32, y as f32);
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let mut out = gui_frame(gui, s, vec![egui::Event::PointerMoved(at), button(true)]);
+    out.extend(gui_frame(gui, s, vec![button(false)]));
+    for _ in 0..3 {
+        gui_frame(gui, s, Vec::new());
+    }
+    out
+}
+
+/// Before the first run the page is the spotlight start page; a search that has run replaces it with the stats strip
+/// and the result cards.
+#[test]
+fn the_start_page_shows_only_before_the_first_run() {
+    let idle = SearchSession::in_memory();
+    assert!(view::document(&idle).sidebar.as_ref().expect("a Search sidebar").idle);
+    let ran = with_results();
+    assert!(!view::document(&ran).sidebar.as_ref().expect("a Search sidebar").idle);
+}
+
+#[cfg(feature = "gpu-viewer")]
+#[test]
+fn the_idle_page_offers_the_cards_and_the_finished_page_the_result_feed() {
+    use crate::gpu_viewer::gui::Gui;
+    let mut gui = Gui::new();
+    let idle = SearchSession::in_memory();
+    for _ in 0..4 {
+        gui_frame(&mut gui, &idle, Vec::new());
+    }
+    let labels = gui.target_labels();
+    assert!(labels.iter().any(|l| l == "Save current settings"), "idle cards missing: {labels:?}");
+    assert!(!labels.iter().any(|l| l.starts_with("row ")), "result cards on the start page: {labels:?}");
+
+    let ran = with_results();
+    let mut gui = Gui::new();
+    for _ in 0..4 {
+        gui_frame(&mut gui, &ran, Vec::new());
+    }
+    let labels = gui.target_labels();
+    assert!(!labels.iter().any(|l| l == "Save current settings"), "idle cards after a run: {labels:?}");
+    assert!(labels.iter().any(|l| l.starts_with("row ")), "no result cards: {labels:?}");
+}
+
+/// The run capsule names every file still being read (the hard progress requirement) and carries Stop.
+#[cfg(feature = "gpu-viewer")]
+#[test]
+fn the_run_capsule_lists_every_in_flight_file_and_stops_the_run() {
+    use crate::gpu_viewer::{controller::UiAction, gui::Gui, menu::Outcome};
+    let mut s = SearchSession::in_memory();
+    s.st.config.search_path = "/w".into();
+    s.state_mut_for_snapshot();
+    let doc = view::document(&s);
+    let active = doc.progress.as_ref().expect("a running search has progress").active.clone();
+    assert_eq!(active.len(), 3);
+    let mut gui = Gui::new();
+    for _ in 0..4 {
+        gui_frame(&mut gui, &s, Vec::new());
+    }
+    let labels = gui.target_labels();
+    for (name, _) in &active {
+        assert!(labels.contains(&format!("in flight {name}")), "{name} missing: {labels:?}");
+    }
+    let out = click_label(&mut gui, &s, "Stop");
+    assert!(
+        out.iter().any(|o| matches!(o, Outcome::Action(UiAction::Editor(EditorAction::Search(SearchAct::Cancel))))),
+        "{out:?}"
+    );
+}
+
+/// A facet menu lists its options and picking one reports that option's action.
+#[cfg(feature = "gpu-viewer")]
+#[test]
+fn a_facet_menu_narrows_the_results_through_its_option() {
+    use crate::gpu_viewer::{gui::Gui, menu::Outcome};
+    let s = with_results();
+    let doc = view::document(&s);
+    let section = &doc.sidebar.as_ref().unwrap().narrow.as_ref().expect("narrowing offered").sections[0];
+    let option = section.options[0].clone();
+    let mut gui = Gui::new();
+    for _ in 0..4 {
+        gui_frame(&mut gui, &s, Vec::new());
+    }
+    // The menu is closed: its options are not drawn until the facet is opened.
+    assert!(!gui.target_labels().contains(&option.label));
+    let facet = gui.target_labels().into_iter().find(|l| l.eq_ignore_ascii_case(&section.title)).expect("the facet button");
+    click_label(&mut gui, &s, &facet);
+    let out = click_label(&mut gui, &s, &option.label);
+    assert!(out.iter().any(|o| matches!(o, Outcome::Action(a) if *a == option.action)), "{out:?}");
+}
+
+/// Each result carries up to two matching lines, with the matched words marked.
+#[test]
+fn result_cards_carry_the_matching_lines_with_their_marks() {
+    let mut s = with_results();
+    s.st.config.filters_text = "bolt".into();
+    let doc = view::document(&s);
+    let row = doc.table.rows.iter().find(|r| !r.snippets.is_empty()).expect("a row with snippets");
+    assert!(row.snippets.len() <= 2);
+    let snippet = &row.snippets[0];
+    assert!(!snippet.marks.is_empty(), "no marks in {snippet:?}");
+    for &(a, b) in &snippet.marks {
+        assert_eq!(snippet.text[a..b].to_lowercase(), "bolt");
+    }
 }

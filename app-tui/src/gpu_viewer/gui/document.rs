@@ -5,6 +5,7 @@
 //! by `page_layout`: a card dragged by its grip to a side of the room goes there and the other makes room, the
 //! splitter between them sets their shares, and both are kept between sessions (`PageLayout` in the display settings).
 mod rail;
+mod search;
 mod stackup;
 use super::{
     page_layout,
@@ -30,8 +31,7 @@ use egui::{
 const ROW_H: f32 = 42.0;
 /// Height reserved for the page's bottom status strip.
 const RIBBON_H: f32 = 32.0;
-/// A page window shorter than this drops the header's eyebrow and subtitle so the cards keep the room.
-const SHORT_PAGE_H: f32 = 720.0;/// Below this width the bar's inputs stack.
+/// Below this width the bar's inputs stack.
 const BAR_STACK: f32 = 560.0;
 /// Width of the "N suggestions" badge in a Find-style input.
 const SUGGEST_BADGE_W: f32 = 122.0;
@@ -89,6 +89,8 @@ pub(super) struct DocState {
     room: Option<Rect>,
     /// The extra inputs drawn last frame: one that appears empty takes the keyboard.
     extra_seen: Vec<u8>,
+    /// The Search page's look (rounder cards, pill buttons) is being drawn: shared helpers follow it.
+    modern: bool,
 }
 
 fn card_frame(p: &Palette) -> egui::Frame {
@@ -235,6 +237,7 @@ impl Gui {
             return;
         }
         let search_shell = doc.sidebar.is_some();
+        self.doc.modern = search_shell;
         if search_shell {
             ui.painter().rect_filled(area, 0.0, p.bg);
         }
@@ -265,6 +268,13 @@ impl Gui {
         if doc.modal.is_some() {
             self.doc.open = None;
         }
+        if search_shell {
+            self.search_page(ui, area, inner, doc, p, out, hint);
+            if let Some(m) = &doc.modal {
+                self.modal(ui.ctx(), m, p, out);
+            }
+            return;
+        }
         ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("document"), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("document-page")
@@ -272,67 +282,25 @@ impl Gui {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
                     if let Some(header) = &doc.header {
-                        // A short window gives the space to the results: no eyebrow or subtitle, a smaller title.
-                        let short = search_shell && area.height() < SHORT_PAGE_H;
-                        ui.add_space(if short { 4.0 } else if search_shell { 16.0 } else { 8.0 });
-                        let compact = search_shell && ui.available_width() < 680.0;
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                if !short {
-                                    ui.label(
-                                        RichText::new(&header.eyebrow)
-                                            .small()
-                                            .strong()
-                                            .color(p.accent),
-                                    );
-                                }
-                                ui.label(
-                                    RichText::new(&header.title)
-                                        .size(if short { 22.0 } else { 27.0 })
-                                        .strong()
-                                        .color(p.text),
-                                );
-                                if !short {
-                                    ui.label(RichText::new(&header.subtitle).size(12.5).color(p.dim));
-                                }
-                            });
-                            if search_shell && !compact {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    self.sidebar_toggle(ui, p);
-                                    self.panel_buttons(ui, &doc.panels, p, out, hint);
-                                });
-                            }
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(&header.eyebrow)
+                                    .small()
+                                    .strong()
+                                    .color(p.accent),
+                            );
+                            ui.label(RichText::new(&header.title).size(27.0).strong().color(p.text));
+                            ui.label(RichText::new(&header.subtitle).size(12.5).color(p.dim));
                         });
-                        if compact {
-                            ui.horizontal_wrapped(|ui| {
-                                self.panel_buttons(ui, &doc.panels, p, out, hint);
-                                self.sidebar_toggle(ui, p);
-                            });
-                        }
-                        ui.add_space(if search_shell { 8.0 } else { 4.0 });
+                        ui.add_space(4.0);
                     }
                     self.search_bar(ui, doc, p, out, hint);
                     if let Some(n) = &doc.notice {
-                        let col = tone_fill(p, n.tone);
-                        egui::Frame::new()
-                            .fill(with_alpha(col, 30))
-                            .stroke(Stroke::new(1.0, with_alpha(col, 120)))
-                            .corner_radius(CornerRadius::same(10))
-                            .inner_margin(Margin::symmetric(12, 8))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(RichText::new(&n.text).color(p.text));
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        for e in n.actions.iter().rev() {
-                                            self.doc_button(ui, e, p, out, hint, false);
-                                        }
-                                    });
-                                });
-                            });
+                        self.notice_banner(ui, n, p, 10, out, hint);
                     }
                     if let Some(pr) = &doc.progress {
-                        self.progress_card(ui, pr, p, search_shell, out, hint);
+                        self.progress_card(ui, pr, p, out, hint);
                     } else if !doc.stats.is_empty()
                         && ui.available_width() >= BAR_STACK
                         && ui.available_height() >= 520.0
@@ -398,7 +366,7 @@ impl Gui {
                     self.doc.shown = self.doc.live.unwrap_or(self.doc.layout);
                     self.doc.room = Some(rest);
                     let split = page_layout::split(rest, self.doc.shown, doc.detail.is_some());
-                    self.doc.movable = !search_shell && split.detail.is_some();
+                    self.doc.movable = split.detail.is_some();
                     if !self.doc.movable {
                         self.doc.dragging = None;
                     }
@@ -442,6 +410,44 @@ impl Gui {
         });
         if let Some(m) = &doc.modal {
             self.modal(ui.ctx(), m, p, out);
+        }
+    }
+
+    /// A banner over the page with its actions (the fast index is out of date: Update / Not now).
+    fn notice_banner(
+        &mut self,
+        ui: &mut egui::Ui,
+        n: &crate::gpu_viewer::ui::DocNotice,
+        p: &Palette,
+        radius: u8,
+        out: &mut Vec<Outcome>,
+        hint: &mut Option<String>,
+    ) {
+        let col = tone_fill(p, n.tone);
+        egui::Frame::new()
+            .fill(with_alpha(col, 30))
+            .stroke(Stroke::new(1.0, with_alpha(col, 120)))
+            .corner_radius(CornerRadius::same(radius))
+            .inner_margin(Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&n.text).color(p.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        for e in n.actions.iter().rev() {
+                            self.doc_button(ui, e, p, out, hint, false);
+                        }
+                    });
+                });
+            });
+    }
+
+    /// The frame of a page card: the Search page's rounder, softer one, or the classic one.
+    fn page_card(&self, p: &Palette) -> egui::Frame {
+        if self.doc.modern {
+            search::card(p, 18, 14)
+        } else {
+            card_frame(p)
         }
     }
 
@@ -627,7 +633,7 @@ impl Gui {
         body: impl FnOnce(&mut Gui, &mut egui::Ui),
     ) {
         let screen = ctx.content_rect();
-        let focus = !key.starts_with("help:");
+        let focus = !(key.starts_with("help:") || key.starts_with("drop:"));
         let at = Pos2::new(
             anchor
                 .left()
@@ -796,25 +802,6 @@ impl Gui {
                     });
             });
         ui.add_space(8.0);
-    }
-
-    fn sidebar_toggle(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        let label = if self.search_sidebar_visible {
-            "Hide sidebar"
-        } else {
-            "Show sidebar"
-        };
-        let response = ui.add(
-            egui::Button::new(RichText::new(label).size(12.0).strong().color(p.text))
-                .fill(p.raised)
-                .stroke(Stroke::new(1.0, p.line))
-                .corner_radius(CornerRadius::same(8))
-                .min_size(Vec2::new(0.0, 34.0)),
-        );
-        self.targets.push((label.into(), response.rect));
-        if response.clicked() {
-            self.search_sidebar_visible = !self.search_sidebar_visible;
-        }
     }
 
     fn panel_item(
@@ -1230,9 +1217,10 @@ impl Gui {
                     p.line
                 },
             );
+            let radius = if self.doc.modern { 17 } else { 8 };
             ui.painter().rect(
                 rect,
-                CornerRadius::same(8),
+                CornerRadius::same(radius),
                 fill,
                 stroke,
                 egui::StrokeKind::Inside,
@@ -1241,7 +1229,7 @@ impl Gui {
                 super::panels::perimeter_progress(
                     ui.painter(),
                     rect.shrink(1.0),
-                    8.0,
+                    radius as f32,
                     fraction,
                     p.accent,
                     2.0,
@@ -1255,6 +1243,7 @@ impl Gui {
                 "Options" => "settings",
                 "Index" => "index",
                 "Report" => "report",
+                "Projects" => "projects",
                 _ => "",
             };
             super::panels::search_icon(ui, icon, glyph, if open { p.accent } else { p.dim });
@@ -1536,6 +1525,25 @@ impl Gui {
         out: &mut Vec<Outcome>,
         hint: &mut Option<String>,
     ) {
+        self.text_box_with(ui, input, width, height, 0.0, p, out, hint);
+    }
+
+    /// `text_box` with `inset_left` points kept free at the left end (for an icon the caller draws there). A box
+    /// 48 points or taller is the Search page's big one: larger text and corners. Returns the box's rectangle.
+    #[allow(clippy::too_many_arguments)]
+    fn text_box_with(
+        &mut self,
+        ui: &mut egui::Ui,
+        input: &DocInput,
+        width: f32,
+        height: f32,
+        inset_left: f32,
+        p: &Palette,
+        out: &mut Vec<Outcome>,
+        hint: &mut Option<String>,
+    ) -> Rect {
+        let big = height >= 48.0;
+        let radius = if big { 16 } else if self.doc.modern { 12 } else { 8 };
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let bg = ui.painter().add(Shape::Noop);
         let trailing_w = input
@@ -1545,18 +1553,19 @@ impl Gui {
         // The suggestions badge (drawn by `suggestion_pills`) takes the input's right end.
         let badge_w = if input.suggest && !input.choices.is_empty() { SUGGEST_BADGE_W + 4.0 } else { 0.0 };
         let edit_rect = Rect::from_min_max(
-            rect.min + Vec2::new(10.0, 0.0),
+            rect.min + Vec2::new(10.0 + inset_left, 0.0),
             Pos2::new(rect.right() - 8.0 - trailing_w - badge_w, rect.bottom()),
         );
         let mut text = input.text.clone();
         let id = Id::new(("doc-input", input.id));
-        let r = ui.put(
-            edit_rect,
+        // A child at the rectangle, not `ui.put`: put moves a horizontal layout's cursor back to the edit's right end,
+        // which would place what follows over the box's own right end (the badge).
+        let r = ui.new_child(UiBuilder::new().max_rect(edit_rect).layout(Layout::centered_and_justified(egui::Direction::TopDown))).add(
             egui::TextEdit::singleline(&mut text)
                 .id(id)
                 .frame(egui::Frame::NONE)
                 .hint_text(RichText::new(&input.hint).color(p.dim.gamma_multiply(0.85)))
-                .font(FontId::proportional(14.0))
+                .font(FontId::proportional(if big { 18.0 } else { 14.0 }))
                 .vertical_align(Align::Center)
                 .desired_width(edit_rect.width()),
         );
@@ -1572,10 +1581,10 @@ impl Gui {
             Stroke::new(1.0, p.line)
         };
         let mut shapes = vec![
-            Shape::rect_filled(rect, CornerRadius::same(8), p.raised),
+            Shape::rect_filled(rect, CornerRadius::same(radius), p.raised),
             Shape::rect_stroke(
                 rect,
-                CornerRadius::same(8),
+                CornerRadius::same(radius),
                 stroke,
                 egui::StrokeKind::Inside,
             ),
@@ -1585,7 +1594,7 @@ impl Gui {
                 0,
                 Shape::rect_filled(
                     rect.expand(3.0),
-                    CornerRadius::same(11),
+                    CornerRadius::same(radius + 3),
                     with_alpha(p.accent, 36),
                 ),
             );
@@ -1606,8 +1615,7 @@ impl Gui {
                 Pos2::new(rect.right() - 4.0 - trailing_w, rect.top() + 4.0),
                 Vec2::new(trailing_w, rect.height() - 8.0),
             );
-            let resp = ui.put(
-                br,
+            let resp = ui.new_child(UiBuilder::new().max_rect(br).layout(Layout::centered_and_justified(egui::Direction::TopDown))).add(
                 egui::Button::new(RichText::new(&e.label).size(12.5))
                     .corner_radius(CornerRadius::same(6))
                     .fill(p.panel),
@@ -1615,6 +1623,7 @@ impl Gui {
             self.targets.push((e.label.clone(), br));
             self.entry_click(&resp, e, out, hint);
         }
+        rect
     }
 
     /// A button for an entry; `primary` is filled with the accent colour.
@@ -1833,11 +1842,9 @@ impl Gui {
         ui: &mut egui::Ui,
         pr: &DocProgress,
         p: &Palette,
-        search_shell: bool,
         out: &mut Vec<Outcome>,
         hint: &mut Option<String>,
     ) {
-        let running = pr.cancel.is_some();
         let fill = with_alpha(p.panel, 238);
         let line = p.line;
         let text = p.text;
@@ -1846,7 +1853,7 @@ impl Gui {
         let response = egui::Frame::new()
             .fill(fill)
             .stroke(Stroke::new(1.0, line))
-            .corner_radius(CornerRadius::same(if search_shell { 10 } else { 12 }))
+            .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::symmetric(15, 10))
             .shadow(egui::Shadow {
                 offset: [0, 2],
@@ -1856,93 +1863,45 @@ impl Gui {
             })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                if search_shell && ui.available_width() < 680.0 {
-                    ui.horizontal(|ui| {
-                        let badge = if running { "◌" } else { "✓" };
-                        ui.label(RichText::new(badge).strong().color(if running {
-                            accent
-                        } else {
-                            p.good
-                        }));
-                        ui.label(RichText::new(&pr.headline).strong().size(13.5).color(text));
-                        if let Some(c) = &pr.cancel {
-                            self.doc_button(ui, c, p, out, hint, false);
-                        }
-                    });
-                    if !pr.detail.is_empty() {
-                        ui.label(RichText::new(&pr.detail).small().color(dim));
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        for (label, value) in &pr.metrics {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(value).strong().size(13.0).color(text));
-                                ui.label(RichText::new(label.to_lowercase()).size(9.0).color(dim));
-                            });
-                        }
-                    });
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                if search_shell {
-                                    let badge = if running { "◌" } else { "✓" };
-                                    ui.label(RichText::new(badge).strong().color(if running {
-                                        accent
-                                    } else {
-                                        p.good
-                                    }));
-                                }
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&pr.headline).strong().size(13.5).color(text));
+                            if let Some(c) = &pr.cancel {
+                                self.doc_button(ui, c, p, out, hint, false);
+                            }
+                            if let Some(f) = pr.fraction {
                                 ui.label(
-                                    RichText::new(&pr.headline).strong().size(13.5).color(text),
+                                    RichText::new(format!("{:.0}%", f * 100.0))
+                                        .monospace()
+                                        .color(accent),
                                 );
-                                if let Some(c) = &pr.cancel {
-                                    self.doc_button(ui, c, p, out, hint, false);
-                                }
-                                if !search_shell {
-                                    if let Some(f) = pr.fraction {
-                                        ui.label(
-                                            RichText::new(format!("{:.0}%", f * 100.0))
-                                                .monospace()
-                                                .color(accent),
-                                        );
-                                    }
-                                }
-                            });
-                            if !pr.detail.is_empty() {
-                                ui.label(RichText::new(&pr.detail).small().color(dim));
                             }
                         });
-                        if !pr.metrics.is_empty() {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                for (label, value) in pr.metrics.iter().rev() {
-                                    ui.horizontal(|ui| {
-                                        ui.label(
-                                            RichText::new(value).strong().size(14.0).color(text),
-                                        );
-                                        ui.label(
-                                            RichText::new(label.to_lowercase())
-                                                .size(9.5)
-                                                .color(dim),
-                                        );
-                                    });
-                                    if search_shell {
-                                        ui.add_space(10.0);
-                                    } else {
-                                        ui.add_space(18.0);
-                                    }
-                                }
-                            });
+                        if !pr.detail.is_empty() {
+                            ui.label(RichText::new(&pr.detail).small().color(dim));
                         }
                     });
-                }
+                    if !pr.metrics.is_empty() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            for (label, value) in pr.metrics.iter().rev() {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(value).strong().size(14.0).color(text));
+                                    ui.label(
+                                        RichText::new(label.to_lowercase()).size(9.5).color(dim),
+                                    );
+                                });
+                                ui.add_space(18.0);
+                            }
+                        });
+                    }
+                });
                 for (name, status) in pr.active.iter().take(4) {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new().size(10.0).color(accent));
                         ui.add(
-                            egui::Label::new(
-                                RichText::new(name).monospace().size(11.5).color(text),
-                            )
-                            .truncate(),
+                            egui::Label::new(RichText::new(name).monospace().size(11.5).color(text))
+                                .truncate(),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(RichText::new(status).small().color(dim))
@@ -1966,21 +1925,14 @@ impl Gui {
             .map(|pair| pair[0].distance(pair[1]))
             .collect();
         let perimeter: f32 = lengths.iter().sum();
-        let perimeter_progress = !search_shell || running;
-        if perimeter_progress {
-            painter.add(Shape::line(points.clone(), Stroke::new(2.0, track)));
-        }
-        let (start, length) = if !perimeter_progress {
-            (0.0, 0.0)
-        } else {
-            match pr.fraction {
-                Some(f) => (0.0, perimeter * f.clamp(0.0, 1.0)),
-                None => {
-                    let t = ui.input(|i| i.time) as f32;
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(33));
-                    (perimeter * (t * 0.18).fract(), perimeter * 0.18)
-                }
+        painter.add(Shape::line(points.clone(), Stroke::new(2.0, track)));
+        let (start, length) = match pr.fraction {
+            Some(f) => (0.0, perimeter * f.clamp(0.0, 1.0)),
+            None => {
+                let t = ui.input(|i| i.time) as f32;
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(33));
+                (perimeter * (t * 0.18).fract(), perimeter * 0.18)
             }
         };
         if length > 0.0 {
@@ -2003,6 +1955,35 @@ impl Gui {
                 skip = 0.0;
             }
             painter.add(Shape::line(segment, Stroke::new(2.5, accent)));
+        }
+    }
+
+    /// The table's active narrowing as removable pills (as many as fit `room`); a click takes one back.
+    fn table_chips(&mut self, ui: &mut egui::Ui, t: &DocTable, mut room: f32, p: &Palette, out: &mut Vec<Outcome>) {
+        for chip in &t.chips {
+            let galley = ui.painter().layout_no_wrap(chip.label.clone(), FontId::proportional(11.0), p.accent);
+            let w = galley.size().x + 30.0;
+            if w > room {
+                break;
+            }
+            room -= w + ui.spacing().item_spacing.x;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(11),
+                with_alpha(p.accent, if resp.hovered() { 40 } else { 26 }),
+                Stroke::new(1.0, with_alpha(p.accent, 110)),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().galley(Pos2::new(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, p.accent);
+            let x = Pos2::new(rect.right() - 11.0, rect.center().y);
+            let cross = Stroke::new(1.3, p.accent);
+            ui.painter().line_segment([x + Vec2::new(-2.5, -2.5), x + Vec2::new(2.5, 2.5)], cross);
+            ui.painter().line_segment([x + Vec2::new(-2.5, 2.5), x + Vec2::new(2.5, -2.5)], cross);
+            self.targets.push((format!("Remove filter {}", chip.label), rect));
+            if resp.on_hover_text("Remove this choice").clicked() {
+                out.push(Outcome::Action(chip.remove));
+            }
         }
     }
 
@@ -2040,34 +2021,9 @@ impl Gui {
                         // Fixed before the chips take room, so the filter keeps its width with or without them.
                         let filter_w = (ui.available_width() * 0.55).clamp(120.0, 260.0);
                         if !t.chips.is_empty() {
-                            let mut room = ui.available_width() - if t.filter.is_some() { filter_w + 16.0 } else { 0.0 };
                             ui.add_space(8.0);
-                            room -= 8.0;
-                            for chip in &t.chips {
-                                let galley = ui.painter().layout_no_wrap(chip.label.clone(), FontId::proportional(11.0), p.accent);
-                                let w = galley.size().x + 30.0;
-                                if w > room {
-                                    break;
-                                }
-                                room -= w + ui.spacing().item_spacing.x;
-                                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
-                                ui.painter().rect(
-                                    rect,
-                                    CornerRadius::same(11),
-                                    with_alpha(p.accent, if resp.hovered() { 40 } else { 26 }),
-                                    Stroke::new(1.0, with_alpha(p.accent, 110)),
-                                    egui::StrokeKind::Inside,
-                                );
-                                ui.painter().galley(Pos2::new(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, p.accent);
-                                let x = Pos2::new(rect.right() - 11.0, rect.center().y);
-                                let cross = Stroke::new(1.3, p.accent);
-                                ui.painter().line_segment([x + Vec2::new(-2.5, -2.5), x + Vec2::new(2.5, 2.5)], cross);
-                                ui.painter().line_segment([x + Vec2::new(-2.5, 2.5), x + Vec2::new(2.5, -2.5)], cross);
-                                self.targets.push((format!("Remove filter {}", chip.label), rect));
-                                if resp.on_hover_text("Remove this choice").clicked() {
-                                    out.push(Outcome::Action(chip.remove));
-                                }
-                            }
+                            let room = ui.available_width() - if t.filter.is_some() { filter_w + 16.0 } else { 0.0 } - 8.0;
+                            self.table_chips(ui, t, room, p, out);
                         }
                         if let Some(f) = &t.filter {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2192,31 +2148,7 @@ impl Gui {
                 Pos2::new(full.right(), full.bottom() - 2.0),
             );
             if t.rows.is_empty() {
-                let painter = ui.painter_at(body);
-                let c = body.center() - Vec2::new(0.0, 12.0);
-                painter.circle_stroke(
-                    c - Vec2::new(0.0, 28.0),
-                    16.0,
-                    Stroke::new(2.0, with_alpha(p.accent, 120)),
-                );
-                painter.line_segment(
-                    [c - Vec2::new(-11.0, 17.0), c - Vec2::new(-20.0, 8.0)],
-                    Stroke::new(2.5, with_alpha(p.accent, 120)),
-                );
-                painter.text(
-                    c + Vec2::new(0.0, 6.0),
-                    Align2::CENTER_CENTER,
-                    &t.empty_title,
-                    FontId::proportional(15.0),
-                    p.text,
-                );
-                let g = painter.layout(
-                    t.empty_body.clone(),
-                    FontId::proportional(12.5),
-                    p.dim,
-                    (body.width() - 60.0).clamp(100.0, 420.0),
-                );
-                painter.galley(Pos2::new(c.x - g.size().x / 2.0, c.y + 18.0), g, p.dim);
+                empty_state(ui, body, &t.empty_title, &t.empty_body, p);
                 return;
             }
             let selected = t.rows.iter().position(|r| r.selected);
@@ -2489,7 +2421,7 @@ impl Gui {
         hint: &mut Option<String>,
     ) {
         let outer = ui.available_rect_before_wrap();
-        card_frame(p).show(ui, |ui| {
+        self.page_card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
             // The frame's margins are outside this height: fill the rectangle, not more.
             ui.set_height((outer.height() - 28.0).max(0.0));
@@ -2672,6 +2604,20 @@ impl Gui {
                 });
         });
     }
+}
+
+/// The page's empty card body: a magnifier, a title and a line of advice, centred in `body`.
+fn empty_state(ui: &egui::Ui, body: Rect, title: &str, text: &str, p: &Palette) {
+    let painter = ui.painter_at(body);
+    let c = body.center() - Vec2::new(0.0, 12.0);
+    painter.circle_stroke(c - Vec2::new(0.0, 28.0), 16.0, Stroke::new(2.0, with_alpha(p.accent, 120)));
+    painter.line_segment(
+        [c - Vec2::new(-11.0, 17.0), c - Vec2::new(-20.0, 8.0)],
+        Stroke::new(2.5, with_alpha(p.accent, 120)),
+    );
+    painter.text(c + Vec2::new(0.0, 6.0), Align2::CENTER_CENTER, title, FontId::proportional(15.0), p.text);
+    let g = painter.layout(text.to_string(), FontId::proportional(12.5), p.dim, (body.width() - 60.0).clamp(100.0, 420.0));
+    painter.galley(Pos2::new(c.x - g.size().x / 2.0, c.y + 18.0), g, p.dim);
 }
 
 /// A relevance cell ("82%") as a fraction, for the bar; `None` for any other cell.

@@ -73,7 +73,7 @@ fn cross(m: &BushingModel, l: &fe::Layout) -> Sketch {
         Dim::Linear { a: [0.0, h], b: [e, h], horizontal: true, side: 1, tier: 0, text: format!("e {e:.3} \u{b7} e/D {:.3}", out.ed_actual), ink: Ink::Thin },
         Dim::Linear { a: [0.0, h], b: [len, h], horizontal: true, side: 1, tier: 1, text: format!("{len:.3}"), ink: Ink::Thin },
         Dim::Linear { a: [len, 0.0], b: [len, h], horizontal: false, side: 1, tier: 0, text: format!("{h:.3}"), ink: Ink::Thin },
-        Dim::Leader { at: [e + a * 0.7071, c[1] + a * 0.7071], text: format!("{} bore", dia(d)), ink: Ink::Thin },
+        Dim::Leader { at: [e + a * std::f64::consts::FRAC_1_SQRT_2, c[1] + a * std::f64::consts::FRAC_1_SQRT_2], text: format!("{} bore", dia(d)), ink: Ink::Thin },
         Dim::Leader { at: [e + ri, c[1] - 0.25 * ri], text: format!("P {:.0} lbf", m.load), ink: Ink::Load },
         Dim::Note { at: [0.0, 0.2 * h], text: "free edge".into(), ink: Ink::Thin },
     ];

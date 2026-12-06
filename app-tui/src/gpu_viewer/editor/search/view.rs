@@ -14,7 +14,7 @@ use crate::gpu_viewer::{
     menu::{Entry, Item, Menu},
     ui::{
         CardRow, DocColumn, DocDetail, DocHelp, DocNote, DocSignal, DocInput, DocMatchNavigation, DocModal, DocNotice,
-        DocChip, DocInsight, DocNarrow, DocNarrowOption, DocNarrowSection, DocPanel, DocProgress, DocRibbon, DocRow, DocSidebar, DocSidebarRecent, DocTable, DocText, DockItem,
+        DocChip, DocInsight, DocPreset, DocSnippet, DocNarrow, DocNarrowOption, DocNarrowSection, DocPanel, DocProgress, DocRibbon, DocRow, DocSidebar, DocSidebarRecent, DocTable, DocText, DockItem,
         Document, HelpRow, HelpSection, RibbonTab, TreeNode, ValueCard,
     },
 };
@@ -692,14 +692,7 @@ pub(super) fn document(s: &SearchSession) -> Document {
     if run.last_report_path.is_some() {
         buttons.push(report_entry(s));
     }
-    let mut chips = vec![Entry::new(
-        s.find_as.label(),
-        "How Find reads what you typed: auto picks words or a sentence; click to pin one",
-        act(SearchAct::FindAs),
-    )
-    .checked(s.find_as != super::find::FindAs::Auto)];
-    chips.extend(match_mode_chips(s));
-    chips.push(exclude_chip(s));
+    let mut chips = vec![exclude_chip(s)];
     chips.push(switch(s, "Regex", 6));
     chips.push(switch(s, "Whole word", 7));
     chips.push(switch(s, "Hidden files", 11));
@@ -876,17 +869,23 @@ pub(super) fn document(s: &SearchSession) -> Document {
         index_name: file_name(s.st.config.search_path.trim()).to_string(),
         index_detail,
         narrow: narrow_block(s),
-        index_action: (!ix.is_building && !s.st.config.search_path.trim().is_empty()).then(|| {
-            e(
-                if ix.docs.is_some() {
-                    "Build / update index"
-                } else {
-                    "Build index"
-                },
-                "",
-                SearchAct::BuildIndex,
-            )
-        }),
+        idle: s.st.run.started.is_none(),
+        presets: s
+            .st
+            .saved_presets
+            .iter()
+            .enumerate()
+            .map(|(k, p)| DocPreset {
+                label: p.name.clone(),
+                apply: act(SearchAct::ApplyPreset(k)),
+                delete: act(SearchAct::DeletePreset(k)),
+            })
+            .collect(),
+        save_preset: act(SearchAct::SavePreset),
+        index_actions: index_actions(s),
+        also_indexed: e("+ Indexed folders", "also search every other folder that has a fast index", SearchAct::AlsoIndexedFolders),
+        index_files: ix.docs.map(|n| n as usize),
+        index_building: ix.is_building,
     };
     Document {
         precision: None,
@@ -894,14 +893,15 @@ pub(super) fn document(s: &SearchSession) -> Document {
         sidebar: Some(sidebar),
         header: Some(crate::gpu_viewer::ui::DocHeader {
             eyebrow: "ENGINEERING ARCHIVE".into(),
-            title: "Search files".into(),
-            subtitle: "Find the details you need across project documents and technical records."
-                .into(),
+            title: "Search every project file".into(),
+            subtitle: "Text, Office, PDF, archives and code. Exact results, fast on repeat.".into(),
         }),
         inputs,
         extra_inputs,
         buttons,
         chips,
+        reading: reading_entries(s),
+        matching: match_mode_entries(s),
         notice,
         progress,
         stats,
@@ -914,6 +914,36 @@ pub(super) fn document(s: &SearchSession) -> Document {
         rail: None,
         basket: None,
     }
+}
+
+/// The fast index's actions on the opening screen and in the index menu: stop while it builds, else build / update
+/// and (once built) verify content.
+fn index_actions(s: &SearchSession) -> Vec<Entry> {
+    let ix = &s.st.index_run;
+    if ix.is_building {
+        return vec![e("Stop", "Esc", SearchAct::CancelIndex)];
+    }
+    if s.st.config.search_path.trim().is_empty() {
+        return Vec::new();
+    }
+    let busy = s.st.run.is_running;
+    let mut actions = vec![when(
+        e(
+            if ix.docs.is_some() { "Update index" } else { "Build index" },
+            "",
+            SearchAct::BuildIndex,
+        ),
+        !busy,
+        "A search is running",
+    )];
+    if ix.docs.is_some() {
+        actions.push(when(
+            e("Verify content", "", SearchAct::VerifyIndexContent),
+            !busy,
+            "A search is running",
+        ));
+    }
+    actions
 }
 
 /// The bottom strip: the semantic index state, the size of the result, and a PDF warning for the selected file.
@@ -1072,15 +1102,16 @@ fn output_input(s: &SearchSession) -> DocInput {
     }
 }
 
-fn match_mode_chips(s: &SearchSession) -> Vec<Entry> {
-    // One chip that names the mode; a click moves to the next one.
-    let label = match s.st.config.match_mode {
-        MatchMode::AnyLine => "Match: any line".to_string(),
-        MatchMode::AllInFile => "Match: all in file".to_string(),
-        MatchMode::Proximity => format!("Match: within {} lines", s.st.config.proximity_lines),
-    };
-    vec![Entry::new(label, "", act(SearchAct::Step(4)))
-        .checked(s.st.config.match_mode != MatchMode::AnyLine)]
+/// The three readings of the Find text as one segmented choice.
+fn reading_entries(s: &SearchSession) -> Vec<Entry> {
+    super::find::FindAs::ALL
+        .iter()
+        .map(|&reading| {
+            // The explanation rides in the shortcut slot, which the hover text shows in brackets.
+            Entry::new(reading.label(), reading.hint(), act(SearchAct::FindAs(reading)))
+                .checked(s.find_as == reading)
+        })
+        .collect()
 }
 
 fn run_progress(s: &SearchSession) -> DocProgress {
@@ -1187,6 +1218,8 @@ fn table(s: &SearchSession) -> DocTable {
         sorted: (s.sort.0 == key).then_some(s.sort.1),
     };
     let root = narrow::root_of(&s.st.config.search_path);
+    // Built on first use only: a frame served from the row cache never compiles the matcher.
+    let explainer = std::cell::OnceCell::new();
     let cached = {
         let mut cache = s.rows_cache.borrow_mut();
         cache.as_mut().and_then(|c| {
@@ -1194,7 +1227,7 @@ fn table(s: &SearchSession) -> DocTable {
                 let shown = s.shown();
                 for i in c.result_count..run.results.len() {
                     if shown(i) {
-                        std::sync::Arc::make_mut(&mut c.rows).push(result_row(s, i, false, &root));
+                        std::sync::Arc::make_mut(&mut c.rows).push(result_row(s, i, false, &root, &explainer));
                         c.order.push(i);
                     }
                 }
@@ -1220,7 +1253,7 @@ fn table(s: &SearchSession) -> DocTable {
         let current = s.current();
         let rows: Vec<DocRow> = order
             .iter()
-            .map(|&i| result_row(s, i, current == Some(i), &root))
+            .map(|&i| result_row(s, i, current == Some(i), &root, &explainer))
             .collect();
         let rows = std::sync::Arc::new(rows);
         *s.rows_cache.borrow_mut() = Some(RowsCache {
@@ -1298,11 +1331,18 @@ fn table(s: &SearchSession) -> DocTable {
     }
 }
 
-fn result_row(s: &SearchSession, i: usize, selected: bool, root: &str) -> DocRow {
+fn result_row(
+    s: &SearchSession,
+    i: usize,
+    selected: bool,
+    root: &str,
+    explainer: &std::cell::OnceCell<Option<search_core::explain::LineExplainer>>,
+) -> DocRow {
     #[cfg(test)]
     ROWS_BUILT.with(|n| n.set(n.get() + 1));
     let r = &s.st.run.results[i];
     let sub = narrow::folder_of(&r.full_name, root);
+    let explainer = explainer.get_or_init(|| s.line_explainer()).as_ref();
     DocRow {
         cells: vec![
             file_name(&r.full_name).to_string(),
@@ -1322,7 +1362,34 @@ fn result_row(s: &SearchSession, i: usize, selected: bool, root: &str) -> DocRow
             .map(|x| x.to_string_lossy().to_uppercase()),
         mark: None,
         cue: s.cue_of(&r.full_name),
+        snippets: r.hits.iter().take(SNIPPETS).map(|h| snippet(h, explainer)).collect(),
     }
+}
+
+/// Matching lines a result card shows under its name (the preview has all of them).
+const SNIPPETS: usize = 2;
+/// A card's matching line is cut after this many characters.
+const SNIPPET_CHARS: usize = 200;
+
+/// One matching line for a result card: trimmed, cut to `SNIPPET_CHARS` and marked the way the preview marks it.
+fn snippet(hit: &search_core::models::LineHit, explainer: Option<&search_core::explain::LineExplainer>) -> DocSnippet {
+    let line = hit.match_line.as_str();
+    let body = line.trim_start();
+    let lead = line.len() - body.len();
+    let body = body.trim_end();
+    let end = body.char_indices().nth(SNIPPET_CHARS).map_or(body.len(), |(at, _)| at);
+    let mut ranges = preview::highlight_ranges(line, &hit.matched_filters);
+    if let Some(explainer) = explainer {
+        ranges.extend(explainer.spans(line).into_iter().map(|span| (span.start, span.end)));
+    }
+    let marks = merge_ranges(ranges)
+        .into_iter()
+        .filter_map(|(a, b)| {
+            let (a, b) = (a.checked_sub(lead)?, b.checked_sub(lead)?.min(end));
+            (a < b).then_some((a, b))
+        })
+        .collect();
+    DocSnippet { line: hit.line_number, text: body[..end].to_string(), marks }
 }
 
 /// Marks matches with the matcher's own `LineExplainer`, so accent-folded,

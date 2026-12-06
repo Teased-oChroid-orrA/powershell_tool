@@ -141,10 +141,6 @@ pub struct Gui {
     pill_rect: Option<Rect>,
     /// The step the selection last belonged to (a change brings that step's tools).
     last_focus_step: Option<&'static str>,
-    /// Search navigation width in points; mirrors egui's panel state so frame layout cannot reset a drag.
-    search_sidebar_width: f32,
-    /// Search sidebar can be hidden without losing its width or recent-search state.
-    search_sidebar_visible: bool,
     /// The Search command menu currently shown in its focused modal.
     search_menu_open: Option<String>,
     /// Scroll and selection memory of a bench's page (`Authoring::document`).
@@ -203,8 +199,6 @@ impl Gui {
             now: 0.0,
             pill_rect: None,
             last_focus_step: None,
-            search_sidebar_width: 224.0,
-            search_sidebar_visible: true,
             search_menu_open: None,
             doc: document::DocState::default(),
             nav: None,
@@ -588,11 +582,6 @@ impl Gui {
         let sidebar = document.as_ref().and_then(|d| d.sidebar.as_ref());
         if is_search_page {
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, p.bg);
-            if self.search_sidebar_visible {
-                if let Some(sidebar) = sidebar {
-                    self.search_sidebar(ui, sidebar, &p, out, hint);
-                }
-            }
             if let Some(sidebar) = sidebar {
                 self.search_top_bar(ui, &menus, sidebar, &p, out, hint);
             }
@@ -663,15 +652,11 @@ impl Gui {
                     .map_or(free.top() + 8.0, |r| r.bottom() + 8.0)
                     .clamp(free.top(), free.bottom())
             };
-            self.doc.layout = if is_search_page {
-                super::display::PageLayout::default()
-            } else {
-                input.view.page_layout.unwrap_or_default()
-            };
+            self.doc.layout = input.view.page_layout.unwrap_or_default();
             let area = if is_search_page {
                 Rect::from_min_max(
-                    Pos2::new(free.left() + 34.0, top),
-                    Pos2::new(free.right() - 34.0, free.bottom() - 18.0),
+                    Pos2::new(free.left() + 12.0, top),
+                    Pos2::new(free.right() - 12.0, free.bottom() - 18.0),
                 )
             } else {
                 Rect::from_min_max(Pos2::new(free.left(), top), free.max)
