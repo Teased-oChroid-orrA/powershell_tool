@@ -145,7 +145,7 @@ Status (2026-11-30): the preload torque root is converted (`preload_root`, brack
 
 Class **A, done** (`scaling.rs`: length = bore radius, stress = housing modulus, force `E r^2`, every public entry point). Status
 (2026-11-30): the stress-scaling test now exists (`a_bushing_of_stiffer_material_under_proportionally_larger_load_has_the_same_margin`,
-moduli and load x s with lengths x 0.5..2; margin, fit pressure and capacity 1e-9; the pointwise peak is an open question, below); the
+moduli and load x s with lengths x 0.5..2; margin, fit pressure and capacity 1e-9; the pointwise pin peak 2e-8, below); the
 private `Scale` stays (its constructor is infallible after input validation, the shared one refuses unusable scales: not worth the risk
 for a three-line struct). Left open: (1) was: a scaling test for stresses;
 (2) it keeps its own private `Scale`, a third copy of the idea (see "shared `Scale`"); (3) the absolute pieces below it are
@@ -342,7 +342,7 @@ a tolerance). The earlier row of the editor-pipeline table that says the Hybrid 
   its elements than intended; it only holds the bushing body in place and is checked against `ground_leak`, so the effect is expected at
   round-off, but it should be a model length (the mesh bounding-box diagonal) once a 3D scaling probe exists.
 
-### Open question: the pointwise contact peak under a change of the stress scale (eccentric bushing, 2026-11-30)
+### The pointwise contact peak under a change of the stress scale (eccentric bushing, 2026-11-30, closed 2026-12-05)
 
 `a_bushing_of_stiffer_material_under_proportionally_larger_load_has_the_same_margin` first asserted the pin's peak pressure at 1e-9 and
 failed on ubuntu CI at (k, s) = (2, 0.145) (the size of the miss was not logged). Sweep, macOS, relative difference from the base case
@@ -361,12 +361,13 @@ failed on ubuntu CI at (k, s) = (2, 0.145) (the size of the miss was not logged)
   unit problem, and the Newton iteration, which stops at its tolerance (not at the exact solution), lands on a slightly different iterate.
 - The integrals (margin, capacity, fit pressure, torque) stay at 1e-11 or better; the pointwise peak, a Gauss-point value of a contact
   traction (`eccentric-bushing/AGENTS.md`: "pointwise values scatter"), moves by 1e-10 on macOS and by more than 1e-9 on ubuntu.
-- The ubuntu magnitude is unknown (the first run did not print it). The test therefore no longer asserts the peak: it asserts the
-  integrals at 1e-9 (they passed on all three CI platforms) and writes the peak ratio so a CI log records it. Correction (2026-12-05):
-  until then it used `eprintln!`, which libtest captures from a passing test, so no CI log held the line; it now writes to
-  `std::io::stderr()` directly. To close the question: read that line in the ubuntu log of that change or any later run; if it is below the loaded stage's Newton tolerance (`Tuning::friction`, `newton_tol` 1e-4) it is the
-  convergence tolerance and a bound of 10x that is justified; if it is larger, look for a real dependence (an iteration-count flip that
-  holds or releases an active set).
+- The ubuntu magnitude was unknown (the first run did not print it), so the test stopped asserting the peak and logged the ratio
+  instead. Correction (2026-12-05): until #424 it used `eprintln!`, which libtest captures from a passing test, so no CI log held the
+  line.
+- Closed (2026-12-05, CI of #424, run 47569461908): the peak ratio minus 1 at (2, 0.145) is +1.0e-10 on macOS, -1.1e-10 on Windows and
+  -1.7e-9 on ubuntu; the other two scalings are at most 2.2e-16. All are far below the loaded stage's Newton tolerance
+  (`Tuning::friction`, `newton_tol` 1e-4), so the miss is where the iteration stops, not a unit dependence. The test asserts the peak
+  again at 2e-8 (about 10x the worst platform) and no longer logs it.
 
 ### `fea-problem` through the real unit conversion (2026-11-30)
 
