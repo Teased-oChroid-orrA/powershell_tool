@@ -606,6 +606,7 @@ fn the_element_envelope_is_cut_with_the_element_values_on_the_cap() {
     s.do_action(SolidAction::Multi(MultiAct::EnvElement(false)));
     let nodal = s.build_scene().unwrap();
     assert!(nodal.weld.is_empty() && nodal.positions.len() < cut.positions.len());
+}
 
 fn reopen(path: &std::path::Path) -> SolidSession {
     SolidSession::new(super::read_problem(path).unwrap(), path.to_path_buf())

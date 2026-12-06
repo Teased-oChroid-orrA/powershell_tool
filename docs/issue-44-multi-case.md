@@ -164,6 +164,10 @@ to the nodal scene's, whole governing numbers, probe labels, the 3D cut with cap
 its `element`). Render check: `multicase_snapshot` now also writes `multi-element` (plate) and `multi-element-section` (3D cut),
 looked at on 2026-12-05: flat colour per element, outline intact, cap and cut surface in element colours.
 
+Full debug run before the PR (2026-12-05, macOS, `--no-fail-fast`, main at #431 merged in): `fea-core`, `fea-problem`,
+`lug-solver`, `eccentric-bushing`, `bushing-solver`, `edge-check`, `fastened-joint-solver` and `pressure-vessel-solver` together
+1658 passed, 0 failed, 99 ignored; `app-tui --lib` 1440 passed, 0 failed, 49 ignored.
+
 Not done: the Per element drawing of a 3D model shows only boundary faces (the cut face shows the inside); the packed
 transport (a second process opened with Shift-click) would draw an element scene without the weld, hence every element edge, if
 an editor scene were ever sent through it.
