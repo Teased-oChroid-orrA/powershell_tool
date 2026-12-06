@@ -121,6 +121,53 @@ Repeated after merging `main` at `c1e6c63` (head `20ca98e`): `app-tui --lib` 143
 Edge solve speed in `fea-core` / `lug-solver` and test-only changes) are covered by the PR's CI run.
 Not done: no ribbon export entry (card button and File menu only); the terminal FEA Workbench has no case-set export.
 
+## Follow-up 5: saved results, probe and cut (2026-12-05)
+The model file keeps the probe, the cut plane and line and the plotted results under a `view` key (`multi::Places`, version 1).
+A file with nothing to keep is written as before, and `Problem::from_json` passes over the key, so older files load unchanged.
+Load-case results go to `<model>.cases` beside it when Save finds them current (`fea_problem::case_store`, schema 1: a header
+with a checksum and a body; each distinct mesh once; superposed combinations added up again on load; numbers round-trip to
+the bit). Opening, loading or starting on the file brings both back without a solve. A saved set is refused with the reason,
+never adapted, when it is damaged, cut short, of a newer version, of a different model or of a changed imported mesh file. A
+node or element probe returns, and survives a re-solve, only on the same mesh (fingerprint of nodes and connectivity); a point
+probe always does. A solve and an edit of the probe, cut or plot choice mark the model as unsaved. The recovery file keeps
+the view, not the results.
+
+Also fixed: reading a changed imported mesh file again left the mesh, the single result and the case results shown as
+current, because the model names the file and not its contents.
+
+Full debug run before the PR (2026-12-05, macOS, `--no-fail-fast`, built on item 4's code at `e5f0b3b`): `fea-core`,
+`fea-problem`, `lug-solver`, `eccentric-bushing`, `bushing-solver`, `edge-check`, `fastened-joint-solver` and
+`pressure-vessel-solver` together 1658 passed, 0 failed, 99 ignored; `app-tui --lib` 1435 passed, 0 failed, 49 ignored.
+The editor UI was not looked at in a rendered window (status text only, no new layout).
+
+Not done: only load-case results are saved (not the single solve or a study); the terminal FEA Workbench drops the `view` key
+when it saves; a `.cases` file left behind by an older version of the model stays on disk and is reported as not used.
+
+## Follow-up 6: the element envelope drawn per element (2026-12-05)
+The `Per element` envelope (maximum, minimum, governing result) is drawn element by element: `Scene::colour_by_element` gives
+every element its own copies of its nodes, all carrying that element's value, so a triangle is one flat colour and the
+colour range is that of the element values (before, an element's value was spread back to its nodes and smoothed). A 2D model
+draws every element, a 3D model the faces on its boundary. `Scene::weld` names, for each vertex, the vertex it is a copy of, so
+`feature_edges` draws the model's outline and creases and not the edge of every element; it is validated and not part of the
+packed session transport (the editor draws its scenes in process). The Section tab cuts the element-coloured scene too: the cut
+face takes each vertex's value from the element it passes through (`SectionVertex::element`), the cut edges stay welded. When the
+copies would exceed the GPU budget (500 000 vertices or the sample budget) the scene stays nodal and the field label says so.
+
+Also fixed (projectmem #0247), in the Governing view of the envelope: the probe label printed a result number with a stress unit
+and now names the result that governs there (`P1  governed by <name>`); the probe started at the node of highest *result
+number* instead of the envelope's peak node; and "per element" averaged result numbers (a mean of 1 and 4 names no result), which
+is now the element's own governing result. An element probe on the element envelope reads the element's own value.
+
+Tests: `multi_tests.rs` (flat triangles equal to an `envelope().elem_max` / `elem_min` value, the colour range, the outline equal
+to the nodal scene's, whole governing numbers, probe labels, the 3D cut with cap, `weld` in step), `scene.rs`
+`vertex_copies_joined_by_a_weld_draw_the_edges_of_one_vertex`, `fea-problem/tests/case_set.rs` (a section vertex's weights lie in
+its `element`). Render check: `multicase_snapshot` now also writes `multi-element` (plate) and `multi-element-section` (3D cut),
+looked at on 2026-12-05: flat colour per element, outline intact, cap and cut surface in element colours.
+
+Not done: the Per element drawing of a 3D model shows only boundary faces (the cut face shows the inside); the packed
+transport (a second process opened with Shift-click) would draw an element scene without the weld, hence every element edge, if
+an editor scene were ever sent through it.
+
 ## Limits (stated)
 - Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.

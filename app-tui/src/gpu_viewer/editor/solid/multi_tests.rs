@@ -606,4 +606,156 @@ fn the_element_envelope_is_cut_with_the_element_values_on_the_cap() {
     s.do_action(SolidAction::Multi(MultiAct::EnvElement(false)));
     let nodal = s.build_scene().unwrap();
     assert!(nodal.weld.is_empty() && nodal.positions.len() < cut.positions.len());
+
+fn reopen(path: &std::path::Path) -> SolidSession {
+    SolidSession::new(super::read_problem(path).unwrap(), path.to_path_buf())
+}
+
+/// Place a node probe, a cut with its line and a plotted result the way the window does.
+fn place(s: &mut SolidSession, node: usize) {
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Probe)));
+    s.do_action(SolidAction::OpenCard(CardForm::Probe));
+    set_field(s, 0, &(node + 1).to_string());
+    s.do_action(SolidAction::CardApply);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    s.do_action(SolidAction::Multi(MultiAct::SectionAxis(SectionAxis::Y)));
+    s.do_action(SolidAction::OpenCard(CardForm::Section));
+    for (i, text) in [(0, "1"), (4, "0.25"), (5, "0.5"), (6, "2"), (7, "0.5")] {
+        set_field(s, i, text);
+    }
+    s.do_action(SolidAction::CardApply);
+    s.do_action(SolidAction::Multi(MultiAct::PlotEntry(1)));
+}
+
+#[test]
+fn a_saved_model_reopens_with_its_results_probe_and_cut() {
+    let path = temp("persist");
+    let mut s = SolidSession::new(block_cases(), path.clone());
+    all_solved(&mut s);
+    assert!(s.dirty, "new results are unsaved work");
+    s.save();
+    assert!(!s.dirty && s.status.contains("results saved"), "{}", s.status);
+    // an edit of a place alone is something to save
+    place(&mut s, 7);
+    assert!(s.dirty);
+    s.save();
+    let places = |s: &SolidSession| (s.mc.probe, s.mc.probe_kind, s.mc.section, s.mc.plotted.clone());
+    let values = |s: &SolidSession| s.multi_current().unwrap().node_values(1, fea_problem::Field::VonMises).unwrap();
+    let (before, solved) = (places(&s), values(&s));
+    assert_eq!(before.0, Some(ProbeAt::Node(7)));
+    assert!(!before.3.is_empty() && before.2.line.is_some());
+
+    let mut by_new = reopen(&path);
+    let mut by_load = SolidSession::new(plate_cases(), path.clone());
+    by_load.load();
+    let mut by_open = SolidSession::new(plate_cases(), temp("persist-other"));
+    by_open.open_path(&path.to_string_lossy());
+    for (how, r) in [("new", &mut by_new), ("load", &mut by_load), ("open", &mut by_open)] {
+        assert!(r.multi_shown() && !r.dirty && !r.solving(), "{how}: {}", r.status);
+        assert!(r.status.contains("results restored"), "{how}: {}", r.status);
+        assert_eq!(places(r), before, "{how}");
+        assert_eq!(values(r), solved, "{how}");
+        r.build_scene().unwrap();
+    }
+}
+
+#[test]
+fn results_of_another_version_of_the_model_are_not_used_and_a_node_probe_waits_for_its_mesh() {
+    let path = temp("persist-stale");
+    let mut s = SolidSession::new(block_cases(), path.clone());
+    all_solved(&mut s);
+    place(&mut s, 7);
+    s.save();
+    // the material changes: the saved results are refused, the places stay
+    s.edit(|p| p.material.e *= 2.0);
+    s.save();
+    assert!(!s.status.contains("results saved"), "stale results are not written: {}", s.status);
+    let mut r = reopen(&path);
+    assert!(r.multi_current().is_none(), "{}", r.status);
+    assert!(r.status.contains("different version"), "{}", r.status);
+    assert_eq!(r.mc.probe, Some(ProbeAt::Node(7)));
+    assert_eq!(r.mc.section.axis, SectionAxis::Y);
+    // saved again without a solve, the probe still knows its mesh
+    r.save();
+    let mut again = reopen(&path);
+    // the same mesh: the node number still means the same place
+    all_solved(&mut again);
+    assert_eq!(again.mc.probe, Some(ProbeAt::Node(7)));
+    all_solved(&mut again);
+    assert_eq!(again.mc.probe, Some(ProbeAt::Node(7)), "a second solve keeps it too");
+    // another mesh: node 8 is somewhere else, so the probe goes; a point is a point on any mesh
+    r.edit(|p| p.mesh.size *= 0.7);
+    all_solved(&mut r);
+    assert_eq!(r.mc.probe, None);
+    r.mc.set_probe(Some(ProbeAt::Point([1.0, 0.5, 0.25])));
+    r.edit(|p| p.mesh.size *= 1.2);
+    all_solved(&mut r);
+    assert_eq!(r.mc.probe, Some(ProbeAt::Point([1.0, 0.5, 0.25])));
+}
+
+#[test]
+fn a_model_without_places_is_written_as_before_and_a_newer_view_is_reported() {
+    let path = temp("persist-plain");
+    let mut s = SolidSession::new(block_cases(), path.clone());
+    s.save();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), s.problem.to_json().unwrap(), "{}", s.status);
+    assert!(!super::saved::results_path(&path).exists());
+    let plain = reopen(&path);
+    assert!(plain.status.is_empty() && plain.mc.probe.is_none(), "{}", plain.status);
+
+    s.mc.set_probe(Some(ProbeAt::Point([1.0, 0.5, 0.25])));
+    s.save();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"view\""), "{text}");
+    assert_eq!(super::read_problem(&path).unwrap(), s.problem, "the view key does not disturb the problem");
+    let mut model: serde_json::Value = serde_json::from_str(&text).unwrap();
+    model["view"]["version"] = 99.into();
+    std::fs::write(&path, model.to_string()).unwrap();
+    let newer = reopen(&path);
+    assert!(newer.status.contains("newer version") && newer.mc.probe.is_none(), "{}", newer.status);
+}
+
+#[test]
+fn the_recovery_file_keeps_the_probe_and_cut() {
+    let path = temp("persist-recovery");
+    let mut s = SolidSession::new(block_cases(), path.clone());
+    s.mc.set_probe(Some(ProbeAt::Point([1.0, 0.5, 0.25])));
+    s.mc.section.position = Some(1.0);
+    crate::persistence::write(path.with_extension("recovery.json"), Authoring::recovery_json(&s).unwrap()).unwrap();
+    let mut r = SolidSession::new(block_cases(), path);
+    Authoring::restore_recovery(&mut r).unwrap();
+    assert!(r.dirty);
+    assert_eq!((r.mc.probe, r.mc.section.position), (Some(ProbeAt::Point([1.0, 0.5, 0.25])), Some(1.0)));
+}
+
+#[test]
+fn reading_a_changed_mesh_file_drops_what_was_solved_from_the_old_one() {
+    let inp = "*NODE\n1,0,0\n2,1,0\n3,2,0\n4,0,1\n5,1,1\n6,2,1\n*ELEMENT, TYPE=CPS4\n1,1,2,5,4\n2,2,3,6,5\n*NSET, NSET=LEFT\n1,4\n*NSET, NSET=RIGHT\n3,6\n";
+    let path = temp("persist-import");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mesh = path.with_file_name("bar.inp");
+    std::fs::write(&mesh, inp).unwrap();
+    let name = mesh.to_string_lossy().into_owned();
+    let mut p = bar_cases();
+    p.geometry = fea_problem::Geometry::Imported { path: name.clone(), scale: Default::default() };
+    p.supports = vec![fea_problem::Support::fixed("LEFT")];
+    p.loads = vec![Load::Force { edge: "RIGHT".into(), fx: 100.0, fy: 0.0, fz: 0.0 }];
+    let mut s = SolidSession::new(p, path.clone());
+    s.read_mesh(&name);
+    all_solved(&mut s);
+    assert!(s.multi_current().is_some_and(|set| set.mesh().is_some()), "{}", s.status);
+    s.save();
+    s.read_mesh(&name);
+    assert!(s.multi_current().is_some(), "the same contents change nothing: {}", s.status);
+    // reopened without the text read: the saved results are of the file as it is
+    let mut r = reopen(&path);
+    assert!(r.multi_current().is_some(), "{}", r.status);
+    std::fs::write(&mesh, inp.replace("3,2,0", "3,2.5,0")).unwrap();
+    for s in [&mut s, &mut r] {
+        s.read_mesh(&name);
+        assert!(s.multi_current().is_none() && !s.multi_shown(), "{}", s.status);
+        assert!(s.status.contains("changed"), "{}", s.status);
+    }
+    let late = reopen(&path);
+    assert!(late.multi_current().is_none() && late.status.contains("mesh file has changed"), "{}", late.status);
 }

@@ -122,7 +122,7 @@ impl ThermalSpec {
 }
 
 /// What the heat solve found, for the summary and report.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct HeatSummary {
     pub t_min: Extreme,
     pub t_max: Extreme,

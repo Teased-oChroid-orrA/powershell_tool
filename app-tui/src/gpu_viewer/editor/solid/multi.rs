@@ -13,6 +13,7 @@ use fea_core::locate::Locator;
 use fea_problem::{
     case_export::{ExportRequest, LineSpec},
     case_set::{self, CaseSet, Data, EntryKind},
+    case_store,
     margin::{self, Strength},
     probe::Probe,
     section::{Plane, Section},
@@ -49,15 +50,16 @@ pub enum EnvView {
     Governing,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ProbeKind {
+    #[default]
     Node,
     Element,
     Point,
 }
 
 /// A plane normal to an axis, or any plane.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SectionAxis {
     X,
     Y,
@@ -96,14 +98,14 @@ pub enum MultiAct {
 pub(super) const PROFILE_SAMPLES: usize = 60;
 
 /// Where the probe reads.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum ProbeAt {
     Node(usize),
     Element(usize),
     Point([f64; 3]),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct SectionSpec {
     pub axis: SectionAxis,
     /// Axis planes: the coordinate along the axis. Custom: the distance of the plane from the origin along its normal.
@@ -111,6 +113,34 @@ pub(super) struct SectionSpec {
     pub normal: [f64; 3],
     /// The line in the plane `(u0, v0, u1, v1)`, `None`: along `v` through the middle of the cut.
     pub line: Option<[f64; 4]>,
+}
+
+impl Default for SectionSpec {
+    fn default() -> Self {
+        Self { axis: SectionAxis::X, position: None, normal: [1.0, 0.0, 0.0], line: None }
+    }
+}
+
+/// The version of the `view` key a model file may carry.
+pub(super) const VIEW_VERSION: u32 = 1;
+
+/// The places on a model that its file keeps (`saved.rs`): the probe, the cut with its line, and the plotted results.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct Places {
+    pub version: u32,
+    pub probe_kind: ProbeKind,
+    pub probe: Option<ProbeAt>,
+    /// The fingerprint of the mesh a node or element probe counts in.
+    pub probe_mesh: Option<String>,
+    pub section: SectionSpec,
+    pub plotted: BTreeSet<usize>,
+}
+
+impl Places {
+    pub fn is_empty(&self) -> bool {
+        self.probe.is_none() && self.section == SectionSpec::default() && self.plotted.is_empty()
+    }
 }
 
 pub(super) struct Multi {
@@ -130,6 +160,8 @@ pub(super) struct Multi {
     pub probe_kind: ProbeKind,
     pub probe: Option<ProbeAt>,
     pub pick_armed: bool,
+    /// For a probe read back from a file with no results yet: the fingerprint of the mesh it counts in.
+    probe_mesh: Option<String>,
     pub section: SectionSpec,
     pub plotted: BTreeSet<usize>,
     /// Point location on the shared mesh, built when first needed.
@@ -155,7 +187,8 @@ impl Multi {
             probe_kind: ProbeKind::Node,
             probe: None,
             pick_armed: false,
-            section: SectionSpec { axis: SectionAxis::X, position: None, normal: [1.0, 0.0, 0.0], line: None },
+            probe_mesh: None,
+            section: SectionSpec::default(),
             plotted: BTreeSet::new(),
             locator: RefCell::new(None),
             bbox: None,
@@ -166,7 +199,38 @@ impl Multi {
     /// Drop the probe, the cut and the plotted choice (another model replaced this one).
     pub(super) fn forget_places(&mut self) {
         let fresh = Self::new();
-        (self.probe, self.pick_armed, self.section, self.plotted) = (fresh.probe, fresh.pick_armed, fresh.section, fresh.plotted);
+        (self.probe, self.probe_mesh, self.pick_armed, self.section, self.plotted) = (fresh.probe, fresh.probe_mesh, fresh.pick_armed, fresh.section, fresh.plotted);
+    }
+
+    /// Place the probe (or take it away).
+    pub(super) fn set_probe(&mut self, at: Option<ProbeAt>) {
+        if self.probe != at {
+            self.probe = at;
+            self.probe_mesh = None;
+        }
+    }
+
+    /// The fingerprint of the mesh a node or element probe counts in.
+    fn counted_in(&self) -> Option<String> {
+        self.probe_mesh.clone().or_else(|| self.set.as_ref().and_then(|s| s.mesh()).map(case_store::mesh_fingerprint))
+    }
+
+    pub(super) fn places(&self) -> Places {
+        let counted = matches!(self.probe, Some(ProbeAt::Node(_) | ProbeAt::Element(_)));
+        Places { version: VIEW_VERSION, probe_kind: self.probe_kind, probe: self.probe, probe_mesh: counted.then(|| self.counted_in()).flatten(), section: self.section, plotted: self.plotted.clone() }
+    }
+
+    /// Put back the places a file kept; `now` is the fingerprint of the mesh of the model's results, if there are any. A
+    /// node or element probe is dropped when that is another mesh; with no results it waits with the fingerprint of its own.
+    pub(super) fn restore_places(&mut self, places: Places, now: Option<String>) {
+        let counted = matches!(places.probe, Some(ProbeAt::Node(_) | ProbeAt::Element(_)));
+        let other_mesh = counted && now.is_some() && now != places.probe_mesh;
+        self.probe_kind = places.probe_kind;
+        self.probe = places.probe.filter(|_| !other_mesh);
+        self.probe_mesh = if counted && now.is_none() { places.probe_mesh } else { None };
+        self.pick_armed = false;
+        self.section = places.section;
+        self.plotted = places.plotted;
     }
 
     /// The cut position, the section line and a point probe are lengths held beside the model. The model changed from
@@ -253,28 +317,9 @@ impl SolidSession {
                     let solved = set.entries.iter().filter(|e| e.data.is_ok()).count();
                     let total = set.entries.len();
                     self.status = format!("{solved} of {total} results solved{}", set.entries.iter().find_map(|e| e.data.as_ref().err().map(|why| format!("; '{}': {why}", e.name))).unwrap_or_default());
-                    self.mc.bbox = set.mesh().map(|m| {
-                        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-                        for p in &m.nodes {
-                            for a in 0..3 {
-                                lo[a] = lo[a].min(p[a]);
-                                hi[a] = hi[a].max(p[a]);
-                            }
-                        }
-                        (lo, hi)
-                    });
-                    self.mc.pick_nodes = set.mesh().map(pickable_nodes).unwrap_or_default();
-                    *self.mc.locator.borrow_mut() = None;
-                    if self.mc.kind != SourceKind::Case || self.mc.entry >= total {
-                        self.mc.kind = SourceKind::Case;
-                        self.mc.entry = 0;
-                    }
-                    self.mc.diff = (0, 1.min(total.saturating_sub(1)));
-                    self.mc.probe = None;
-                    self.mc.set = Some(Arc::new(set));
-                    self.mc.show = true;
-                    self.show_results = false;
-                    self.show_study = false;
+                    // New results are something Save writes beside the model.
+                    self.dirty |= set.mesh().is_some();
+                    self.take_case_set(set);
                 }
                 Err(e) => self.status = format!("Solving the load cases failed: {e}"),
             }
@@ -283,6 +328,42 @@ impl SolidSession {
         }
         changed |= self.multi_sync();
         changed
+    }
+
+    /// Show `set` (just solved, or read back from beside the model file). A point probe stays; a node or element probe
+    /// stays when the new mesh is the one it counted in.
+    pub(super) fn take_case_set(&mut self, set: CaseSet) {
+        let total = set.entries.len();
+        let keep = match self.mc.probe {
+            Some(ProbeAt::Point(_)) => true,
+            Some(_) => self.mc.counted_in().is_some_and(|was| set.mesh().is_some_and(|m| case_store::mesh_fingerprint(m) == was)),
+            None => false,
+        };
+        if !keep {
+            self.mc.probe = None;
+        }
+        self.mc.probe_mesh = None;
+        self.mc.bbox = set.mesh().map(|m| {
+            let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for p in &m.nodes {
+                for a in 0..3 {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
+            }
+            (lo, hi)
+        });
+        self.mc.pick_nodes = set.mesh().map(pickable_nodes).unwrap_or_default();
+        *self.mc.locator.borrow_mut() = None;
+        if self.mc.kind != SourceKind::Case || self.mc.entry >= total {
+            self.mc.kind = SourceKind::Case;
+            self.mc.entry = 0;
+        }
+        self.mc.diff = (0, 1.min(total.saturating_sub(1)));
+        self.mc.set = Some(Arc::new(set));
+        self.mc.show = true;
+        self.show_results = false;
+        self.show_study = false;
     }
 
     /// The case results when they belong to the model as it is now.
@@ -317,7 +398,8 @@ impl SolidSession {
             MultiAct::Tab(tab) => {
                 self.mc.tab = tab;
                 if tab == MultiTab::Probe && self.mc.probe.is_none() {
-                    self.mc.probe = self.peak_node().map(ProbeAt::Node);
+                    let peak = self.peak_node().map(ProbeAt::Node);
+                    self.mc.set_probe(peak);
                 }
                 self.mc.pick_armed = false;
             }
@@ -401,7 +483,7 @@ impl SolidSession {
                     _ => self.peak_node(),
                 };
                 let mesh_node = |n: usize| self.mc.set.as_ref().and_then(|s| s.mesh()).and_then(|m| m.nodes.get(n)).copied();
-                self.mc.probe = match (k, self.mc.probe) {
+                let at = match (k, self.mc.probe) {
                     (ProbeKind::Point, Some(ProbeAt::Point(p))) => Some(ProbeAt::Point(p)),
                     (ProbeKind::Point, _) => node.and_then(mesh_node).map(ProbeAt::Point),
                     (ProbeKind::Node, Some(ProbeAt::Node(i))) => Some(ProbeAt::Node(i)),
@@ -409,6 +491,8 @@ impl SolidSession {
                     (ProbeKind::Element, Some(ProbeAt::Element(i))) => Some(ProbeAt::Element(i)),
                     (ProbeKind::Element, _) => Some(ProbeAt::Element(0)),
                 };
+                self.mc.set_probe(at);
+                self.dirty |= at.is_some();
             }
             MultiAct::ProbePick => {
                 self.mc.pick_armed = !self.mc.pick_armed;
@@ -425,11 +509,13 @@ impl SolidSession {
                     SectionAxis::Z => [0.0, 0.0, 1.0],
                     SectionAxis::Custom => [1.0, 1.0, 0.0],
                 };
+                self.dirty = true;
             }
             MultiAct::PlotEntry(i) => {
                 if !self.mc.plotted.remove(&i) {
                     self.mc.plotted.insert(i);
                 }
+                self.dirty = true;
             }
             MultiAct::ShowSingle => {
                 self.mc.show = false;
@@ -469,7 +555,8 @@ impl SolidSession {
         match best {
             Some((_, n)) => {
                 self.mc.probe_kind = ProbeKind::Node;
-                self.mc.probe = Some(ProbeAt::Node(n));
+                self.mc.set_probe(Some(ProbeAt::Node(n)));
+                self.dirty = true;
                 self.mc.pick_armed = false;
                 self.status = format!("Probe at node {}.", n + 1);
             }
