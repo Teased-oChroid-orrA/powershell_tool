@@ -307,3 +307,28 @@ fn the_secant_predictor_saves_factorizations_and_moves_no_result() {
     let (off, on) = (pressed_block(false, true), pressed_block(true, true));
     assert_eq!((off.factorisations, off.u), (on.factorisations, on.u), "the tangent predictor owns prescribed displacements");
 }
+
+/// The state a load step returns is the one its start state and final displacements reproduce: the plastic strain is integrated
+/// once along the step, not committed at the unconverged iterates of the augmented-Lagrangian passes and integrated on from them
+/// (the read-out `Model::nl_gauss_stresses(u, prev_state)` then sat off the final yield surface by 1e-3 of the flow stress).
+#[test]
+fn a_load_step_returns_the_state_its_start_and_displacements_reproduce() {
+    let sol = pressed_block(false, false);
+    assert!(sol.state.max_ep() > 0.0, "the block must yield");
+    let region = Region::new(Loop::rectangle(0.0, -1.0, 1.0, 0.0).unwrap(), vec![], Elastic::new(E, NU)).unwrap();
+    let size = |x: [f64; 2]| (0.03 + 0.3 * x[0].hypot(x[1])).min(0.25);
+    let mut mesh = mesh_region(&region, Physics::PlaneStrain { thickness: 1.0 }, ElementKind::Tri6, &size, MeshOptions::default()).unwrap();
+    mesh.set_plasticity(0, J2::small(Hardening::linear(2.0e4, 0.0, 5.0).unwrap())).unwrap();
+    let model = Model::new(mesh).unwrap();
+    let from_start = model.nl_gauss_stresses(&sol.u, sol.prev_state.as_ref().unwrap()).unwrap();
+    let from_end = model.nl_gauss_stresses(&sol.u, &sol.state).unwrap();
+    let (mut worst, mut scale) = (0.0f64, 0.0f64);
+    for (a, b) in from_start[0].iter().zip(&from_end[0]) {
+        for k in 0..6 {
+            worst = worst.max((a.1[k] - b.1[k]).abs());
+            scale = scale.max(a.1[k].abs());
+        }
+    }
+    eprintln!("stress read-out from the step start vs from its end: worst difference {worst:.3e} of {scale:.3e} ({:.2e} relative)", worst / scale);
+    assert!(worst < 1e-6 * scale, "relative difference {:.2e}", worst / scale);
+}

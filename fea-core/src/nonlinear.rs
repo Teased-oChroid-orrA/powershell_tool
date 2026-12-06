@@ -1780,7 +1780,10 @@ impl Ctx<'_> {
 
     /// Augmented-Lagrangian passes at a converged load factor: update the multipliers from the converged pressures
     /// and re-solve until they stop changing, then commit the slip history. `residuals` collects the Newton work.
-    fn refine_contact(&self, lambda_prev: f64, target: f64, mut un: Vec<f64>, mut sn: NlState, residuals: &mut Vec<f64>) -> (Vec<f64>, NlState) {
+    /// `start` is the state at the start of the step: every pass integrates the plastic strain from it (not from the
+    /// previous pass's state, which already holds the plastic strain of an unconverged-multiplier iterate), so the state a step
+    /// returns is the one `start` and the final displacements reproduce.
+    fn refine_contact(&self, lambda_prev: f64, target: f64, start: &NlState, mut un: Vec<f64>, mut sn: NlState, residuals: &mut Vec<f64>) -> (Vec<f64>, NlState) {
         let Some(cs) = &self.contacts else { return (un, sn) };
         // The multipliers `un` was solved for. The update that ends the passes is not re-solved, and a state that pairs
         // `un` with the updated multipliers is off by that update: reactions and master forces read off it miss the
@@ -1795,7 +1798,8 @@ impl Ctx<'_> {
                 break;
             }
             self.in_pass.set(true);
-            let solved_pass = self.newton(lambda_prev, target, &un, &sn);
+            let from_start = NlState { gp: start.gp.clone(), contact: sn.contact.clone(), rigid_q: sn.rigid_q.clone() };
+            let solved_pass = self.newton(lambda_prev, target, &un, &from_start);
             self.in_pass.set(false);
             match solved_pass {
                 Ok((u2, s2, r2)) => {
@@ -1857,7 +1861,7 @@ impl Ctx<'_> {
                     let (mut un, mut sn) = (un, sn);
                     // Step growth follows the Newton effort of the step itself, not of its AL passes.
                     let newton_effort = residuals.len();
-                    (un, sn) = self.refine_contact(lambda, target, un, sn, &mut residuals);
+                    (un, sn) = self.refine_contact(lambda, target, &state, un, sn, &mut residuals);
                     lambda = target;
                     let iterations = residuals.len();
                     let max_ep = sn.max_ep();
@@ -2055,7 +2059,7 @@ impl Ctx<'_> {
                     if lam > lambda_max {
                         return match self.newton(lambda, lambda_max, &u, &state) {
                             Ok((ul, sl, mut res)) => {
-                                let (ul, sl) = self.refine_contact(lambda, lambda_max, ul, sl, &mut res);
+                                let (ul, sl) = self.refine_contact(lambda, lambda_max, &state, ul, sl, &mut res);
                                 let (max_ep, iterations) = (sl.max_ep(), res.len());
                                 steps.push(StepInfo { lambda: lambda_max, iterations, residuals: res, max_ep, plastic_fraction: sl.plastic_fraction(), cuts, indefinite, master_force: Vec::new() });
                                 Ok(self.finish(ul, sl, lambda_max, steps, Stop::Completed))
@@ -2073,7 +2077,7 @@ impl Ctx<'_> {
                     }
                     let (un, sn) = if self.contacts.is_some() {
                         let mut extra = Vec::new();
-                        self.refine_contact(lam, lam, un, sn, &mut extra)
+                        self.refine_contact(lam, lam, &state, un, sn, &mut extra)
                     } else {
                         (un, sn)
                     };
