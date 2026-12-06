@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Load cases follow-up 7 · combination ranges (mockup)</title>
+<style>
+:root{--bg:#171615;--panel:#211f1d;--raised:#2b2825;--line:#49443d;--text:#f0e9df;--muted:#b0a79a;--accent:#e9a467;--good:#a7c9a0;--warn:#e9c483;--bad:#e48d83}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,Segoe UI,sans-serif}
+.wrap{max-width:1500px;margin:auto;padding:20px}
+h1{font-size:20px;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
+.lead{color:var(--muted);margin:0 0 18px;max-width:980px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(340px,1fr));gap:16px;align-items:start}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.col>.cap{font-size:11px;color:var(--muted);margin:0 0 10px}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card .t{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.card .t b{font-size:14px}.card .t span{color:var(--muted);font-size:11px}
+.row{display:grid;grid-template-columns:1fr 110px 44px;gap:8px;align-items:center;padding:4px 0}
+.row label{color:var(--text)}
+.row .u{color:var(--muted);font-size:11px}
+input{width:100%;background:#171615;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:5px 8px;font:12px ui-monospace,Menlo,monospace;text-align:right}
+input.range{border-color:var(--accent);color:var(--accent)}
+.note{color:var(--muted);font-size:12px;margin:8px 0 0}
+.btn{display:inline-block;background:var(--accent);color:#1b1713;border-radius:7px;padding:5px 14px;font-weight:600;margin-top:10px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);background:#171615;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:10px}
+.seg span{padding:5px 0;text-align:center;color:var(--muted);font-size:12px}.seg .on{background:var(--accent);color:#1b1713;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:11px}
+td.r,th.r{text-align:right;font-family:ui-monospace,Menlo,monospace}
+.chip{display:inline-block;border-radius:999px;padding:0 8px;font-size:11px;border:1px solid var(--line);color:var(--muted);margin-left:4px}
+.chip.warn{color:var(--warn);border-color:var(--warn)}.chip.good{color:var(--good);border-color:var(--good)}.chip.acc{color:var(--accent);border-color:var(--accent)}
+.sub td{color:var(--muted);padding-left:18px}
+.bar{height:5px;background:#171615;border-radius:3px;overflow:hidden;margin-top:3px}.bar i{display:block;height:100%;background:var(--accent)}
+.hi td{background:#3a3024}
+.decide{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+.decide li{margin:6px 0}
+.decide code,.lead code,.note code{background:#171615;border-radius:4px;padding:0 5px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.ill{color:var(--warn);font-size:11px}
+@media(max-width:1100px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Combination ranges (pattern loading) · mockup</h1>
+<p class="lead">Follow-up 7 of issue 44. A factor in a combination may be a range <code>lo..hi</code> (live load <code>0..1.7</code>) instead of one number. The combination then stands for every loading between the ends, and the envelope shows the smallest and largest value over that range. <b>No new layout:</b> the existing &ldquo;Combination&rdquo; value card, the &ldquo;Cases&rdquo; table and the &ldquo;Envelope&rdquo; share list of the &ldquo;Load cases&rdquo; card change a little. Numbers below are placeholders for the look, not results.</p>
+
+<div class="grid">
+
+<div class="col">
+<h2>1 · Combination card</h2>
+<p class="cap">Same card as today (one field per case). A field takes <code>1.4</code> or <code>0..1.7</code>; a range turns its field orange.</p>
+<div class="card">
+<div class="t"><b>Combination</b><span>factored sum of cases</span></div>
+<div class="row"><label>Name</label><input value="1.4 D + (0..1.7) L" style="text-align:left;grid-column:2/4"></div>
+<div class="row"><label>Dead</label><input value="1.4"><span class="u">factor</span></div>
+<div class="row"><label>Live</label><input class="range" value="0..1.7"><span class="u">factor</span></div>
+<div class="row"><label>Wind</label><input value="0"><span class="u">factor</span></div>
+<p class="note">The result is the sum of each case's result times its factor (0 leaves a case out). A range <code>lo..hi</code> lets that factor take any value between its ends, independently of the others: the envelope is taken over all of them. 2 ranged factors give 4 end patterns, 3 give 8 (at most 6 ranged factors).</p>
+<span class="btn">Apply</span>
+</div>
+</div>
+
+<div class="col">
+<h2>2 · Cases tab</h2>
+<p class="cap">The combination stays one row; its end patterns are shown as quiet sub-rows (they are what is solved or added up).</p>
+<div class="seg"><span class="on">Cases</span><span>Envelope</span><span>Probe</span><span>Section</span></div>
+<table>
+<tr><th>Result</th><th>State</th><th class="r">Max vM</th></tr>
+<tr><td>Dead</td><td><span class="chip good">solved</span></td><td class="r">12 400</td></tr>
+<tr><td>Live</td><td><span class="chip good">solved</span></td><td class="r">9 800</td></tr>
+<tr><td>Wind</td><td><span class="chip good">solved</span></td><td class="r">5 200</td></tr>
+<tr class="hi"><td>&Sigma; 1.4 D + (0..1.7) L<span class="chip acc">range &middot; 2 patterns</span></td><td><span class="chip warn">superposed</span></td><td class="r">34 000</td></tr>
+<tr class="sub"><td>1.4 D + 0 L</td><td><span class="chip">pattern 1</span></td><td class="r">17 360</td></tr>
+<tr class="sub"><td>1.4 D + 1.7 L</td><td><span class="chip">pattern 2</span></td><td class="r">34 000</td></tr>
+</table>
+<p class="note">The largest value of a ranged row is the largest over its patterns. A combination that needs its own solve (contact, plasticity) solves each end pattern; &ldquo;Solve all cases&rdquo; says how many solves that is.</p>
+</div>
+
+<div class="col">
+<h2>3 · Envelope tab</h2>
+<p class="cap">The governing list names the end pattern that governs, so the designer sees which loading to use.</p>
+<div class="seg"><span>Cases</span><span class="on">Envelope</span><span>Probe</span><span>Section</span></div>
+<div class="seg" style="grid-template-columns:repeat(3,1fr)"><span class="on">Max</span><span>Min</span><span>Governing case</span></div>
+<table>
+<tr><th>Result</th><th class="r">Governs</th></tr>
+<tr><td>Dead<div class="bar"><i style="width:3%"></i></div></td><td class="r">3 %</td></tr>
+<tr><td>Live<div class="bar"><i style="width:0%"></i></div></td><td class="r">0 %</td></tr>
+<tr class="hi"><td>1.4 D + 1.7 L <span class="chip acc">end of range</span><div class="bar"><i style="width:94%"></i></div></td><td class="r">94 %</td></tr>
+<tr><td>1.4 D + 0 L <span class="chip acc">end of range</span><div class="bar"><i style="width:3%"></i></div></td><td class="r">3 %</td></tr>
+</table>
+<p class="note">Maximum: exact for every field (von Mises, principal stresses, components, displacement). Minimum: exact for signed fields (stress components, displacement components). The minimum of von Mises over a range can lie between the ends; it is shown as the smallest end value and the Envelope tab says so.</p>
+</div>
+
+</div>
+
+<div class="decide">
+<h2>What is built if this is approved</h2>
+<ul>
+<li><b>Model:</b> a combination term may carry an upper factor (<code>CaseCombination</code>, serde default, absent in old files); a term without one is today's single factor. Files without ranges load and save unchanged.</li>
+<li><b>Meaning:</b> a ranged combination is the set of loadings with each ranged factor anywhere in its range. For a linear static problem every result is linear in the factors, so the extremes of a signed field are reached at end patterns (each ranged factor at <code>lo</code> or <code>hi</code>) and so is the maximum of von Mises (a convex function). The end patterns (2<sup>k</sup> for k ranged factors) become entries of the case set, superposed from the solved cases, and the existing envelope, governing view, margin of safety, probe and export read them as they read any entry. No sampling between the ends.</li>
+<li><b>Limits stated:</b> the minimum of von Mises (and of a convex field) over a range is not at an end pattern; it is shown as the smallest end value with that said. At most 6 ranged factors (64 patterns). Combinations that need their own solve solve each end pattern. Modal and heat-only studies have no load-case results; the card says so (as today).</li>
+<li><b>Scaling tests:</b> computed in the problem's own units; tests scale loads and units by 1e-6 / 1e6 and check the extremes are unchanged in relative terms, and a ranged combination equals the envelope over its hand-written end combinations to rounding.</li>
+<li><b>Saved results:</b> end patterns are saved in the <code>.cases</code> file like any combination (format version raised, older readers refuse as today).</li>
+</ul>
+<h2 style="margin-top:14px">Questions for the owner</h2>
+<ul>
+<li>Is the field syntax <code>0..1.7</code> acceptable, or do you want two fields (from / to) per case on the card?</li>
+<li>Is &ldquo;minimum of von Mises = smallest end value, stated&rdquo; acceptable, or should the minimum views be hidden for von Mises on a ranged combination?</li>
+<li>Is 6 ranged factors (64 patterns) a sensible cap?</li>
+</ul>
+</div>
+</div>
+</body>
+</html>

@@ -233,20 +233,22 @@ pub fn decode(text: &str, problem: &Problem, import_text: Option<&str>) -> Resul
     }
     let models: Vec<Model> = body.meshes.iter().map(|m| loaded_mesh(m).and_then(Model::new)).collect::<Result<_, _>>()?;
     let n_cases = body.problem.cases.len().max(1);
-    if body.entries.len() != n_cases + body.problem.combinations.len() {
+    // A combination with ranges has one result per end pattern: the order is that of `Problem::combination_entries`.
+    let combos = body.problem.combination_entries();
+    if body.entries.len() != n_cases + combos.len() {
         return Err("the number of results does not match the cases and combinations".into());
     }
     let mut set = CaseSet { problem: body.problem, entries: Vec::with_capacity(body.entries.len()), notes: body.notes, import: body.import };
     // Cases come first, so every combination to be added up finds its cases already read.
     for (k, e) in body.entries.into_iter().enumerate() {
         let kind = if e.combination { EntryKind::Combination(e.index) } else { EntryKind::Case(e.index) };
-        if e.combination != (k >= n_cases) || e.index != if e.combination { k - n_cases } else { k } {
+        if e.combination != (k >= n_cases) || e.index != if e.combination { combos[k - n_cases].combo } else { k } {
             return Err("the results are not in the order of the cases and combinations".into());
         }
         let data = match e.data {
             StoredData::Failed(why) => Err(why),
             StoredData::Superposed if e.combination => {
-                let terms = set.problem.combinations[e.index].terms.clone();
+                let terms = combos[k - n_cases].terms.clone();
                 Ok(Data::Superposed(Box::new(set.superpose(&terms)?)))
             }
             StoredData::Superposed => return Err("a load case cannot be a sum".into()),

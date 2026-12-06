@@ -152,3 +152,23 @@ fn results_of_an_imported_mesh_need_the_same_file_text() {
     assert!(decode(&text, &p, Some("mesh B")).err().unwrap().contains("changed"));
     assert!(decode(&text, &p, None).err().unwrap().contains("cannot be read"));
 }
+
+#[test]
+fn the_end_patterns_of_a_ranged_combination_are_saved_and_read_back_to_the_bit() {
+    let mut p = plate();
+    p.combinations.push({
+        let mut c = CaseCombination::new("1.4 pull + (0..1.7) pressure");
+        c.set_factor(1, 1.4);
+        c.set_range(2, 0.0, 1.7);
+        c
+    });
+    let set = run(&p);
+    assert_eq!(set.entries.len(), 3 + 1 + 2, "three cases, a plain combination, two end patterns");
+    let back = decode(&encode(&set).unwrap(), &p, None).unwrap();
+    same(&set, &back);
+    assert_eq!(back.entries[5].data.as_ref().unwrap().method(), Method::Superposed);
+    // a model whose range changed is a different model: the results are refused
+    let mut other = p.clone();
+    other.combinations[1].set_range(2, 0.0, 1.5);
+    assert!(decode(&encode(&set).unwrap(), &other, None).err().unwrap().contains("different version"));
+}

@@ -12,7 +12,7 @@
 //! * [`CaseSet::probe_table`] reads a [`crate::probe::Probe`] (a node, an element or a point) for every entry.
 
 use crate::case_adapt::{common_adaptive_refusal, solve_cases_adaptive, solve_on_mesh};
-use crate::cases::{CaseCombination, LoadCase};
+use crate::cases::LoadCase;
 use crate::probe::Probe;
 use crate::problem::{Analysis, Geometry, Problem, Support};
 use crate::solve::{field_values, node_moduli, solve_observed, Field, Solved};
@@ -249,7 +249,8 @@ impl Problem {
 /// each solve and may stop the run by returning an error; `observe` is the per-solve stage observer.
 pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usize, usize, &str) -> Result<(), String>, observe: &dyn Fn(&'static str) -> Result<(), String>) -> Result<CaseSet, String> {
     let n_cases = p.cases.len().max(1);
-    let total = n_cases + p.combinations.len();
+    let combos = p.combination_entries();
+    let total = n_cases + combos.len();
     let mut entries: Vec<Entry> = Vec::with_capacity(total);
     // Cases are added, compared and enveloped node by node, so they share one mesh. Adaptive refinement follows the envelope of the
     // error estimates of all cases (`case_adapt`), which gives one common mesh; where that is not possible the set is solved on the
@@ -295,22 +296,26 @@ pub fn solve_case_set(p: &Problem, import_text: Option<&str>, step: &dyn Fn(usiz
     }
     let import = matches!(p.geometry, Geometry::Imported { .. }).then(|| import_text.map(crate::case_store::import_fingerprint)).flatten();
     let mut set = CaseSet { problem: p.clone(), entries, notes, import };
-    for (j, combo) in p.combinations.iter().enumerate() {
-        step(n_cases + j, total, &combo.name)?;
-        let data = match p.combination_refusal(&combo.terms) {
-            None => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
-            // Not linear static: the combination is a load case of its own, solved (on the common mesh when the set has one).
-            Some(_) if p.combination_invalid(&combo.terms).is_none() => solve_combined(&base, combo, common.as_ref(), import_text, observe),
-            Some(why) => Err(why),
+    for (k, combo) in combos.into_iter().enumerate() {
+        step(n_cases + k, total, &combo.name)?;
+        let data = match &combo.refusal {
+            Some(why) => Err(why.clone()),
+            None => match p.combination_refusal(&combo.terms) {
+                None => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
+                // Not linear static: the combination (each end pattern of a ranged one) is a load case of its own, solved (on the
+                // common mesh when the set has one).
+                Some(_) if p.combination_invalid(&combo.terms).is_none() => solve_combined(&base, &combo.name, &combo.terms, common.as_ref(), import_text, observe),
+                Some(why) => Err(why),
+            },
         };
-        set.entries.push(Entry { name: combo.name.clone(), kind: EntryKind::Combination(j), data });
+        set.entries.push(Entry { name: combo.name, kind: EntryKind::Combination(combo.combo), data });
     }
     Ok(set)
 }
 
-fn solve_combined(p: &Problem, combo: &CaseCombination, common: Option<&Mesh>, import_text: Option<&str>, observe: &dyn Fn(&'static str) -> Result<(), String>) -> Result<Data, String> {
+fn solve_combined(p: &Problem, name: &str, terms: &[(usize, f64)], common: Option<&Mesh>, import_text: Option<&str>, observe: &dyn Fn(&'static str) -> Result<(), String>) -> Result<Data, String> {
     let mut q = p.clone();
-    q.cases.push(p.combined_case(&combo.name, &combo.terms)?);
+    q.cases.push(p.combined_case(name, terms)?);
     q.combinations.clear();
     q.active_case = q.cases.len() - 1;
     match common {
@@ -333,15 +338,22 @@ impl CaseSet {
             return None;
         }
         let mut set = CaseSet { problem: p.clone(), entries: self.entries[..n].to_vec(), notes: self.notes.clone(), import: self.import.clone() };
-        for (j, combo) in p.combinations.iter().enumerate() {
-            let data = match p.combination_refusal(&combo.terms) {
-                None => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
-                Some(_) if p.combination_invalid(&combo.terms).is_some() => Err(p.combination_invalid(&combo.terms).unwrap_or_default()),
-                Some(_) => return None,
+        for combo in p.combination_entries() {
+            let data = match (&combo.refusal, p.combination_refusal(&combo.terms)) {
+                (Some(why), _) => Err(why.clone()),
+                (None, None) => set.superpose(&combo.terms).map(|s| Data::Superposed(Box::new(s))),
+                (None, Some(_)) if p.combination_invalid(&combo.terms).is_some() => Err(p.combination_invalid(&combo.terms).unwrap_or_default()),
+                (None, Some(_)) => return None,
             };
-            set.entries.push(Entry { name: combo.name.clone(), kind: EntryKind::Combination(j), data });
+            set.entries.push(Entry { name: combo.name, kind: EntryKind::Combination(combo.combo), data });
         }
         Some(set)
+    }
+
+    /// What the combinations asked for entry `i` (a case has none): its terms, and for a ranged combination which end pattern it is.
+    pub fn combination_entry(&self, i: usize) -> Option<crate::cases::CombinationEntry> {
+        let n_cases = self.problem.cases.len().max(1);
+        self.problem.combination_entries().into_iter().nth(i.checked_sub(n_cases)?)
     }
 
     /// The mesh the entries share (the first solved one's).

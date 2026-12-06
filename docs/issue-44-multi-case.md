@@ -172,7 +172,46 @@ Not done: the Per element drawing of a 3D model shows only boundary faces (the c
 transport (a second process opened with Shift-click) would draw an element scene without the weld, hence every element edge, if
 an editor scene were ever sent through it.
 
+## Follow-up 7: combination ranges, pattern loading (2026-12-06; layout approved by the owner from `.audit/loadcase-7-combination-ranges-mockup.html`)
+A combination factor may be a range `lo..hi` (a live load `0..1.7`). `CaseCombination::terms` keeps the lower end and the new
+`upper` the upper end of each ranged term (ascending by case; absent from the file when empty, so a model without ranges is
+written and read exactly as before). The combination then stands for every loading with each ranged factor anywhere in its
+range, independently of the others.
+
+Why end patterns are enough: for a linear static problem the stress components and displacements are linear in the factors, so
+over a box of factors each is extreme at a vertex of the box (both its minimum and its maximum). A convex function of them has
+its maximum at a vertex too: von Mises, the larger principal stress and the displacement magnitude are norms or largest
+eigenvalues of linear maps; a concave one (the smaller principal stress) has its minimum there. The other extreme of a convex
+field can lie between the ends. The vertices, each ranged
+factor at its lower or upper end (`CaseCombination::patterns`, `2^k` of them, bit `k` of the mask is the `k`-th ranged term),
+become entries of the case set (`Problem::combination_entries`, in order after the cases; kind `EntryKind::Combination(j)`, so
+envelope, governing view, margin of safety, probe, section, export and the saved `.cases` file read them like any entry). Each is
+superposed from the solved cases (a recombination, no solve) or, for contact, plasticity and thermal studies, solved as a load
+case of its own, so a ranged combination of such a model costs `2^k` solves (`Solve all cases` counts them in its progress).
+Nothing is sampled between the ends. A pattern's name is the combination's with its factors, `1.4 D + (0..1.7) L [1.4 Pull + 1.7 Pressure]`.
+
+Defaults the owner may veto (mockup, the owner named no change): the factor field takes `0..1.7` (no second field); at most
+6 ranged factors (`MAX_RANGED`, 64 patterns), more is refused on the card and in the entry with the reason; the minimum of von
+Mises (a convex field) over a range is the smallest end value, and the Envelope tab says that the true minimum can lie between
+the ends (the maximum and the minimum of signed fields are exact). Differences from the mockup: the Cases table shows the end
+patterns as rows with a `range end` chip (no collapsed parent row with sub-rows), and the ranged field is not coloured (the card
+has no per-field colour). A saved `.cases` file keeps the format of follow-up 5: the entry order is that of
+`combination_entries`, and a model whose ranges changed is refused as a different model.
+
+Tests: `fea-problem/tests/combination_ranges.rs` (zero end of a range keeps its term, bit order of the patterns, invalid ranges
+refused with the reason, file compatibility and round trip, `remove_case` renumbering, each end pattern equal to the hand-written
+combination to 1e-12, factors sampled inside the ranges never leave the envelope at any node for eight fields, loads scaled by
+1e-6 and 1e6 give the same governing patterns and scaled extremes to 1e-9, plastic ranged combination solved per pattern),
+`tests/case_store.rs` (round trip to the bit), `multi_tests.rs` (card text `0..1.7`, refusal of `2..1` and `x..1`, chips, the
+minimum note, recombination without a solve).
+Full debug run on the merged tree (after `main` at `9925bad`): `fea-core`, `fea-problem`, `lug-solver`, `eccentric-bushing`,
+`bushing-solver`, `edge-check`, `fastened-joint-solver` and `pressure-vessel-solver` together 1668 passed, 0 failed, 99 ignored;
+`app-tui --lib` 1441 passed, 0 failed, 49 ignored. The headless renders `multi-cases` and `multi-envelope` (`multicase_snapshot`,
+a ranged combination in the plate fixture) show the `range end` chips, both end patterns in the table and the envelope shares,
+and the explanatory note. In that fixture the upper end of the ranged combination equals the plain `1.4 Pull + 1.7 Pressure`
+entry, so the plain entry takes the governing share (ties go to the first entry).
+
 ## Limits (stated)
 - Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.
-- The envelope is over the listed results (cases and combinations as discrete members), not over a continuous load range.
+- The envelope is over the listed results (cases, combinations and the end patterns of ranged combinations as discrete members). Between the ends of a range it is exact for the maximum of every field and for signed fields' minimum; the minimum of von Mises (and of other convex fields) can lie between the ends and is not searched for.

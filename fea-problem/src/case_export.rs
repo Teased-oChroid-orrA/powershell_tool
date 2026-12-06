@@ -371,10 +371,12 @@ impl CaseSet {
         let _ = writeln!(o, "\nResults");
         for (i, e) in self.entries.iter().enumerate() {
             let (kind, method) = self.kind_text(i);
+            // An end pattern of a ranged combination names its own factors; the range itself is on the combination.
             let terms = match e.kind {
-                EntryKind::Combination(j) => self.problem.combinations.get(j).map(|c| {
-                    let t: Vec<String> = c.terms.iter().map(|(k, f)| format!("{f} x {}", self.problem.cases.get(*k).map_or("?", |c| c.name.as_str()))).collect();
-                    format!(" = {}", t.join(" + "))
+                EntryKind::Combination(j) => self.combination_entry(i).zip(self.problem.combinations.get(j)).map(|(entry, c)| {
+                    let t: Vec<String> = entry.terms.iter().map(|(k, f)| format!("{f} x {}", self.problem.cases.get(*k).map_or("?", |c| c.name.as_str()))).collect();
+                    let range: Vec<String> = c.upper.iter().map(|(k, hi)| format!("{} {} .. {hi}", self.problem.cases.get(*k).map_or("?", |c| c.name.as_str()), c.factor(*k))).collect();
+                    format!(" = {}{}", t.join(" + "), if entry.ranged { format!("; end of a range ({})", range.join(", ")) } else { String::new() })
                 }),
                 EntryKind::Case(_) => None,
             };
