@@ -445,7 +445,7 @@ mod tests {
         run(&mut gui, &mut dash, click(chip));
         run(&mut gui, &mut dash, Vec::new());
         assert_eq!(dash.group, Some(Group::Structures));
-        assert_eq!(tiles(&gui), ["Pressure Vessel", "Lug Analysis", "FEA Workbench", "Frame and Truss"]);
+        assert_eq!(tiles(&gui), ["Pressure Vessel", "Lug Analysis", "FEA Workbench", "Taper Surface", "Frame and Truss"]);
         let all = centre(&gui, "Show All");
         run(&mut gui, &mut dash, click(all));
         assert_eq!(dash.group, None);

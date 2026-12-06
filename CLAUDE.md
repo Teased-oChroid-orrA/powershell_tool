@@ -49,7 +49,7 @@ nested), `.rtf`, `.pdf`, and dozens of code/config/data formats, producing an
 HTML report plus optional CSV/JSON export. It has grown into a multi-tool
 "Toolbench" for GS Engineering: Search, Fastener Holes, Bushing Workbench,
 Thread Workbench,
-Pressure Vessel Analyzer, Preload Analysis, Lug Analysis, an FEA Workbench
+Pressure Vessel Analyzer, Preload Analysis, Lug Analysis, Taper Surface (points on a multi-tapering surface), an FEA Workbench
 (define a 2D / extruded / imported-mesh problem, solve it on `fea-core`, contour
 the result) and Material Lookup
 (placeholders remain for Dupes/Rename/Logs). Every workbench opens in the dashboard's
@@ -95,6 +95,7 @@ nodes.
 | Eccentric bushing spin capacity (offset bore: friction torque of the fit vs F e sin(angle); maximum offset / load; meshed elastic pin, direct spin simulation, round boss or edge-limited plate) | `eccentric-bushing/` | `eccentric-bushing/AGENTS.md` + `app-tui/src/toolboxes/eccentric_bushing/AGENTS.md` | Active. Plane contact FE on `fea-core`; the terminal toolbox currently uses a default Bushing case until #242 restores case handoff. Plan/evidence: `docs/eccentric-bushing.md`. |
 | B-rep solids (ADR-019, ADR-023): face-tagged surface mesh with BVH signed distance, tetrahedral volume meshing, native STEP import and modelling (OpenCascade was retired, ADR-023) | `solid-kernel/` | `solid-kernel/AGENTS.md` | Active. No CAD library is linked. Volume mesher: `fea-core/src/tetmesh.rs`. |
 | Pressure vessel solver (Lame, failure margins, UG-27 heads, shell-to-head junction FE on `fea-core`, supported-tube line run) | `pressure-vessel-solver/` | `pressure-vessel-solver/AGENTS.md` | Active. Sibling pattern to `bushing-solver`; line run: `docs/pressure-vessel-line-run.md`; heads and junction: `docs/pressure-vessel-heads.md`. |
+| Taper Surface solver and HTML front end (points located by distance along a multi-tapering surface) | `taper-surface/` | `taper-surface/AGENTS.md` | Active. No GUI dependency; window host `app-tui/src/taper_host` (WebView2 / WebKit, ADR-025). |
 | Shared math (Lamé, materials) | `engineering-math/`, `mechanics-core/` | *(no node)* | No re-export shim; import directly. |
 | Vendored OCR engine (`ocrs` 0.12.2 plus per-character confidence) | `third_party/ocrs/` | `third_party/ocrs/NOTICE.md` | Active. Excluded from the workspace (own `[workspace]`); `search-core` uses it as a path dependency. Keep the `rten =0.24.0` pin. Standalone tests: `cargo test --release --manifest-path third_party/ocrs/Cargo.toml` (delete the `target/` and `Cargo.lock` it creates). To update: re-vendor upstream, re-apply the `TextChar::confidence` change in `recognition.rs`, rerun `ocr_confidence_eval` (`docs/search-benchmarks.md`). |
 | CLI | `cli/` | *(no node)* | Second `search-core` consumer. |
@@ -250,12 +251,12 @@ The app writes `toolbench-debug.log` into the folder it was launched from (`app-
 
 ## Architecture Decisions
 
-Formal ADRs live in `docs/adr/` (ADR-001 through ADR-024: ADR-001..011
+Formal ADRs live in `docs/adr/` (ADR-001 through ADR-025: ADR-001..011
 cover the Rust/native-search boundary, Tantivy, extraction and index
 location; ADR-012..024 cover the FEA kernel, eigen/transient methods,
 native CAD, sketch history, mesh lifecycle, front end/layout, the
 OpenCascade solid kernel, failure guidance, thermal studies and hybrid
-meshing, OpenCascade retirement, in-window workbenches). See `docs/AGENTS.md` for the
+meshing, OpenCascade retirement, in-window workbenches, the HTML workbench window). See `docs/AGENTS.md` for the
 full index mapping decision topics to ADR numbers.
 
 ## Entry Points
@@ -270,6 +271,7 @@ full index mapping decision topics to ADR numbers.
 | Change the lug FE (mesh, contact, solve) | `lug-solver/AGENTS.md` |
 | Change the Bushing or Eccentric Bushing window (inputs, checks, housing/bushing FE view) or the dashboard | `app-tui/src/gpu_viewer/editor/{bushing,eccentric}/AGENTS.md`, `app-tui/AGENTS.md` (Native window) |
 | Change the Plate Edge workbench (allowables by failure mode, 2D/3D FE) | `app-tui/src/gpu_viewer/editor/plate_edge/AGENTS.md`, `edge-check/AGENTS.md`, `lug-solver/AGENTS.md` |
+| Change the Taper Surface workbench | `taper-surface/AGENTS.md` |
 | Change the Thread Workbench (Unified threads and inserts) | `app-tui/AGENTS.md`, `fastened-joint-solver/AGENTS.md`, `docs/thread-workbench.md` |
 | Change the eccentric bushing spin check / maximum offset | `eccentric-bushing/AGENTS.md`, `app-tui/src/toolboxes/eccentric_bushing/AGENTS.md` |
 | Change the FEA Workbench or the problem schema | `app-tui/src/toolboxes/fea_workbench/AGENTS.md`, `fea-problem/AGENTS.md` |

@@ -6,6 +6,7 @@ use crate::gpu_viewer::{
     editor::{handoff, stackup::WindowLease},
     gui::PageState,
     nav::{NavAct, NavStrip, NavTab},
+    EditorKind,
 };
 use std::path::PathBuf;
 
@@ -162,6 +163,13 @@ impl Viewer {
     pub(super) fn open_workbench(&mut self, id: &str, file: Option<PathBuf>) {
         let Some(w) = Workbench::find(id) else { return };
         if self.nav.is_none() {
+            return;
+        }
+        // Not a dashboard tab: its page needs a window and a process of its own.
+        if w.kind == EditorKind::Taper {
+            if let Some(d) = self.home_mut() {
+                d.launch(w.id, file);
+            }
             return;
         }
         let path = file.clone().or_else(|| w.default_file()).unwrap_or_else(|| PathBuf::from(w.kind.default_file()));

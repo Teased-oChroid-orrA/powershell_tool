@@ -32,3 +32,4 @@ for Sections 13 and 15.
 | [022](ADR-022-hybrid-meshing-and-goal-oriented-adaptivity.md) | Hybrid structured/unstructured meshing and goal-oriented adaptivity in `fea-core` | Accepted (direct user direction; epic #25) |
 | [023](ADR-023-retire-opencascade.md) | Retire OpenCascade; the native kernel is the only CAD backend | Accepted (owner direction, 2026-11-19; supersedes OCCT parts of ADR-019) |
 | [024](ADR-024-in-window-workbenches.md) | Workbenches open inside the dashboard window with a nav strip; separate process only for Shift-click / New window | Accepted (owner direction, 2026-11-21; amends ADR-014 decision 1) |
+| [025](ADR-025-html-workbench-window.md) | The Taper Surface workbench is an HTML page in a system web view, in a process of its own | Accepted (owner direction, 2026-12-05; narrows ADR-017 for this workbench) |

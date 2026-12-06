@@ -79,6 +79,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Native Bushing Workbench redesign, validation, and known limits | `docs/bushing-workbench-redesign.md` |
 | Plate Edge workbench: pin near a free edge, allowables by failure mode, 2D and 3D FE, mesh convergence | `docs/plate-edge-workbench.md` |
 | Thread Workbench: Unified axial strength, helical-coil STI and Keensert evidence gates, damage comparison | `docs/thread-workbench.md` |
+| Taper Surface workbench: points on a multi-tapering surface, distance along the surface, HTML front end in a web view | `docs/taper-surface-workbench.md`; `docs/adr/ADR-025-html-workbench-window.md` |
 | Dimensionless-solve audit: per crate, where units enter, absolute floors, scaling probes, conversion plan | `docs/dimensionless-audit.md` |
 | FFI contract (native-search ⟷ app) | `docs/ffi.md` |
 | Benchmarking methodology/results | `docs/benchmarking.md` |

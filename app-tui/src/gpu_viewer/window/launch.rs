@@ -77,11 +77,15 @@ pub(super) fn build_workbench(kind: EditorKind, path: &std::path::Path) -> Resul
         EditorKind::PressureVessel => model(ed::vessel::VesselSession::open(path)?),
         EditorKind::Preload => model(ed::preload::PreloadSession::open(path)?),
         EditorKind::Lug => model(ed::lug::LugSession::open(path)?),
+        EditorKind::Taper => Err("Taper Surface opens in a window of its own".into()),
     }
 }
 
 /// Open `kind` on `path` in a window of its own (`--gpu-solid [file]`, ...).
 pub fn run_workbench(kind: EditorKind, path: &std::path::Path) -> Result<(), String> {
+    if kind == EditorKind::Taper {
+        return crate::taper_host::run(path);
+    }
     let built = build_workbench(kind, path)?;
     let _lease = built.lease;
     launch(ViewerProject::single(built.scene), Some(built.editor))
