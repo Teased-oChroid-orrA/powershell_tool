@@ -1,10 +1,12 @@
 //! Turning what an offset is measured from into line pieces on the mesh: patch edges, shortest lines between
 //! nodes, typed curves, plane cuts, and the straight continuation past the open ends of a line.
 
+use crate::check;
 use crate::geodesic::{self, Piece};
 use crate::locate;
 use crate::mesh::Mesh;
 use crate::project::{CurvePoint, Project, Source};
+use crate::surface::{one_sided, Reversible};
 use crate::topology::Topology;
 use crate::v3::*;
 use std::collections::HashMap;
@@ -203,14 +205,22 @@ pub fn chain(pieces: &[Piece], eps: f64, directed: bool) -> Vec<Vec<Piece>> {
     runs
 }
 
-/// Carry straight on from the end `q` of a line that arrived from direction `back`, face by face, to the edge of
-/// the mesh.
-fn trace(m: &Mesh, t: &Topology, face: usize, q: V3, back: V3) -> Vec<Piece> {
+/// The exact direction in which the patch edge from node `a` to node `b` leaves `a`, when that edge is curved.
+fn leaving(project: &Project, a: &str, b: &str) -> Option<V3> {
+    project.edge_shape(a, b)?;
+    let (curve, flip) = check::edge_curve(project, a, b, project.node(a)?.pos()?, project.node(b)?.pos()?).ok()?;
+    let edge = Reversible { curve, flip };
+    Some(unit(one_sided(|s| edge.eval(s), 0.0, 1.0)))
+}
+
+/// Carry straight on from the end `q` of a line that arrived from direction `back` (`exact`: its true tangent
+/// there), face by face, to the edge of the mesh.
+fn trace(m: &Mesh, t: &Topology, face: usize, q: V3, back: V3, mut exact: Option<V3>) -> Vec<Piece> {
     let mut out = Vec::new();
     let (mut face, mut q, mut back) = (face, q, back);
     let tiny = 1e-9 * t.size;
     for _ in 0..(2 * m.faces.len() + 8) {
-        let Some((g, dir)) = geodesic::straight_on(m, t, face, q, back) else { break };
+        let Some((g, dir)) = geodesic::straight_on(m, t, face, q, back, exact.take()) else { break };
         let v = m.faces[g].v.map(|i| m.verts[i as usize]);
         let n = m.normal(g);
         let mut reach = f64::INFINITY;
@@ -236,8 +246,9 @@ fn trace(m: &Mesh, t: &Topology, face: usize, q: V3, back: V3) -> Vec<Piece> {
     out
 }
 
-/// Add the continuations at both open ends of each run.
-fn extend(m: &Mesh, t: &Topology, runs: Vec<Vec<Piece>>) -> (Vec<Piece>, Vec<bool>) {
+/// Add the continuations at both open ends of each run. `ends` are the exact tangents into the line at its first
+/// and last point, where known.
+fn extend(m: &Mesh, t: &Topology, runs: Vec<Vec<Piece>>, ends: [Option<V3>; 2]) -> (Vec<Piece>, Vec<bool>) {
     let mut pieces = Vec::new();
     let mut flags = Vec::new();
     for run in runs {
@@ -246,7 +257,7 @@ fn extend(m: &Mesh, t: &Topology, runs: Vec<Vec<Piece>>) -> (Vec<Piece>, Vec<boo
         let (before, after) = if closed {
             (Vec::new(), Vec::new())
         } else {
-            (trace(m, t, first.face, first.a, unit(sub(first.b, first.a))), trace(m, t, last.face, last.b, unit(sub(last.a, last.b))))
+            (trace(m, t, first.face, first.a, unit(sub(first.b, first.a)), ends[0]), trace(m, t, last.face, last.b, unit(sub(last.a, last.b)), ends[1]))
         };
         for p in before.into_iter().rev() {
             pieces.push(Piece { face: p.face, a: p.b, b: p.a });
@@ -263,6 +274,7 @@ fn extend(m: &Mesh, t: &Topology, runs: Vec<Vec<Piece>>) -> (Vec<Piece>, Vec<boo
 /// Lay `source` onto the mesh. `carry_on` continues the open ends of node lines and curves straight on.
 pub fn build(project: &Project, m: &Mesh, t: &Topology, source: &Source, carry_on: bool) -> Result<Built, String> {
     let mut notes = Vec::new();
+    let mut ends = [None, None];
     let runs: Vec<Vec<Piece>> = match source {
         Source::Node { id } => {
             let (_, v) = node_vertex(project, m, id)?;
@@ -293,6 +305,8 @@ pub fn build(project: &Project, m: &Mesh, t: &Topology, source: &Source, carry_o
                     run.extend(path);
                 }
             }
+            let n = nodes.len();
+            ends = [leaving(project, &nodes[0], &nodes[1]), leaving(project, &nodes[n - 1], &nodes[n - 2])];
             vec![run]
         }
         Source::Curve { id } => {
@@ -340,7 +354,7 @@ pub fn build(project: &Project, m: &Mesh, t: &Topology, source: &Source, carry_o
         return Err("That line has no length.".into());
     }
     let (pieces, extension) = if carry_on {
-        extend(m, t, runs)
+        extend(m, t, runs, ends)
     } else {
         let pieces: Vec<Piece> = runs.into_iter().flatten().collect();
         let n = pieces.len();

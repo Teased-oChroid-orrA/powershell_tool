@@ -150,7 +150,7 @@ impl Reversible {
 const H: f64 = 1e-5;
 
 /// d/ds of `f` at `s0`, using samples on the side of `s0` given by `dir` (+1 or -1), second order.
-fn one_sided(f: impl Fn(f64) -> V3, s0: f64, dir: f64) -> V3 {
+pub(crate) fn one_sided(f: impl Fn(f64) -> V3, s0: f64, dir: f64) -> V3 {
     let (a, b, c) = (f(s0), f(s0 + dir * H), f(s0 + 2.0 * dir * H));
     scale(add(add(scale(a, -3.0), scale(b, 4.0)), scale(c, -1.0)), dir / (2.0 * H))
 }

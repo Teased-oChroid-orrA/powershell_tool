@@ -202,3 +202,16 @@ fn model_errors_block_every_point() {
     let got = one(p, Method::Xy { x: 1.0, y: 1.0, z_near: None });
     assert_eq!(got.status, Status::Blocked);
 }
+
+/// A flat strip whose first top edge is an arc. Carried straight on past node 2 the line must leave along the
+/// arc's true tangent there, not along the last chord of the mesh.
+#[test]
+fn a_curved_edge_is_carried_on_along_its_true_tangent() {
+    let mut p = project(&[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], [20.0, 0.0, 0.0], [20.0, 10.0, 0.0]], &[&[0, 1, 2, 3], &[1, 4, 5, 2]]);
+    p.edges.push(Edge { a: "3".into(), b: "2".into(), kind: EdgeKind::Arc, through: vec![[5.0, 11.0, 0.0]] });
+    let cut = Offset { source: Source::Cut { axis: 0, value: 16.0 }, distance: 0.0, side: 1, extend: true };
+    let got = one(p, Method::Offsets { offsets: vec![offset(["3", "2"], 2.0, -1), cut], near: None });
+    // Radius 13 about (5, -2): at (10, 10) the arc heads along (12, -5) / 13.
+    let y = 10.0 - 6.0 * 5.0 / 12.0 - 2.0 * 13.0 / 12.0;
+    assert!(dist(got.at.as_ref().unwrap().xyz, [16.0, y, 0.0]) < 1e-4, "{:?} {:?}", got.at, got.messages);
+}

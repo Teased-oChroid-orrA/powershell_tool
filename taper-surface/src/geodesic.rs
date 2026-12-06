@@ -647,15 +647,25 @@ fn wrap(a: f64, total: f64, closed: bool) -> f64 {
 }
 
 /// The direction carrying straight on through `q`, a point of face `face` reached from direction `back`: half
-/// the surface angle at `q` on either side. `None` at the edge of the mesh or where three faces meet.
-pub(crate) fn straight_on(mesh: &Mesh, topo: &Topology, face: usize, q: V3, back: V3) -> Option<(usize, V3)> {
+/// the surface angle at `q` on either side. `exact` is the true tangent back along the line where `back` is only
+/// a chord of it. `None` at the edge of the mesh or where three faces meet.
+pub(crate) fn straight_on(mesh: &Mesh, topo: &Topology, face: usize, q: V3, back: V3, exact: Option<V3>) -> Option<(usize, V3)> {
     let (around, closed) = sectors(mesh, topo, face, q);
     let total: f64 = around.iter().map(|s| s.span).sum();
     let at_vertex = mesh.faces[face].v.iter().any(|&v| dist(mesh.verts[v as usize], q) <= 1e-9 * topo.size);
     if !at_vertex && around.len() > 2 {
         return None;
     }
-    let back = angle_toward(&around, back)?;
+    // The turn from the chord to the tangent, read in the face the chord lies in.
+    let turn = exact.map_or(0.0, |e| {
+        let n = mesh.normal(face);
+        let flat = sub(e, scale(n, dot(e, n)));
+        dot(cross(back, flat), n).atan2(dot(back, flat))
+    });
+    let mut back = angle_toward(&around, back)? + turn;
+    if turn != 0.0 {
+        back = if closed { back.rem_euclid(total) } else { back.clamp(0.0, total) };
+    }
     let angle = if closed {
         let a = back + 0.5 * total;
         if a >= total { a - total } else { a }
