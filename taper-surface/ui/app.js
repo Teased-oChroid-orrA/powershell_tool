@@ -972,6 +972,7 @@ async function start() {
   if (saved.text) { try { project = (await call({ op: 'parse', text: saved.text })).project; } catch (e) { report('The autosaved project could not be read: ' + e.message); } }
   if (project) { adopt(project, saved.path, null); toast('Restored your last session.'); }
   else adopt((await call({ op: 'sample' })).project, null, null);
+  if (saved.problem) report(saved.problem);
   if (saved.selftest) selftest().catch(e => call({ op: 'host.selftest', ok: false, lines: [String(e && e.stack || e)] }));
 }
 

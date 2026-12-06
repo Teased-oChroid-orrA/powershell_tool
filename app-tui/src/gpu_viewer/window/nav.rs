@@ -164,6 +164,13 @@ impl Viewer {
         if self.nav.is_none() {
             return;
         }
+        // Not a dashboard tab: its page needs a window and a process of its own.
+        if w.kind == EditorKind::Taper {
+            if let Some(d) = self.home_mut() {
+                d.launch(w.id, file);
+            }
+            return;
+        }
         let path = file.clone().or_else(|| w.default_file()).unwrap_or_else(|| PathBuf::from(w.kind.default_file()));
         if let Some(ed) = self.editor_of(w.id) {
             if file.is_none() || ed.path() == path {

@@ -39,7 +39,7 @@ impl Group {
     }
 }
 
-pub const WORKBENCHES: [Workbench; 14] = [
+pub const WORKBENCHES: [Workbench; 15] = [
     Workbench { id: "search", name: "Search", summary: "Keyword filters across text, Office, zip, rtf and pdf files. HTML report, CSV and JSON export.", kind: EditorKind::Search , group: Group::Data },
     Workbench { id: "plate-edge", name: "Plate Edge", summary: "Pin in a plate near an edge: bearing, shear-out, tear-out, pin; 2D and 3D FE.", kind: EditorKind::PlateEdge, group: Group::Joints },
     Workbench { id: "thread", name: "Thread Workbench", summary: "Unified threads, helical coil and Keensert inserts; strength and damage comparison.", kind: EditorKind::Thread, group: Group::Joints },
@@ -52,6 +52,7 @@ pub const WORKBENCHES: [Workbench; 14] = [
     Workbench { id: "lug", name: "Lug Analysis", summary: "Pin-loaded lug on the general FE kernel.", kind: EditorKind::Lug , group: Group::Structures },
     Workbench { id: "eccentric-bushing", name: "Eccentric Bushing", summary: "Spin capacity and maximum offset of an offset bore.", kind: EditorKind::Eccentric , group: Group::Joints },
     Workbench { id: "fea", name: "FEA Workbench", summary: "Sketch, STEP or mesh; supports, loads, solve, contour.", kind: EditorKind::Solid , group: Group::Structures },
+    Workbench { id: "taper", name: "Taper Surface", summary: "Points on a multi-tapering surface from offsets measured along it; rows, section, revision compare.", kind: EditorKind::Taper , group: Group::Structures },
     Workbench { id: "members", name: "Frame and Truss", summary: "Nodes, truss and frame members, supports and loads.", kind: EditorKind::Members , group: Group::Structures },
     Workbench { id: "material-lookup", name: "Material Lookup", summary: "About 1,400 materials; type to search.", kind: EditorKind::Materials , group: Group::Data },
 ];
@@ -68,7 +69,7 @@ impl Workbench {
     pub fn default_file(&self) -> Option<PathBuf> {
         match self.kind {
             // Search keeps its saved folder unless a recent one is reopened.
-            EditorKind::Assembly | EditorKind::Search | EditorKind::Materials => None,
+            EditorKind::Assembly | EditorKind::Search | EditorKind::Materials | EditorKind::Taper => None,
             kind => Some(std::env::current_dir().unwrap_or_default().join(kind.default_file())),
         }
     }
