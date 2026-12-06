@@ -109,18 +109,20 @@ pub fn parse_curve(text: &str, errors: &mut Vec<RowError>) -> Vec<CurvePoint> {
 /// The same project measured in another unit.
 pub fn convert(project: &Project, to: Unit) -> Project {
     let mut p = project.clone();
-    let k = project.unit.mm() / to.mm();
-    if k == 1.0 {
+    let (from, into) = (project.unit.mm(), to.mm());
+    if from == into {
         return p;
     }
     p.unit = to;
-    let v = |x: &mut f64| *x *= k;
+    // Multiply, then divide: `x * (from / into)` turns 25.4 mm into 0.9999999999999999 in.
+    let scale = |x: f64| x * from / into;
+    let v = |x: &mut f64| *x = scale(*x);
     let o = |x: &mut Option<f64>| {
         if let Some(x) = x {
-            *x *= k;
+            *x = scale(*x);
         }
     };
-    let a = |x: &mut [f64; 3]| x.iter_mut().for_each(|x| *x *= k);
+    let a = |x: &mut [f64; 3]| x.iter_mut().for_each(|x| *x = scale(*x));
     for n in &mut p.nodes {
         o(&mut n.x);
         o(&mut n.y);
@@ -135,9 +137,9 @@ pub fn convert(project: &Project, to: Unit) -> Project {
         }
     }
     let offset = |f: &mut Offset| {
-        f.distance *= k;
+        f.distance = scale(f.distance);
         if let Source::Cut { value, .. } = &mut f.source {
-            *value *= k;
+            *value = scale(*value);
         }
     };
     for point in &mut p.points {
