@@ -667,7 +667,8 @@ fn a_ranged_factor_is_typed_as_a_range_and_its_end_patterns_are_recombined_witho
     // both end patterns are marked in the table of results and in the envelope's shares, and the minimum is explained
     let marked = |s: &SolidSession| card_items(s).into_iter().filter_map(|i| if let DockItem::Compare(c) = i { Some(c) } else { None }).flat_map(|c| c.rows).filter(|r| r.chip.as_ref().is_some_and(|c| c.0 == "range end")).count();
     assert_eq!(marked(&s), 2);
-    assert!(texts(&s).iter().any(|t| t.contains("0..1.7 Pressure") && t.contains("2 end patterns")), "{:?}", texts(&s));
+    assert!(texts(&s).iter().any(|t| t.contains("1.4 Pull + 0..1.7 Pressure")), "{:?}", texts(&s));
+    assert!(texts(&s).iter().any(|t| t.contains("2 end patterns")), "{:?}", texts(&s));
     s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Envelope)));
     assert!(marked(&s) >= 2, "the envelope names the end pattern that governs");
     assert!(texts(&s).iter().any(|t| t.contains("smallest end value")), "{:?}", texts(&s));
