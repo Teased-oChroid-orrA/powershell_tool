@@ -453,6 +453,38 @@ Why, from the force at equal travel in the same runs:
 No adaptive rule is added. The error is that of the load-step integration itself, which the next measurement addresses at the material
 point.
 
+### 3D pin stage: substepped plastic update, measured and rejected (2026-12-05)
+
+The idea: the step error above is the error of integrating the plastic update over one large strain increment, so integrate it in
+substeps at the material point and keep few load steps. Built as an opt-in `NlOptions::strain_substeps` (the strain path of each
+Gauss point split into `n` pieces, consistent tangent kept) and wired for the 3D bushed pin stage as 14 steps x 8 substeps against
+today's 34 x 1. Release, 1 layer / 36 around:
+
+| Case | collapse today, lbf | 14 x 8, lbf | change | pin factorisations | user CPU s |
+|---|---:|---:|---:|---:|---:|
+| Base | 3221.841 | 3220.767 | -0.033 % | 208 to 157 | 86.6 to 86.8 |
+| Edge 0.375 in | 3015.128 | 3011.764 | **-0.112 %** | 221 to 145 | 115.0 to 89.5 |
+| Edge 0.75 in | 3241.116 | 3239.578 | -0.047 % | 256 to 136 | 131.3 to 68.5 |
+| 2024-T3 plate | 2444.325 | 2442.227 | -0.086 % | 189 to 113 | 67.7 to 41.6 |
+| 4340 plate, Al pin | 9797.930 | 9795.615 | -0.024 % | 255 to 108 | 120.3 to 36.5 |
+| Interference 0.003 in | 3221.984 | 3222.200 | +0.007 % | 199 to 102 | 65.6 to 35.7 |
+
+User CPU on the loaded machine is noisy; the counts are the measure. Penetration stayed at 2.3e-5 to 4.6e-5 (gate 1e-3), no step cuts.
+
+The method works on the coarser mesh (1 layer / 18 around, base): the 14-step collapse moves from -0.086 % (plain) to +0.004 %
+(8 substeps) against 34 x 1, at 89 factorisations against 163. Finer-around meshes spend more contact iterations, so the gain there is
+smaller (above), and the edge 0.375 in case is **-0.112 %**, over the 0.1 % limit set for this change. At equal travel its force
+agrees within 0.06 % up to 0.93 of the travel; the whole difference is the last point, whose step took 45 iterations (the 34-step curve
+itself steps up 0.06 % at 0.97 of the travel). The limit is the limit, so the substepped path is not wired into Plate Edge and the code
+is not merged. A 20-step variant was not run: its predicted gain on the default case is about 1.2x, which does not justify the added
+kernel option.
+
+Pre-existing, found on the way and not fixed: in `refine_contact` (`fea-core/src/nonlinear.rs`) every augmented-Lagrangian pass starts
+`newton` from the previous pass's committed state, so plastic strain is committed at intermediate iterates and integrated on from
+them. `StepEvent::before` therefore does not reproduce the step's final state (a read-out off the final yield surface by 1e-3 in a
+pressed-block test; 2e-15 with `max_outer: 0`, with and without substeps), and the bracket's shear trace uses that read-out. Fixing it
+changes every plastic contact result, so it needs a decision (`fea-core/AGENTS.md` Pitfalls).
+
 ## Limits
 
 * The FE models a rigid pin in a clearance or line-to-line hole, or an elastic pin pressed in by interference. In 3D the elastic
