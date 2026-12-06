@@ -479,11 +479,14 @@ itself steps up 0.06 % at 0.97 of the travel). The limit is the limit, so the su
 is not merged. A 20-step variant was not run: its predicted gain on the default case is about 1.2x, which does not justify the added
 kernel option.
 
-Pre-existing, found on the way and not fixed: in `refine_contact` (`fea-core/src/nonlinear.rs`) every augmented-Lagrangian pass starts
-`newton` from the previous pass's committed state, so plastic strain is committed at intermediate iterates and integrated on from
-them. `StepEvent::before` therefore does not reproduce the step's final state (a read-out off the final yield surface by 1e-3 in a
-pressed-block test; 2e-15 with `max_outer: 0`, with and without substeps), and the bracket's shear trace uses that read-out. Fixing it
-changes every plastic contact result, so it needs a decision (`fea-core/AGENTS.md` Pitfalls).
+Pre-existing, found on the way, fixed 2026-12-06: in `refine_contact` (`fea-core/src/nonlinear.rs`) every augmented-Lagrangian pass started
+`newton` from the previous pass's committed state, so plastic strain was committed at intermediate iterates and integrated on from
+them. `StepEvent::before` therefore did not reproduce the step's final state (a read-out off the final yield surface by 1.4e-3 in a
+pressed-block test; 2e-15 with `max_outer: 0`, with and without substeps), and the bracket's shear trace uses that read-out. Each pass
+now restarts the plastic state from the step's start state; the read-out is 2e-15 again. The collapse load moves with the integration
+path, release, 1 layer / 36 around, 34 steps: base 3221.841 to 3223.463 lbf (+0.050 %), edge 0.375 in 3015.128 to 3015.988 lbf
+(+0.029 %); peak 3271.048 to 3271.826; penetration 2.30e-5 to 2.15e-5 (gate 1e-3). All debug tests of fea-core, lug-solver,
+fastened-joint-solver, eccentric-bushing, bushing-solver, edge-check, fea-problem and pressure-vessel-solver pass unchanged.
 
 ### 3D pin stage: iterative linear solve, measured and rejected (2026-12-05)
 
