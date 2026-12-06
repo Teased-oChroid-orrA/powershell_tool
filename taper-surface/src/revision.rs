@@ -41,6 +41,11 @@ pub struct Comparison {
 
 /// Compare `old` with `new`. Both geometries are solved with the point definitions of `new`, in its unit.
 pub fn compare(old: &Project, new: &Project) -> Comparison {
+    against(old, new, &solve::project(new).points)
+}
+
+/// [`compare`] where the points of `new` are already solved.
+pub fn against(old: &Project, new: &Project, solved: &[Solved]) -> Comparison {
     let old = io::convert(old, new.unit);
     let tol = 1e-9 * crate::check::size(new);
     let find = |p: &Project, id: &str| p.node(id).and_then(Node::pos);
@@ -79,11 +84,11 @@ pub fn compare(old: &Project, new: &Project) -> Comparison {
     before.points = new.points.clone();
     before.curves = new.curves.clone();
     before.settings = new.settings.clone();
-    let (a, b) = (solve::project(&before), solve::project(new));
+    let a = solve::project(&before);
     let mut points = Vec::new();
     for point in &new.points {
-        let pick = |r: &solve::Report| r.points.iter().find(|s| s.id == point.id).cloned();
-        let (Some(a), Some(b)) = (pick(&a), pick(&b)) else { continue };
+        let pick = |r: &[Solved]| r.iter().find(|s| s.id == point.id).cloned();
+        let (Some(a), Some(b)) = (pick(&a.points), pick(solved)) else { continue };
         let places = |s: &Solved| -> Vec<[f64; 3]> {
             if s.row.is_empty() {
                 s.at.iter().map(|p| p.xyz).collect()

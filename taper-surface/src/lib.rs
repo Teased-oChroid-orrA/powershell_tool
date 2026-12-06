@@ -14,4 +14,5 @@ pub mod solve;
 pub mod source;
 pub mod surface;
 pub mod topology;
+pub mod ui;
 pub mod v3;

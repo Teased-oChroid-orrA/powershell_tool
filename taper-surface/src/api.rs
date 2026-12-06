@@ -214,7 +214,8 @@ impl Session {
             "compare" => {
                 let new = project()?;
                 let old = Project::from_json(&field::<String>(request, "text")?)?;
-                json!({"comparison": revision::compare(&old, &new)})
+                let solved: Vec<Solved> = new.points.iter().map(|x| self.solve_point(&new, x)).collect();
+                json!({"comparison": revision::against(&old, &new, &solved)})
             }
             "check" => json!({"issues": check::check(&project()?)}),
             other => return Err(format!("Unknown request {other}.")),
@@ -299,7 +300,7 @@ pub fn sample() -> Project {
         edges: Vec::new(),
         curves: vec![Curve { id: "C1".into(), name: "Stiffener trace".into(), points: [(1.0, 8.6), (6.0, 7.0), (12.0, 6.9), (18.0, 7.8), (23.0, 7.4)].map(|(x, y)| CurvePoint { x, y, z: None }).to_vec() }],
         points: vec![
-            point("PT1", "Pilot hole A", Method::Offsets { offsets: vec![offset(line("101", "104"), 1.5, 1), offset(Source::Cut { axis: 0, value: 7.0 }, 2.0, 1)], near: None }),
+            point("PT1", "Pilot hole A", Method::Offsets { offsets: vec![offset(Source::Path { nodes: ["101", "102", "103", "104"].map(String::from).to_vec() }, 1.5, 1), offset(Source::Cut { axis: 0, value: 7.0 }, 2.0, 1)], near: None }),
             point("PT2", "Clip datum", Method::Offsets { offsets: vec![offset(Source::Node { id: "204".into() }, 5.0, 1), offset(Source::Curve { id: "C1".into() }, 1.25, -1)], near: None }),
             point("PT3", "Fastener row", Method::Row(RowSpec { offset: offset(line("301", "302"), 1.0, -1), pitch: Some(1.0), count: 0, start_margin: 0.5, end_margin: 0.5, reverse: false, near: None })),
             point("PT4", "Probe check", Method::Xy { x: 11.5, y: 2.25, z_near: None }),
