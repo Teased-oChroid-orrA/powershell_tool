@@ -72,15 +72,22 @@ impl SolidSession {
                 Err(why) => notes.push(format!("saved load-case results not used: {why}")),
             }
         }
-        let view = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|mut v| v.get_mut("view").map(serde_json::Value::take));
-        if let Some(view) = view {
-            match serde_json::from_value::<Places>(view) {
-                Ok(places) if places.version <= VIEW_VERSION => self.mc.restore_places(places),
-                Ok(places) => notes.push(format!("the saved probe and cut are of a newer version ({})", places.version)),
-                Err(e) => notes.push(format!("the saved probe and cut are unreadable: {e}")),
-            }
-        }
+        notes.extend(self.restore_view(&text));
         self.touch();
         (!notes.is_empty()).then(|| notes.join("; "))
+    }
+
+    /// Put back the `view` key of the model text `text`; why it could not be, when it could not.
+    pub(super) fn restore_view(&mut self, text: &str) -> Option<String> {
+        let view = serde_json::from_str::<serde_json::Value>(text).ok()?.get_mut("view")?.take();
+        match serde_json::from_value::<Places>(view) {
+            Ok(places) if places.version <= VIEW_VERSION => {
+                let mesh = self.multi_current().and_then(|s| s.mesh()).map(case_store::mesh_fingerprint);
+                self.mc.restore_places(places, mesh);
+                None
+            }
+            Ok(places) => Some(format!("the saved probe and cut are of a newer version ({})", places.version)),
+            Err(e) => Some(format!("the saved probe and cut are unreadable: {e}")),
+        }
     }
 }

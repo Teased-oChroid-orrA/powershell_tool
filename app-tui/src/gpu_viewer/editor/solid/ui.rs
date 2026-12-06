@@ -339,13 +339,16 @@ impl Authoring for SolidSession {
         format!("{} | {}{}", self.bench.label(), self.problem.name, if self.dirty { " *" } else { "" })
     }
     fn restore_recovery(&mut self) -> Result<(), String> {
-        let p = super::read_problem(&self.path.with_extension("recovery.json"))?;
-        self.replace(p);
+        let text = std::fs::read_to_string(self.path.with_extension("recovery.json")).map_err(|e| e.to_string())?;
+        self.replace(Problem::from_json(&text)?);
         self.dirty = true;
-        Ok(())
+        match self.restore_view(&text) {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
     }
     fn recovery_json(&self) -> Result<String, String> {
-        self.problem.to_json()
+        self.model_json()
     }
     fn dirty(&self) -> bool {
         self.dirty
