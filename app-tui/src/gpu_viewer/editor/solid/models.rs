@@ -28,6 +28,14 @@ impl SolidSession {
     pub(super) fn start_model(&mut self, problem: Problem) {
         self.replace(problem);
         self.selected_feature = None;
+        self.forget_built();
+        self.pick_positions.clear();
+        self.want_view = Some(if self.problem.analysis == fea_problem::Analysis::Solid { crate::gpu_viewer::controller::StandardView::Isometric } else { crate::gpu_viewer::controller::StandardView::Front });
+        self.touch();
+    }
+
+    /// Drop the mesh and the results of a single solve and a study.
+    pub(super) fn forget_built(&mut self) {
         self.solved = None;
         self.preview = None;
         self.preview_error = None;
@@ -35,9 +43,6 @@ impl SolidSession {
         self.show_results = false;
         self.show_study = false;
         self.study = None;
-        self.pick_positions.clear();
-        self.want_view = Some(if self.problem.analysis == fea_problem::Analysis::Solid { crate::gpu_viewer::controller::StandardView::Isometric } else { crate::gpu_viewer::controller::StandardView::Front });
-        self.touch();
     }
 
     /// File > New: an empty part with an empty Sketch1 on the Front plane, opened for drawing.
@@ -157,6 +162,9 @@ impl SolidSession {
                         }
                         None => format!("Opened {path}"),
                     };
+                    if let Some(note) = self.restore_saved() {
+                        self.status = format!("{}; {note}", self.status);
+                    }
                 }
                 Err(e) => self.status = format!("Open failed: {e}"),
             }

@@ -17,9 +17,9 @@ const MAX_STORE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ENTRIES: usize = 64;
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(deny_unknown_fields)]
-struct KeyRecord {
+pub(crate) struct KeyRecord {
     geometry: String,
     material: String,
     boundary_conditions: String,
@@ -29,7 +29,7 @@ struct KeyRecord {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
-struct BlockRecord {
+pub(crate) struct BlockRecord {
     kind: String,
     conn: Vec<usize>,
     e: f64,
@@ -41,7 +41,7 @@ struct BlockRecord {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
-struct MeshRecord {
+pub(crate) struct MeshRecord {
     key: KeyRecord,
     /// "PlaneStress" | "PlaneStrain" | "Axisymmetric" | "Solid"
     physics: String,
@@ -75,13 +75,16 @@ pub struct DecodeReport {
 
 /// FNV-1a 64 over the record's canonical JSON: detects accidental corruption, it is not an authenticity claim.
 fn checksum(record: &MeshRecord) -> Result<String, String> {
-    let text = serde_json::to_string(record).map_err(|e| e.to_string())?;
+    Ok(fnv64(&serde_json::to_string(record).map_err(|e| e.to_string())?))
+}
+
+pub(crate) fn fnv64(text: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.bytes() {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    Ok(format!("{h:016x}"))
+    format!("{h:016x}")
 }
 
 fn physics_of(m: &Mesh) -> (String, f64) {
@@ -97,19 +100,24 @@ fn record_of(key: &WorkloadKey, m: &Mesh) -> Option<MeshRecord> {
     if m.blocks.iter().any(|b| b.plasticity.is_some() || b.thermal.is_some() || b.material.aniso.is_some()) {
         return None;
     }
+    Some(linear_record(KeyRecord { geometry: key.geometry.clone(), material: key.material.clone(), boundary_conditions: key.boundary_conditions.clone(), contact: key.contact.clone(), qois: key.qois.clone() }, m))
+}
+
+/// Everything of `m` but plasticity, heat data and anisotropy (a caller that keeps those adds them to the rebuilt blocks).
+pub(crate) fn linear_record(key: KeyRecord, m: &Mesh) -> MeshRecord {
     let (physics, thickness) = physics_of(m);
-    Some(MeshRecord {
-        key: KeyRecord { geometry: key.geometry.clone(), material: key.material.clone(), boundary_conditions: key.boundary_conditions.clone(), contact: key.contact.clone(), qois: key.qois.clone() },
+    MeshRecord {
+        key,
         physics,
         thickness,
         nodes: m.nodes.clone(),
         blocks: m.blocks.iter().map(|b| BlockRecord { kind: format!("{:?}", b.kind), conn: b.conn.clone(), e: b.material.e, nu: b.material.nu, alpha: b.material.alpha, density: b.density, name: b.name.clone() }).collect(),
         node_sets: m.node_sets.clone(),
         surfaces: m.surfaces.clone(),
-    })
+    }
 }
 
-fn mesh_of(r: &MeshRecord) -> Result<Mesh, String> {
+pub(crate) fn mesh_of(r: &MeshRecord) -> Result<Mesh, String> {
     let physics = match r.physics.as_str() {
         "PlaneStress" if r.thickness.is_finite() && r.thickness > 0.0 => Physics::PlaneStress { thickness: r.thickness },
         "PlaneStrain" if r.thickness.is_finite() && r.thickness > 0.0 => Physics::PlaneStrain { thickness: r.thickness },

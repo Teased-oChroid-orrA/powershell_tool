@@ -139,7 +139,7 @@ impl Problem {
 }
 
 /// What one bolt carries in the solved state.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct FastenerResult {
     pub size: String,
     /// The clamp force the bolt was tightened to (from the force, or from the torque).

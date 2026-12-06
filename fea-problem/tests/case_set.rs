@@ -272,7 +272,7 @@ fn the_difference_field_and_the_table_of_extremes_match_a_direct_reading() {
     let mut q = p.clone();
     q.mesh.size = 0.7;
     let other = run(&q);
-    let mixed = CaseSet { problem: p.clone(), notes: Vec::new(), entries: vec![set.entries[1].clone(), Entry { name: "finer".into(), kind: EntryKind::Case(0), data: other.entries[1].data.clone() }] };
+    let mixed = CaseSet { problem: p.clone(), notes: Vec::new(), import: None, entries: vec![set.entries[1].clone(), Entry { name: "finer".into(), kind: EntryKind::Case(0), data: other.entries[1].data.clone() }] };
     let why = mixed.difference(0, 1, Field::VonMises).unwrap_err();
     assert!(why.contains("different meshes") && why.contains("finer"), "{why}");
     assert!(mixed.envelope(Field::VonMises, &[]).is_err());

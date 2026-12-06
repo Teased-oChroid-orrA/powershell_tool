@@ -59,14 +59,14 @@ impl Field {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct Extreme {
     pub value: f64,
     pub at: [f64; 3],
 }
 
 /// What one pass of mesh + solve produced.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct PassInfo {
     pub nodes: usize,
     pub elements: usize,
@@ -75,7 +75,7 @@ pub struct PassInfo {
     pub max_von_mises: f64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct Summary {
     pub nodes: usize,
     pub elements: usize,
@@ -110,7 +110,7 @@ pub struct Summary {
 }
 
 /// What yielding did in an elastic-plastic solve.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct PlasticSummary {
     /// Largest equivalent plastic strain at a Gauss point.
     pub max_strain: f64,
@@ -553,7 +553,7 @@ pub(crate) struct Pass {
 
 /// What one contact pair transmitted, from the converged contact tractions (integrals: pointwise pressures scatter on
 /// non-matching meshes). The two passes of a pair carry half of the physical pressure each; their sum is the physical one.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct ContactResult {
     pub a: String,
     pub b: String,
@@ -578,7 +578,7 @@ struct PlasticPass {
 
 /// What the interference fit of one bushing did, from the converged contact tractions (integrals, which are reliable:
 /// pointwise pressures scatter on non-matching meshes).
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct InterfaceResult {
     /// Hole number.
     pub hole: usize,

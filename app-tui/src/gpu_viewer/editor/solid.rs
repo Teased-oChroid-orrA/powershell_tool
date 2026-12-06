@@ -38,6 +38,7 @@ mod multi_cards;
 mod multi_cut;
 mod picking;
 mod refining;
+mod saved;
 mod sketch;
 mod sketching;
 pub mod stepops;
@@ -397,7 +398,7 @@ impl SolidSession {
         // A file written with a feature history is rebuilt from it, so the geometry always matches the recipe.
         let history_error = problem.apply_history().err();
         let template = templates().iter().position(|(_, p)| p.name == problem.name).unwrap_or(0);
-        Self {
+        let mut session = Self {
             problem,
             saved_revision: crate::persistence::revision(&path),
             path,
@@ -456,7 +457,11 @@ impl SolidSession {
             edge_run: None,
             edge_worker: Worker::new("fea-edge-check"),
             mc: multi::Multi::new(),
+        };
+        if let Some(note) = session.restore_saved() {
+            session.status = if session.status.is_empty() { note } else { format!("{}; {note}", session.status) };
         }
+        session
     }
 
     // ------------------------------------------------------------------ queries
@@ -770,8 +775,16 @@ impl SolidSession {
     fn read_mesh(&mut self, path: &str) {
         match std::fs::read_to_string(path) {
             Ok(text) => {
+                // A model names its mesh file, not the file's contents: other contents make what was built from them stale.
+                let changed = self.import.as_ref().is_some_and(|(p, old)| p == path && *old != text)
+                    || self.mc.set.as_ref().and_then(|s| s.import.as_ref()).is_some_and(|f| *f != fea_problem::case_store::import_fingerprint(&text));
                 self.import = Some((path.to_string(), text));
                 self.status = format!("Read mesh file {path}");
+                if changed {
+                    self.forget_built();
+                    self.mc.set = None;
+                    self.status.push_str(": its contents changed, so the mesh and results were dropped");
+                }
             }
             Err(e) => self.status = format!("Could not read {path}: {e}"),
         }
@@ -899,11 +912,11 @@ impl SolidSession {
             self.status = "Save conflict: this file changed externally. Reopen it before saving; your edits remain in recovery.".into();
             let _ = crate::persistence::write(
                 self.path.with_extension("recovery.json"),
-                self.problem.to_json().unwrap_or_default(),
+                self.model_json().unwrap_or_default(),
             );
             return;
         }
-        let result = self.problem.to_json().and_then(|json| {
+        let result = self.model_json().and_then(|json| {
             if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
@@ -914,6 +927,9 @@ impl SolidSession {
                 self.dirty = false;
                 self.saved_revision = crate::persistence::revision(&self.path);
                 self.status = format!("Saved {}", self.path.display());
+                if let Some(note) = self.save_results() {
+                    self.status = format!("{}; {note}", self.status);
+                }
             }
             Err(e) => self.status = format!("Save failed: {e}"),
         }
@@ -930,6 +946,9 @@ impl SolidSession {
                     Some(e) => format!("Loaded {}, but its feature history cannot be rebuilt: {e}", self.path.display()),
                     None => format!("Loaded {}", self.path.display()),
                 };
+                if let Some(note) = self.restore_saved() {
+                    self.status = format!("{}; {note}", self.status);
+                }
             }
             Err(e) => self.status = format!("Load failed: {e}"),
         }

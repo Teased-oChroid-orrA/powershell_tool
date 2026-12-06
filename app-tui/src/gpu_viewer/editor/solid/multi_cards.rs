@@ -484,7 +484,8 @@ impl SolidSession {
                 };
                 match at {
                     Ok(a) => {
-                        self.mc.probe = Some(a);
+                        self.mc.set_probe(Some(a));
+                        self.dirty = true;
                         Some(true)
                     }
                     Err(e) => {
@@ -514,6 +515,7 @@ impl SolidSession {
                     self.mc.section.position = Some(v[0]);
                 }
                 self.mc.section.line = Some([v[4], v[5], v[6], v[7]]);
+                self.dirty = true;
                 Some(true)
             }
             _ => None,
