@@ -204,6 +204,12 @@ combination to 1e-12, factors sampled inside the ranges never leave the envelope
 1e-6 and 1e6 give the same governing patterns and scaled extremes to 1e-9, plastic ranged combination solved per pattern),
 `tests/case_store.rs` (round trip to the bit), `multi_tests.rs` (card text `0..1.7`, refusal of `2..1` and `x..1`, chips, the
 minimum note, recombination without a solve).
+Full debug run on the merged tree (after `main` at `9925bad`): `fea-core`, `fea-problem`, `lug-solver`, `eccentric-bushing`,
+`bushing-solver`, `edge-check`, `fastened-joint-solver` and `pressure-vessel-solver` together 1668 passed, 0 failed, 99 ignored;
+`app-tui --lib` 1441 passed, 0 failed, 49 ignored. The headless renders `multi-cases` and `multi-envelope` (`multicase_snapshot`,
+a ranged combination in the plate fixture) show the `range end` chips, both end patterns in the table and the envelope shares,
+and the explanatory note. In that fixture the upper end of the ranged combination equals the plain `1.4 Pull + 1.7 Pressure`
+entry, so the plain entry takes the governing share (ties go to the first entry).
 
 ## Limits (stated)
 - Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.
