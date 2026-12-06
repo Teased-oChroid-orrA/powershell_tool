@@ -609,6 +609,7 @@ impl SolidSession {
         f(&mut self.problem);
         if self.problem != before {
             self.failure = None;
+            self.mc.follow_units(&before, &self.problem);
             self.undo.push(before);
             if self.undo.len() > UNDO_LIMIT {
                 self.undo.remove(0);
@@ -646,18 +647,24 @@ impl SolidSession {
     }
     fn replace(&mut self, problem: Problem) {
         self.saved_geometry = None;
+        // A probe and a cut are places on the model that is leaving.
+        self.mc.forget_places();
         self.edit(|p| *p = problem);
         self.clear_selection();
     }
     fn undo(&mut self) {
         if let Some(prev) = self.undo.pop() {
-            self.redo.push(std::mem::replace(&mut self.problem, prev));
+            let before = std::mem::replace(&mut self.problem, prev);
+            self.mc.follow_units(&before, &self.problem);
+            self.redo.push(before);
             self.after_history();
         }
     }
     fn redo(&mut self) {
         if let Some(next) = self.redo.pop() {
-            self.undo.push(std::mem::replace(&mut self.problem, next));
+            let before = std::mem::replace(&mut self.problem, next);
+            self.mc.follow_units(&before, &self.problem);
+            self.undo.push(before);
             self.after_history();
         }
     }

@@ -335,3 +335,161 @@ fn a_heat_only_study_with_cases_says_cases_do_not_apply() {
     let s = SolidSession::new(p, temp("heat-cases"));
     assert!(texts(&s).iter().any(|t| t.contains("Thermal") && t.contains("not worked out here")), "{:?}", texts(&s));
 }
+
+/// A 12 x 2 bar under a uniform pull of 1000 psi: the von Mises stress is 1000 along any line, on any mesh.
+fn bar_cases() -> Problem {
+    use fea_problem::{Geometry, Shape, Support};
+    let mut p = fea_problem::templates::templates().remove(0).1;
+    p.geometry = Geometry::Sketch { outer: Shape::Rect { x0: 0.0, y0: 0.0, x1: 12.0, y1: 2.0 }, holes: Vec::new(), depth: 1.0, layers: 1, regions: Vec::new() };
+    p.supports = vec![Support::roller("left", 0), Support::Point { x: 0.0, y: 0.0, z: 0.0, ux: None, uy: Some(0.0), uz: None }];
+    p.loads = vec![Load::Traction { edge: "right".into(), tx: 1000.0, ty: 0.0, tz: 0.0 }];
+    p.mesh.size = 0.9;
+    p.mesh.adapt_passes = 0;
+    p.add_case("Pull");
+    p
+}
+
+fn line_plot(s: &SolidSession) -> crate::gpu_viewer::ui::Plot {
+    card_items(s).into_iter().find_map(|i| if let DockItem::Plot(p) = i { Some(p) } else { None }).expect("the line plot")
+}
+
+#[test]
+fn the_line_plot_axes_and_the_chosen_line_follow_a_unit_conversion() {
+    use fea_problem::UnitSystem;
+    let mut s = SolidSession::new(bar_cases(), temp("units-line"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    s.mc.section.line = Some([2.0, 1.0, 10.0, 1.0]);
+    let before = line_plot(&s);
+    assert!(before.x_label.ends_with("[in]") && before.y_label.ends_with("[psi]"), "{} / {}", before.x_label, before.y_label);
+    for to in [UnitSystem::MmMpa, UnitSystem::MeterPa] {
+        let from = s.problem.units;
+        let (lf, sf) = (from.length_m() / to.length_m(), from.stress_pa() / to.stress_pa());
+        let old = line_plot(&s);
+        s.convert_units(to);
+        all_solved(&mut s);
+        s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+        let new = line_plot(&s);
+        assert!(new.x_label.ends_with(&format!("[{}]", to.length())) && new.y_label.ends_with(&format!("[{}]", to.stress())), "{} / {}", new.x_label, new.y_label);
+        let (a, b) = (&old.series[0].points, &new.series[0].points);
+        assert_eq!(a.len(), b.len(), "{to:?}: the line lies where it lay, so as many points are inside");
+        let span = b.last().expect("points on the line")[0];
+        for (x, y) in a.iter().zip(b) {
+            assert!((x[0] * lf - y[0]).abs() <= 1e-9 * span, "{to:?} distance {} against {}", y[0], x[0] * lf);
+            assert!((x[1] * sf - y[1]).abs() <= 1e-8 * y[1].abs(), "{to:?} stress {} against {}", y[1], x[1] * sf);
+        }
+    }
+}
+
+#[test]
+fn the_cut_the_line_and_a_point_probe_move_with_a_conversion_and_its_undo_but_not_with_a_declaration() {
+    use fea_problem::UnitSystem;
+    let mut s = SolidSession::new(block_cases(), temp("units-cut"));
+    s.mc.section.position = Some(1.0);
+    s.mc.section.line = Some([0.5, 0.25, 2.0, 0.25]);
+    s.mc.probe = Some(ProbeAt::Point([1.0, 0.5, 0.25]));
+    let close = |s: &SolidSession, k: f64| {
+        let line = s.mc.section.line.unwrap();
+        let ProbeAt::Point(p) = s.mc.probe.unwrap() else { panic!("a point probe") };
+        let got = [s.mc.section.position.unwrap(), line[0], line[1], line[2], line[3], p[0], p[1], p[2]];
+        for (g, w) in got.iter().zip([1.0, 0.5, 0.25, 2.0, 0.25, 1.0, 0.5, 0.25]) {
+            assert!((g - k * w).abs() <= 1e-12 * k * w, "{got:?} x {k}");
+        }
+    };
+    s.convert_units(UnitSystem::MmMpa);
+    close(&s, 25.4);
+    s.do_action(SolidAction::Undo);
+    assert_eq!(s.problem.units, UnitSystem::InchPsi);
+    close(&s, 1.0);
+    s.do_action(SolidAction::Redo);
+    close(&s, 25.4);
+    // reading the same numbers as other units moves nothing
+    s.declare_units(UnitSystem::MeterPa);
+    close(&s, 25.4);
+    s.do_action(SolidAction::Undo);
+    close(&s, 25.4);
+    // an edit that has nothing to do with units moves nothing
+    s.edit(|p| p.mesh.size *= 0.5);
+    close(&s, 25.4);
+}
+
+#[test]
+fn applying_the_section_card_unchanged_keeps_the_line_of_a_plane_model() {
+    let mut s = SolidSession::new(bar_cases(), temp("line-card"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    let before = line_plot(&s).series[0].points.clone();
+    assert!(before.len() > 10, "the line crosses the bar");
+    s.do_action(SolidAction::OpenCard(CardForm::Section));
+    s.do_action(SolidAction::CardApply);
+    // down the middle of the 12 x 2 bar, as the card said, not along the plane axes of a solid's cut
+    assert_eq!(s.mc.section.line, Some([6.0, 0.0, 6.0, 2.0]));
+    assert_eq!(line_plot(&s).series[0].points, before);
+}
+
+#[test]
+fn the_line_plot_breaks_where_the_line_leaves_the_material() {
+    let mut s = SolidSession::new(plate_cases(), temp("gap"));
+    all_solved(&mut s);
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    // the default line of this plane model runs down its middle, through the bore
+    let plot = line_plot(&s);
+    assert_eq!(plot.series.len(), 2, "a stretch on each side of the bore");
+    assert!(plot.series[0].label == plot.series[1].label && plot.series[0].color == plot.series[1].color);
+    let step = plot.series[0].points[1][0] - plot.series[0].points[0][0];
+    let gap = plot.series[1].points[0][0] - plot.series[0].points.last().unwrap()[0];
+    assert!(gap > 3.0 * step, "gap {gap} against a sample step {step}");
+}
+
+#[test]
+fn another_model_starts_without_the_probe_and_cut_of_the_one_before() {
+    let mut s = SolidSession::new(block_cases(), temp("forget-places"));
+    s.mc.section.position = Some(1.0);
+    s.mc.section.line = Some([0.5, 0.25, 2.0, 0.25]);
+    s.mc.probe = Some(ProbeAt::Point([1.0, 0.5, 0.25]));
+    s.mc.plotted.insert(1);
+    s.do_action(SolidAction::OpenTemplate(0));
+    assert_eq!((s.mc.section.position, s.mc.section.line, s.mc.probe, s.mc.plotted.len()), (None, None, None, 0));
+}
+
+#[test]
+fn the_case_set_is_written_beside_the_model_with_the_probe_and_the_line_shown() {
+    let path = temp("export");
+    let dir = path.with_file_name("model-load-cases");
+    let mut s = SolidSession::new(bar_cases(), path);
+    // before a solve the command says what is missing and writes nothing
+    assert!(s.multi_export_availability().is_err_and(|e| e.contains("solve all load cases")));
+    s.do_action(SolidAction::Multi(MultiAct::Export));
+    assert!(s.status.starts_with("Cannot export") && !dir.exists(), "{}", s.status);
+    all_solved(&mut s);
+    let offered = |s: &SolidSession| card_items(s).into_iter().any(|i| matches!(i, DockItem::Pills(p) if p.iter().any(|p| p.text == "Export results")));
+    assert!(offered(&s));
+    assert!(s.model_items().iter().any(|i| matches!(i, crate::gpu_viewer::menu::Item::Entry(e) if e.label.starts_with("Export load cases") && e.enabled)));
+    s.mc.section.line = Some([2.0, 1.0, 10.0, 1.0]);
+    s.mc.probe = Some(ProbeAt::Point([6.0, 1.0, 0.0]));
+    s.do_action(SolidAction::Multi(MultiAct::Export));
+    assert!(s.status.starts_with("Wrote"), "{}", s.status);
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let profile = read("profile.csv");
+    let rows: Vec<Vec<&str>> = profile.lines().skip(1).map(|l| l.split(',').collect()).collect();
+    s.do_action(SolidAction::Multi(MultiAct::Tab(MultiTab::Section)));
+    let plot = line_plot(&s).series[0].points.clone();
+    assert_eq!(rows.len(), 2 * super::multi::PROFILE_SAMPLES, "two results (the model as set up and the pull)");
+    let first: f64 = rows[0][3].parse().unwrap();
+    assert_eq!(first, 2.0, "the profile starts where the chosen line does: {}", profile.lines().nth(1).unwrap());
+    assert_eq!(plot.len(), super::multi::PROFILE_SAMPLES);
+    assert!(read("probe.csv").lines().count() == 3 && read("report.txt").contains("profile.csv"));
+    // a second export replaces the files and leaves no backup copies in the folder
+    let names = || {
+        let mut v: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    let before = names();
+    s.do_action(SolidAction::Multi(MultiAct::Export));
+    assert_eq!(names(), before);
+    assert!(before.iter().all(|n| !n.contains("previous")), "{before:?}");
+    // an edit makes the results stale: no export, and the pill goes
+    s.edit(|p| p.mesh.size *= 0.5);
+    assert!(!offered(&s) && s.multi_export_availability().is_err_and(|e| e.contains("changed")));
+}

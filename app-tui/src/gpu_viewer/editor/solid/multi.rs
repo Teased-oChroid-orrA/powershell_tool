@@ -11,6 +11,7 @@ use crate::gpu_viewer::{
 };
 use fea_core::locate::Locator;
 use fea_problem::{
+    case_export::{ExportRequest, LineSpec},
     case_set::{self, CaseSet, Data, EntryKind},
     margin::{self, Strength},
     probe::Probe,
@@ -87,7 +88,12 @@ pub enum MultiAct {
     PlotEntry(usize),
     /// Back to the single-case result of the last solve.
     ShowSingle,
+    /// Write the case set as files beside the model.
+    Export,
 }
+
+/// Points along the section line, for the plot and the exported profile.
+pub(super) const PROFILE_SAMPLES: usize = 60;
 
 /// Where the probe reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,6 +161,29 @@ impl Multi {
             bbox: None,
             pick_nodes: Vec::new(),
         }
+    }
+
+    /// Drop the probe, the cut and the plotted choice (another model replaced this one).
+    pub(super) fn forget_places(&mut self) {
+        let fresh = Self::new();
+        (self.probe, self.pick_armed, self.section, self.plotted) = (fresh.probe, fresh.pick_armed, fresh.section, fresh.plotted);
+    }
+
+    /// The cut position, the section line and a point probe are lengths held beside the model. The model changed from
+    /// `before` to `now`: carry them through a unit conversion, which changes the unit system and the mesh size together.
+    /// Declaring other units changes no number, so it moves nothing.
+    pub(super) fn follow_units(&mut self, before: &Problem, now: &Problem) {
+        let k = before.units.length_m() / now.units.length_m();
+        if before.units == now.units || (now.mesh.size - before.mesh.size * k).abs() > 1e-9 * now.mesh.size.abs() {
+            return;
+        }
+        let position = self.section.position.iter_mut();
+        let line = self.section.line.iter_mut().flatten();
+        let point = match &mut self.probe {
+            Some(ProbeAt::Point(p)) => Some(p),
+            _ => None,
+        };
+        position.chain(line).chain(point.into_iter().flatten()).for_each(|v| *v *= k);
     }
 }
 
@@ -406,6 +435,7 @@ impl SolidSession {
                 self.mc.show = false;
                 self.show_results = self.current_solution().is_some();
             }
+            MultiAct::Export => self.multi_export(),
         }
         self.touch();
     }
@@ -577,8 +607,9 @@ impl SolidSession {
         }
     }
 
-    /// Profile along `a`..`b` of entry `entry`'s field: `(distance, value)` where the line is inside the model.
-    pub(super) fn multi_profile(&self, entry: usize, field: Field, a: [f64; 3], b: [f64; 3], n: usize) -> Vec<[f64; 2]> {
+    /// Profile along `a`..`b` of entry `entry`'s field: `(distance, value)`, one run for each stretch of the line inside the
+    /// model (a line across a bore has two: nothing is read, or drawn, where there is no material).
+    pub(super) fn multi_profile(&self, entry: usize, field: Field, a: [f64; 3], b: [f64; 3], n: usize) -> Vec<Vec<[f64; 2]>> {
         let Some(set) = self.mc.set.as_ref() else { return Vec::new() };
         let Some(first) = set.entries.iter().find_map(|e| e.data.as_ref().ok()?.solved()) else { return Vec::new() };
         let Ok(values) = set.node_values(entry, field) else { return Vec::new() };
@@ -587,7 +618,8 @@ impl SolidSession {
         }
         let loc = self.mc.locator.borrow();
         let Some(loc) = loc.as_ref() else { return Vec::new() };
-        fea_problem::probe::line_probes(loc, &first.model, a, b, n).into_iter().filter_map(|(s, p)| Some([s, p?.value(&values)])).collect()
+        let probes = fea_problem::probe::line_probes(loc, &first.model, a, b, n);
+        probes.split(|(_, p)| p.is_none()).filter(|run| !run.is_empty()).map(|run| run.iter().filter_map(|(s, p)| Some([*s, p.as_ref()?.value(&values)])).collect()).collect()
     }
 
     /// The cut plane of the Section tab on the shared mesh.
@@ -631,6 +663,59 @@ impl SolidSession {
             let (uc, vc) = (0.5 * (e[0] + e[1]), 0.5 * (e[2] + e[3]));
             Some(if e[1] - e[0] >= e[3] - e[2] { [e[0], vc, e[1], vc] } else { [uc, e[2], uc, e[3]] })
         })
+    }
+
+    /// The line the Section tab reads: its end points in the model and its four numbers, which are in the cut plane's
+    /// `(u, v)` for a solid and in the model's `(x, y)` for a plane model (that has no cut face).
+    pub(super) fn profile_line(&self) -> Option<([f64; 3], [f64; 3], [f64; 4])> {
+        if self.problem.analysis_dim() == 3 {
+            let plane = self.section_plane()?;
+            let l = self.section_line(&plane)?;
+            return Some((plane.point(l[0], l[1]), plane.point(l[2], l[3]), l));
+        }
+        let l = self.mc.section.line.or_else(|| {
+            let (lo, hi) = self.mc.bbox?;
+            let x = 0.5 * (lo[0] + hi[0]);
+            Some([x, lo[1], x, hi[1]])
+        })?;
+        Some(([l[0], l[1], 0.0], [l[2], l[3], 0.0], l))
+    }
+
+    // ------------------------------------------------------------------ export
+
+    /// Why the case set cannot be written now.
+    pub fn multi_export_availability(&self) -> Result<(), String> {
+        match (self.multi_current(), &self.mc.set) {
+            (Some(set), _) if set.mesh().is_some() => Ok(()),
+            (Some(_), _) => Err("none of the load cases solved".into()),
+            (None, Some(_)) => Err("the model changed since the load cases were solved: solve them again".into()),
+            (None, None) => Err("solve all load cases first".into()),
+        }
+    }
+
+    /// Write the case set into `<model>-load-cases/` beside the model file, the report last so that it never lists a file
+    /// that was not written.
+    fn multi_export(&mut self) {
+        if let Err(why) = self.multi_export_availability() {
+            self.status = format!("Cannot export the load cases: {why}.");
+            return;
+        }
+        let Some(set) = self.multi_current().cloned() else { return };
+        let probe = self.multi_probe();
+        let line = self.profile_line().map(|(from, to, _)| LineSpec { from, to, samples: PROFILE_SAMPLES });
+        let section = if self.problem.analysis_dim() == 3 { self.section_plane() } else { None };
+        let stem = self.path.file_stem().map_or("model".to_string(), |s| s.to_string_lossy().to_string());
+        let dir = self.path.with_file_name(format!("{stem}-load-cases"));
+        let written = set.export_files(&ExportRequest { probe: probe.as_ref(), line, section }).and_then(|files| {
+            for f in files.iter().rev() {
+                crate::persistence::write_derived(dir.join(&f.name), &f.text).map_err(|e| format!("{}: {e}", f.name))?;
+            }
+            Ok(files.len())
+        });
+        self.status = match written {
+            Ok(n) => format!("Wrote {n} files to {}", dir.display()),
+            Err(e) => format!("Export failed: {e}"),
+        };
     }
 
     // ------------------------------------------------------------------ viewport overlays

@@ -1959,7 +1959,8 @@ fn plot_ui(ui: &mut egui::Ui, plot: &Plot, p: &Palette) {
         painter.text(at + Vec2::new(if right { 6.0 } else { -6.0 }, -2.0), if right { Align2::LEFT_BOTTOM } else { Align2::RIGHT_BOTTOM }, &m.text, FontId::monospace(10.0), c);
     }
     ui.horizontal_wrapped(|ui| {
-        for s in &plot.series {
+        // one key per curve: a curve with gaps is several series of the same name and colour
+        for (_, s) in plot.series.iter().enumerate().filter(|(i, s)| !plot.series[..*i].iter().any(|o| o.label == s.label && o.color == s.color)) {
             let (r, _) = ui.allocate_exact_size(Vec2::new(16.0, 10.0), Sense::hover());
             ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(2.0, plot_color(p, s.color)));
             ui.label(RichText::new(&s.label).size(11.0).color(p.dim));
