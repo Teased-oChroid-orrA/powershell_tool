@@ -121,6 +121,23 @@ Repeated after merging `main` at `c1e6c63` (head `20ca98e`): `app-tui --lib` 143
 Edge solve speed in `fea-core` / `lug-solver` and test-only changes) are covered by the PR's CI run.
 Not done: no ribbon export entry (card button and File menu only); the terminal FEA Workbench has no case-set export.
 
+## Follow-up 5: saved results, probe and cut (2026-12-05)
+The model file keeps the probe, the cut plane and line and the plotted results under a `view` key (`multi::Places`, version 1).
+A file with nothing to keep is written as before, and `Problem::from_json` passes over the key, so older files load unchanged.
+Load-case results go to `<model>.cases` beside it when Save finds them current (`fea_problem::case_store`, schema 1: a header
+with a checksum and a body; each distinct mesh once; superposed combinations added up again on load; numbers round-trip to
+the bit). Opening, loading or starting on the file brings both back without a solve. A saved set is refused with the reason,
+never adapted, when it is damaged, cut short, of a newer version, of a different model or of a changed imported mesh file. A
+node or element probe returns, and survives a re-solve, only on the same mesh (fingerprint of nodes and connectivity); a point
+probe always does. A solve and an edit of the probe, cut or plot choice mark the model as unsaved. The recovery file keeps
+the view, not the results.
+
+Also fixed: reading a changed imported mesh file again left the mesh, the single result and the case results shown as
+current, because the model names the file and not its contents.
+
+Not done: only load-case results are saved (not the single solve or a study); the terminal FEA Workbench drops the `view` key
+when it saves; a `.cases` file left behind by an older version of the model stays on disk and is reported as not used.
+
 ## Limits (stated)
 - Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.
