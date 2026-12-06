@@ -92,7 +92,7 @@ fn cylinder(r: f64, length: f64) -> Project {
 
 #[test]
 fn curved_surface_is_refined_to_the_tolerance() {
-    let (r, s, h) = (4.0, 5.0, 3.0);
+    let (r, s, h) = (4.0f64, 5.0, 3.0);
     let rim = |side| Offset { source: Source::Path { nodes: ["0", "1", "2"].map(String::from).to_vec() }, distance: h, side, extend: true };
     let want = [r * (s / r).cos(), r * (s / r).sin(), h];
     let found = [(1, 1), (1, -1), (-1, 1), (-1, -1)].into_iter().find_map(|(a, b)| {
