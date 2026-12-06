@@ -202,6 +202,7 @@ impl SolidSession {
         for kind in ExportKind::ALL {
             out.push(Item::Entry(Entry::new(kind.label(), "", ui(SolidAction::Export(kind))).when(self.results_availability())));
         }
+        out.push(Item::Entry(Entry::new("Export load cases (report, .csv, .vtu)", "", ui(SolidAction::Multi(MultiAct::Export))).when(self.multi_export_availability())));
         out
     }
 }

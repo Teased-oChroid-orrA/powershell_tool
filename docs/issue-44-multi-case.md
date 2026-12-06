@@ -95,6 +95,32 @@ independent solves. The first case owns the shared factorization time; subsequen
 `tests/case_adaptive.rs` compares every shared solution with an independent solve on the same mesh to 1e-11 relative
 displacement. `cargo test -p fea-problem --no-fail-fast`: 344 passed, 15 ignored (2026-12-04, macOS debug).
 
+## Follow-up 4: export of the case set (2026-12-05)
+`fea_problem::case_export`: `CaseSet::export_files(&ExportRequest { probe, line, section })` returns text files, the report
+first: `report.txt`, `extremes.csv`, `envelope.csv` (node envelope of von Mises, both principal stresses and displacement with
+the governing result, plus the smallest margin of safety of every strength the materials give), `envelope-elements.csv`,
+`envelope.vtu`, `probe.csv`, `profile.csv` and one `result-NN.vtu` per solved result (superposed results included). CSV files
+carry full precision, name the unit in the column header and convert nothing; results, nodes and elements count from 1. A
+failed result keeps its row with the reason; a table that cannot be worked out is left out and the report says why. A name that
+would run as a spreadsheet formula is neutralised. Single-result `.vtu` and `.csv` now carry the plastic strain (it was
+missing); both share `solve::result_vtu`.
+Editor: `Export results` on the "Load cases" card and `Export load cases` in the File menu write into `<model>-load-cases/`
+beside the model, replacing files atomically without backup copies, the report last. The probe and line are the ones the card
+shows; stale results are not exported.
+Unit-conversion check of the line plot: `fea-problem/tests/case_export.rs` (exported profile) and
+`app-tui` `multi_tests.rs` (plot axes): distances scale by the length factor and stresses by the stress factor from inch to
+mm-MPa and m-Pa. The check found three defects of the first editor version, fixed here with regression tests: the cut position,
+section line and point probe kept their old numbers through a unit conversion and its undo (a re-declaration of units still
+moves nothing); applying the Section card unchanged moved a plane model's line onto its bottom edge; and the line plot drew a
+curve straight across a bore. Another model now also starts without the previous one's probe and cut.
+Full debug run before the PR (2026-12-05, macOS, `--no-fail-fast`): `fea-core`, `fea-problem`, `lug-solver`,
+`eccentric-bushing`, `bushing-solver`, `edge-check`, `fastened-joint-solver` and `pressure-vessel-solver` together 1650
+passed, 0 failed, 98 ignored; `app-tui --lib` 1429 passed, 0 failed, 49 ignored.
+Repeated after merging `main` at `c1e6c63` (head `20ca98e`): `app-tui --lib` 1430 passed, 0 failed, 49 ignored;
+`fea-problem` and `eccentric-bushing` 387 passed, 0 failed, 23 ignored. Later `main` commits (up to `a60d15c`, Plate
+Edge solve speed in `fea-core` / `lug-solver` and test-only changes) are covered by the PR's CI run.
+Not done: no ribbon export entry (card button and File menu only); the terminal FEA Workbench has no case-set export.
+
 ## Limits (stated)
 - Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.
 - A combination of cases with different supports is refused, not approximated.
