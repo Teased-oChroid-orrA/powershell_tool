@@ -113,6 +113,13 @@ mm-MPa and m-Pa. The check found three defects of the first editor version, fixe
 section line and point probe kept their old numbers through a unit conversion and its undo (a re-declaration of units still
 moves nothing); applying the Section card unchanged moved a plane model's line onto its bottom edge; and the line plot drew a
 curve straight across a bore. Another model now also starts without the previous one's probe and cut.
+Full debug run before the PR (2026-12-05, macOS, `--no-fail-fast`): `fea-core`, `fea-problem`, `lug-solver`,
+`eccentric-bushing`, `bushing-solver`, `edge-check`, `fastened-joint-solver` and `pressure-vessel-solver` together 1650
+passed, 0 failed, 98 ignored; `app-tui --lib` 1429 passed, 0 failed, 49 ignored.
+Repeated after merging `main` at `c1e6c63` (head `20ca98e`): `app-tui --lib` 1430 passed, 0 failed, 49 ignored;
+`fea-problem` and `eccentric-bushing` 387 passed, 0 failed, 23 ignored. Later `main` commits (up to `a60d15c`, Plate
+Edge solve speed in `fea-core` / `lug-solver` and test-only changes) are covered by the PR's CI run.
+Not done: no ribbon export entry (card button and File menu only); the terminal FEA Workbench has no case-set export.
 
 ## Limits (stated)
 - Eligible linear 2D cases share one factorization; other cases solve independently. Nonlinear combinations are solved one after another.

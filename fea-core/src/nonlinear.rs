@@ -27,7 +27,7 @@ use crate::mesh::{Block, Mesh, Physics};
 use rayon::prelude::*;
 use crate::report::{EventKind, Profile, SolveEvent};
 use std::cell::{Cell, RefCell};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 /// Material state of every Gauss point (empty for elastic blocks).
@@ -237,9 +237,28 @@ pub(crate) fn plastic_stress_at(blk: &Block, physics: Physics, xyz: &[[f64; 3]],
     Ok(([s[0][0], s[1][1], s[2][2], s[0][1], s[1][2], s[2][0]], up.state))
 }
 
+/// The element tangents of one solve that do not change with the displacements: those of a small-strain elastic block and those of a
+/// small-strain plastic element whose every Gauss point is elastic (its tangent is the elastic matrix, the same bit for bit at every
+/// Gauss point and every load level). Built lazily, element by element, the first time one is needed, and only for the length of one
+/// solve (the mesh is fixed meanwhile). Reusing one is what recomputing it would give, so a solve with the cache equals one without it
+/// to the last bit; `a_cached_elastic_tangent_changes_nothing` proves it.
+pub(crate) struct ElasticCache {
+    slots: Vec<Vec<OnceLock<Box<[f64]>>>>,
+}
+
+impl ElasticCache {
+    pub(crate) fn new(mesh: &Mesh) -> Self {
+        Self { slots: mesh.blocks.iter().map(|b| (0..b.n_elems()).map(|_| OnceLock::new()).collect()).collect() }
+    }
+
+    fn slot(&self, block: usize, elem: usize) -> Option<&OnceLock<Box<[f64]>>> {
+        self.slots.get(block).and_then(|b| b.get(elem))
+    }
+}
+
 /// Element internal force `fe` and tangent `ke` (`(a*d+i, b*d+k)`, row major) of one plastic element.
 #[allow(clippy::too_many_arguments)] // a hot kernel: every input is a distinct piece of element data
-fn plastic_element(blk: &Block, physics: Physics, xyz: &[[f64; 3]], ue: &[f64], old: &[GpState], new: &mut [GpState], work: &mut Work, fe: &mut [f64], ke: Option<&mut [f64]>) -> Result<(), String> {
+fn plastic_element(blk: &Block, physics: Physics, xyz: &[[f64; 3]], ue: &[f64], old: &[GpState], new: &mut [GpState], work: &mut Work, ups: &mut Vec<Update>, slot: Option<&OnceLock<Box<[f64]>>>, fe: &mut [f64], ke: Option<&mut [f64]>) -> Result<(), String> {
     let j2 = blk.plasticity.expect("plastic block");
     let kind = blk.kind;
     let t = kind.table();
@@ -251,9 +270,15 @@ fn plastic_element(blk: &Block, physics: Physics, xyz: &[[f64; 3]], ue: &[f64], 
     let plane_stress = matches!(physics, Physics::PlaneStress { .. });
     fe[..nd].fill(0.0);
     let mut ke = ke;
-    if let Some(k) = ke.as_deref_mut() {
-        k[..nd * nd].fill(0.0);
-    }
+    ups.clear();
+    // Every Gauss point's tangent equal to the elastic one, bit for bit: the element tangent is then the elastic matrix, which does not
+    // depend on the displacements. (The state being unchanged would not do: a point just past yield whose plastic increment rounds
+    // to zero keeps its state and has the plastic tangent.)
+    let elastic_tangent = match slot.filter(|_| ke.is_some() && !j2.large_strain) {
+        Some(_) => Some(plastic_update_at(blk, &j2, mo, plane_stress, &[[0.0; 3]; 3], &j2.initial_state(), true)?.tangent),
+        None => None,
+    };
+    let mut all_elastic = elastic_tangent.is_some();
     for g in 0..ngp {
         let gr = &work.grad[g * nn * d..(g + 1) * nn * d];
         let nsh = t.n_at(g);
@@ -272,6 +297,7 @@ fn plastic_element(blk: &Block, physics: Physics, xyz: &[[f64; 3]], ue: &[f64], 
         }
         let up = plastic_update_at(blk, &j2, mo, plane_stress, &h, &old[g], ke.is_some())?;
         new[g] = up.state;
+        all_elastic = all_elastic && elastic_tangent.as_ref().is_some_and(|t| *t == up.tangent);
         let (s, w) = (&up.stress, work.wdet[g]);
         for a in 0..nn {
             for i in 0..d {
@@ -285,12 +311,28 @@ fn plastic_element(blk: &Block, physics: Physics, xyz: &[[f64; 3]], ue: &[f64], 
                 fe[a * d + i] += w * fi;
             }
         }
-        if let Some(k) = ke.as_deref_mut() {
+        if ke.is_some() {
+            ups.push(up);
+        }
+    }
+    if let Some(k) = ke.as_deref_mut() {
+        let slot = slot.filter(|_| all_elastic);
+        if let Some(cached) = slot.and_then(|s| s.get()) {
+            k[..nd * nd].copy_from_slice(cached);
+            return Ok(());
+        }
+        k[..nd * nd].fill(0.0);
+        for (g, up) in ups.iter().enumerate() {
+            let gr = &work.grad[g * nn * d..(g + 1) * nn * d];
+            let (nsh, radius, w) = (t.n_at(g), work.radius[g], work.wdet[g]);
             if d == 2 && !axisym {
                 accumulate_tangent_2d(k, nn, gr, &up.tangent, w);
             } else {
                 accumulate_tangent_generic(k, nn, d, nd, gr, nsh, radius, axisym, &up.tangent, w);
             }
+        }
+        if let Some(slot) = slot {
+            let _ = slot.set(k[..nd * nd].to_vec().into_boxed_slice());
         }
     }
     Ok(())
@@ -299,6 +341,11 @@ fn plastic_element(blk: &Block, physics: Physics, xyz: &[[f64; 3]], ue: &[f64], 
 /// Assemble the internal force vector (and the tangent if `want_k`) at displacements `u` from the
 /// committed state `old`; the updated trial state goes to `new`.
 pub(crate) fn assemble_nl(mesh: &Mesh, pat: &Pattern, u: &[f64], old: &NlState, new: &mut NlState, want_k: bool) -> Result<(Vec<f64>, Option<BlockMatrix>), String> {
+    assemble_nl_cached(mesh, pat, u, old, new, want_k, None)
+}
+
+/// [`assemble_nl`] reusing the element tangents of `cache` that do not change within a solve (`ElasticCache`).
+pub(crate) fn assemble_nl_cached(mesh: &Mesh, pat: &Pattern, u: &[f64], old: &NlState, new: &mut NlState, want_k: bool, cache: Option<&ElasticCache>) -> Result<(Vec<f64>, Option<BlockMatrix>), String> {
     let d = pat.d;
     let dd = d * d;
     // The force vector below is indexed with the pattern's block size.
@@ -321,7 +368,7 @@ pub(crate) fn assemble_nl(mesh: &Mesh, pat: &Pattern, u: &[f64], old: &NlState, 
     let (kptr, fptr, sptr) = (&kptr, &fptr, &sptr);
     for class in &pat.colors {
         class.par_iter().try_for_each(|&(bi, e)| -> Result<(), String> {
-            with_scratch(|Scratch { work, xyz, ue, fe, ke, kk, .. }| -> Result<(), String> {
+            with_scratch(|Scratch { work, xyz, ue, fe, ke, kk, ups, .. }| -> Result<(), String> {
                 let blk = &mesh.blocks[bi as usize];
                 let nn = blk.kind.n_nodes();
                 let nd = nn * d;
@@ -337,7 +384,17 @@ pub(crate) fn assemble_nl(mesh: &Mesh, pat: &Pattern, u: &[f64], old: &NlState, 
                     let base = e as usize * ngp;
                     // SAFETY: elements of a colour touch disjoint state ranges, nodes and blocks.
                     let new_s = unsafe { std::slice::from_raw_parts_mut(sptr[bi as usize].0.add(base), ngp) };
-                    plastic_element(blk, mesh.physics, &xyz[..nn], &ue[..nd], &old.gp[bi as usize][base..base + ngp], new_s, work, fe, if want_k { Some(&mut ke[..nd * nd]) } else { None })?;
+                    plastic_element(blk, mesh.physics, &xyz[..nn], &ue[..nd], &old.gp[bi as usize][base..base + ngp], new_s, work, ups, cache.and_then(|c| c.slot(bi as usize, e as usize)), fe, if want_k { Some(&mut ke[..nd * nd]) } else { None })?;
+                } else if let Some(cached) = cache.and_then(|c| c.slot(bi as usize, e as usize)).filter(|_| want_k).and_then(|s| s.get()) {
+                    // The tangent of an elastic block does not change: `fe = ke ue`, summed in the order of the loop below.
+                    ke[..nd * nd].copy_from_slice(cached);
+                    for r in 0..nd {
+                        let mut s = 0.0;
+                        for c in 0..nd {
+                            s += cached[r * nd + c] * ue[c];
+                        }
+                        fe[r] = s;
+                    }
                 } else {
                     let layout = kernel::stiffness_fast(blk.kind, mesh.physics, &blk.material, &xyz[..nn], work, kk).map_err(|e| e.to_string())?;
                     for a in 0..nn {
@@ -353,6 +410,11 @@ pub(crate) fn assemble_nl(mesh: &Mesh, pat: &Pattern, u: &[f64], old: &NlState, 
                                 }
                             }
                             fe[a * d + i] = s;
+                        }
+                    }
+                    if want_k {
+                        if let Some(slot) = cache.and_then(|c| c.slot(bi as usize, e as usize)) {
+                            let _ = slot.set(ke[..nd * nd].to_vec().into_boxed_slice());
                         }
                     }
                 }
@@ -536,6 +598,12 @@ pub struct NlOptions {
     /// meets its stiffest transition at the first touch, and a step that fails there costs a full set of iterations
     /// before it is halved.
     pub first_step: f64,
+    /// Load control: start each step's Newton iterations from the free displacements extrapolated linearly from the last
+    /// accepted step (`u + du x ratio of the load-factor lengths`). For loads and rigid masters that move while every
+    /// prescribed displacement is zero: nothing else predicts those. Ignored when a prescribed value is non-zero (the
+    /// tangent predictor covers that), and the step after a cut starts from the converged displacements. It changes the
+    /// starting point only, so a converged step satisfies the same tolerances. Off by default.
+    pub secant_predictor: bool,
     /// Load control: largest rise of the peak equivalent plastic strain one step may add (`0` = off). A plastic path is
     /// integrated step by step, so its accuracy follows the plastic increment, not the Newton effort: a step that adds more
     /// is taken again with a shorter one (down to `1/64` of the cap `1 / steps`), and the step does not grow while the
@@ -577,7 +645,7 @@ impl NlOptions {
 
 impl Default for NlOptions {
     fn default() -> Self {
-        Self { control: Control::Load, steps: 10, max_iter: 25, tol: 1e-9, line_search: true, max_cuts: 12, max_cuts_total: DEFAULT_MAX_CUTS_TOTAL, failure_ep: None, failure_monitor: None, chord_iters: 0, max_outer: 12, outer_tol: 1e-4, stop_on_plateau: false, stop_on_fall: 0.0, stop_at_force: 0.0, stall_tol: 0.0, first_step: 1.0, ep_step: 0.0, interrupt: Interrupt::default(), stick_slip_guard: false, drop_stagnant_passes: false, observer: None }
+        Self { control: Control::Load, steps: 10, max_iter: 25, tol: 1e-9, line_search: true, max_cuts: 12, max_cuts_total: DEFAULT_MAX_CUTS_TOTAL, failure_ep: None, failure_monitor: None, chord_iters: 0, max_outer: 12, outer_tol: 1e-4, stop_on_plateau: false, stop_on_fall: 0.0, stop_at_force: 0.0, stall_tol: 0.0, first_step: 1.0, secant_predictor: false, ep_step: 0.0, interrupt: Interrupt::default(), stick_slip_guard: false, drop_stagnant_passes: false, observer: None }
     }
 }
 
@@ -746,6 +814,8 @@ struct Ctx<'a> {
     timers: [Cell<f64>; 5],
     /// State at the start of the last accepted step (`NlSolution::prev_state`).
     last_start: RefCell<Option<NlState>>,
+    /// Element tangents that stay constant through the solve.
+    elastic: ElasticCache,
 }
 
 /// A converged state to continue from (load control with contact): the displacements and the
@@ -780,7 +850,7 @@ impl Ctx<'_> {
     fn eval(&self, u: &[f64], q: &[f64], old: &NlState, lambda: f64, want_k: bool) -> Result<Eval, String> {
         let t_eval = Instant::now();
         let mut state = old.clone();
-        let (mut f, mut k) = assemble_nl(&self.model.mesh, &self.pat, u, old, &mut state, want_k)?;
+        let (mut f, mut k) = assemble_nl_cached(&self.model.mesh, &self.pat, u, old, &mut state, want_k, Some(&self.elastic))?;
         let mut stats = None;
         let mut ex = None;
         let f_elem = norm(&f);
@@ -1256,7 +1326,7 @@ impl Model {
             }
         }
         let overlap_note = contact_set.as_ref().and_then(|cs| cs.initial_overlap_note(&self.mesh, &start.map_or_else(|| vec![0.0; n], |s| s.u.clone())));
-        let mut ctx = Ctx { model: self, pat, contacts: contact_set, red, free, fixed, f_ext, displacement_force_scale: Cell::new(0.0), bc, opt: opt.clone(), factorisations: Cell::new(0), stalled: Cell::new(0), held: Cell::new(0), in_pass: Cell::new(false), events: RefCell::new(Vec::new()), start, ground: loads.ground.clone(), couplings: loads.couplings.clone(), followers: loads.followers.clone(), timers: Default::default(), last_start: RefCell::new(None) };
+        let mut ctx = Ctx { model: self, pat, contacts: contact_set, red, free, fixed, f_ext, displacement_force_scale: Cell::new(0.0), bc, opt: opt.clone(), factorisations: Cell::new(0), stalled: Cell::new(0), held: Cell::new(0), in_pass: Cell::new(false), events: RefCell::new(Vec::new()), start, ground: loads.ground.clone(), couplings: loads.couplings.clone(), followers: loads.followers.clone(), timers: Default::default(), last_start: RefCell::new(None), elastic: ElasticCache::new(&self.mesh) };
         if let Some(note) = &overlap_note {
             ctx.note(EventKind::Warning, start.map_or(0.0, |s| s.lambda), f64::NAN, note.clone());
         }
@@ -1765,13 +1835,24 @@ impl Ctx<'_> {
         let (mut lambda, dl_max) = (lambda0, 1.0 / self.opt.steps.max(1) as f64);
         let mut dl = self.opt.first_step * dl_max;
         let (mut steps, mut cuts_total, mut stagnated_cuts, mut cuts_all) = (Vec::new(), 0usize, 0usize, 0usize);
+        // `NlOptions::secant_predictor`: the displacement increment of the last accepted step and its load-factor length.
+        // With a non-zero prescribed displacement the tangent predictor of `newton_iterations` starts the step instead.
+        let secant = self.opt.secant_predictor && self.fixed.iter().all(|&i| self.bc.value[i] == 0.0);
+        let mut last: Option<(Vec<f64>, f64)> = None;
         while lambda < 1.0 - 1e-12 {
             if self.opt.interrupt.triggered() {
                 return Ok(self.finish(u, state, lambda, steps, Stop::Interrupted));
             }
             let target = (lambda + dl).min(1.0);
             let lambda_before = lambda;
-            match self.newton(lambda, target, &u, &state) {
+            let predicted = last.as_ref().map(|(du, length)| {
+                let (mut guess, ratio) = (u.clone(), (target - lambda) / length);
+                for &i in &self.free {
+                    guess[i] += ratio * du[i];
+                }
+                guess
+            });
+            match self.newton(lambda, target, predicted.as_deref().unwrap_or(&u), &state) {
                 Ok((un, sn, mut residuals)) => {
                     let (mut un, mut sn) = (un, sn);
                     // Step growth follows the Newton effort of the step itself, not of its AL passes.
@@ -1801,6 +1882,9 @@ impl Ctx<'_> {
                         (obs.0)(&StepEvent { step: steps.len() + 1, lambda, master_force: master_force.first().map(|f| norm(f)), factorisations: self.factorisations.get(), u: &un, before: &state });
                     }
                     steps.push(StepInfo { lambda, iterations, residuals, max_ep, plastic_fraction: sn.plastic_fraction(), cuts: cuts_total, indefinite: false, master_force });
+                    if secant {
+                        last = Some((un.iter().zip(&u).map(|(a, b)| a - b).collect(), target - lambda_before));
+                    }
                     u = un;
                     *self.last_start.borrow_mut() = Some(state.clone());
                     state = sn;
@@ -1831,6 +1915,7 @@ impl Ctx<'_> {
                     }
                     cuts_total += 1;
                     cuts_all += 1;
+                    last = None; // the retry starts from the converged displacements
                     self.note(EventKind::StepCut, target, f64::NAN, e.clone());
                     if self.opt.stick_slip_guard && e.starts_with(STAGNATED) {
                         stagnated_cuts += 1;
@@ -2160,5 +2245,93 @@ mod scatter_guard_tests {
         let mut none = old.clone();
         none.gp[0].clear();
         assert!(assemble_nl(&mesh, &pat, &u, &old, &mut none, false).is_err());
+    }
+}
+
+#[cfg(test)]
+mod elastic_cache_tests {
+    use super::*;
+    use crate::element::ElementKind;
+    use crate::mesh::Elastic;
+    use mechanics_core::hardening::Hardening;
+
+    /// Two small-strain plastic hexahedra and one elastic one in a row. The element tangents the cache reuses are those of the
+    /// elastic block and of the plastic elements while every Gauss point is elastic; a solve with the cache equals one without it
+    /// bit for bit, over a path that is elastic, then yields in part of the plastic block, then is elastic again.
+    #[test]
+    fn a_cached_elastic_tangent_changes_nothing() {
+        let mut mesh = Mesh::new(Physics::Solid);
+        let node = |mesh: &mut Mesh, i: usize| {
+            for z in 0..2 {
+                for y in 0..2 {
+                    mesh.add_node([i as f64, y as f64 * 0.8, z as f64 * 0.6]);
+                }
+            }
+        };
+        for i in 0..4 {
+            node(&mut mesh, i);
+        }
+        // Node `4 i + 2 z + y`; hexahedron `i` between slabs `i` and `i + 1`, in the reference corner order.
+        let hex = |i: usize| -> Vec<usize> {
+            let n = |x: usize, y: usize, z: usize| 4 * (i + x) + 2 * z + y;
+            vec![n(0, 0, 0), n(1, 0, 0), n(1, 1, 0), n(0, 1, 0), n(0, 0, 1), n(1, 0, 1), n(1, 1, 1), n(0, 1, 1)]
+        };
+        mesh.add_block(ElementKind::Hex8, [hex(0), hex(1)].concat(), Elastic::new(1000.0, 0.3), "plastic").unwrap();
+        mesh.add_block(ElementKind::Hex8, hex(2), Elastic::new(2000.0, 0.25), "elastic").unwrap();
+        mesh.set_plasticity(0, J2::small(Hardening::linear(2.0, 50.0, 1.0).unwrap())).unwrap();
+        let pat = Pattern::new(&mesh).unwrap();
+        let cache = ElasticCache::new(&mesh);
+        let n = mesh.n_dofs();
+        let shape: Vec<f64> = (0..n).map(|i| ((i * 31 + 7) as f64 * 0.37).sin()).collect();
+        let mut old = NlState::new(&mesh);
+        let mut cached_hits = 0;
+        // Elastic, yielding (the second element's strain is larger), elastic again at the committed plastic state, elastic again.
+        for (round, scale) in [1e-5, 0.02, 1e-5, 1e-5].into_iter().enumerate() {
+            let u: Vec<f64> = shape.iter().enumerate().map(|(i, s)| scale * s * (1.0 + 0.4 * (i / 12) as f64)).collect();
+            let (mut a, mut b) = (old.clone(), old.clone());
+            let (fa, ka) = assemble_nl(&mesh, &pat, &u, &old, &mut a, true).unwrap();
+            let (fb, kb) = assemble_nl_cached(&mesh, &pat, &u, &old, &mut b, true, Some(&cache)).unwrap();
+            assert_eq!(fa, fb, "round {round}: internal force");
+            assert_eq!(ka.unwrap().vals, kb.unwrap().vals, "round {round}: tangent");
+            assert_eq!(a.gp, b.gp, "round {round}: material state");
+            cached_hits = cache.slots.iter().flatten().filter(|s| s.get().is_some()).count();
+            if round == 1 {
+                assert!(a.max_ep() > 0.0, "the second round must yield somewhere");
+                old = a;
+            }
+        }
+        assert!(cached_hits >= 2, "the elastic block and an elastic plastic element were cached ({cached_hits})");
+
+        // Marginal yield: a hardened point a hair past its yield surface. The plastic increment rounds away (the state does not
+        // change) but the tangent is the plastic one, so an unchanged state is no proof that the cached elastic matrix applies. A
+        // steep hardening segment makes the increment small enough to round away over a wide band of strains.
+        let steep = Hardening::table(&[(0.0, 2.0), (1.0, 2.5), (2.0, 1.0e5)]).unwrap();
+        mesh.set_plasticity(0, J2::small(steep)).unwrap();
+        let cache = ElasticCache::new(&mesh);
+        let hardened: GpState = [2.0, -1.0, -1.0, 2.0, 1.5, 1.0, 1.0 + 1e-6];
+        let mut past = NlState::new(&mesh);
+        past.gp[0].fill(hardened);
+        let at_yield = steep.stress(hardened[6]) / (3.0f64.sqrt() * (1000.0 / 2.6));
+        let strained = |gamma: f64| -> Vec<f64> {
+            let e = [[2.0, 2.0 + 0.5 * gamma, 1.0], [2.0 + 0.5 * gamma, -1.0, 1.5], [1.0, 1.5, -1.0]];
+            mesh.nodes.iter().flat_map(|x| (0..3).map(|i| (0..3).map(|k| e[i][k] * x[k]).sum::<f64>()).collect::<Vec<_>>()).collect()
+        };
+        // Inside the yield surface: fills the cache and gives the elastic matrix to compare with.
+        let mut inside = past.clone();
+        let k_elastic = assemble_nl_cached(&mesh, &pat, &strained(0.5 * at_yield), &past, &mut inside, true, Some(&cache)).unwrap().1.unwrap().vals;
+        let mut marginal = 0;
+        for step in -40i32..=40 {
+            let u = strained(at_yield * (1.0 + 2e-13 * f64::from(step)));
+            let (mut a, mut b) = (past.clone(), past.clone());
+            let (fa, ka) = assemble_nl(&mesh, &pat, &u, &past, &mut a, true).unwrap();
+            let (fb, kb) = assemble_nl_cached(&mesh, &pat, &u, &past, &mut b, true, Some(&cache)).unwrap();
+            let ka = ka.unwrap().vals;
+            assert_eq!(fa, fb, "step {step}: internal force");
+            assert_eq!(a.gp, b.gp, "step {step}: material state");
+            assert_eq!(ka, kb.unwrap().vals, "step {step}: tangent");
+            let plastic_tangent = ka.iter().zip(&k_elastic).any(|(x, y)| (x - y).abs() > 1e-6 * y.abs().max(1.0));
+            marginal += usize::from(plastic_tangent && a.gp == past.gp);
+        }
+        assert!(marginal > 0, "no step had an unchanged state with a plastic tangent");
     }
 }
