@@ -258,10 +258,11 @@ fn import(mut p: Project, request: &Value) -> Result<Value, String> {
             p.patches = patches;
         }
     } else {
-        let k = unit.mm() / p.unit.mm();
+        // Multiply, then divide: `x * (from / into)` turns 25.4 mm into 0.9999999999999999 in.
+        let (from, into) = (unit.mm(), p.unit.mm());
         for mut node in nodes {
             for v in [&mut node.x, &mut node.y, &mut node.z] {
-                *v = v.map(|x| x * k);
+                *v = v.map(|x| x * from / into);
             }
             match p.nodes.iter_mut().find(|x| x.id == node.id) {
                 Some(old) => *old = node,
