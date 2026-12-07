@@ -153,7 +153,7 @@ impl App {
                 self.palette = None;
                 let selftest = self.launch.selftest.is_some();
                 self.bridge.handle(&message);
-                self.send(&[json!({"t": "init", "selftest": selftest})]);
+                self.send(&[self.bridge.init_message(selftest)]);
             }
             _ => self.bridge.handle(&message),
         }
@@ -272,7 +272,10 @@ pub(super) fn run(launch: Launch) -> Result<(), String> {
     };
     // The search and index stages are logged like the terminal toolbox's (no paths or terms, see debug_log).
     crate::debug_log::init();
+    let selftest = launch.selftest.is_some();
     let (session, scratch) = if launch.selftest.is_some() {
+        // Every read pauses, so the run lasts long enough for a progress report to list a file in flight.
+        search_core::orchestrator::set_read_pause_ms(700);
         let dir = selftest_folder()?;
         (SearchSession::open_scratch(dir.path())?, Some(dir))
     } else {
@@ -282,7 +285,7 @@ pub(super) fn run(launch: Launch) -> Result<(), String> {
     let proxy = event_loop.create_proxy();
     let data: PathBuf = crate::paths::app_data_dir().unwrap_or_else(std::env::temp_dir).join("search-workbench").join("webview");
     let context = WebContext::new(Some(data));
-    let mut app = App { launch, active, proxy, context, bridge: Bridge::new(session), palette: None, view: None, window: None, deadline: None, next_poll: Instant::now(), outcome: Ok(()), _scratch: scratch };
+    let mut app = App { launch, active, proxy, context, bridge: if selftest { Bridge::new(session) } else { Bridge::new(session).with_stored_layout() }, palette: None, view: None, window: None, deadline: None, next_poll: Instant::now(), outcome: Ok(()), _scratch: scratch };
     event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
     app.view = None;
     app.outcome

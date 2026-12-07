@@ -10,17 +10,17 @@ ADR-026); host pattern copied from `taper_host` (ADR-025). Windows uses WebView2
   ranges (`utf16_marks`): JavaScript indexes strings in UTF-16 units, Rust in bytes.
 - `bridge.rs`: `Bridge` wraps `SearchSession` (not `Send`; it stays on the window's main thread). `tick()` polls the
   session and returns the messages to send (`rows`, `text`, `snap`); `handle(msg)` applies one page message
-  (`ready`, `act`, `row`, `field`, `card`, `key`, `theme`). Headless; every behaviour is tested in `bridge.rs`.
+  (`ready`, `act`, `row`, `field`, `card`, `key`, `theme`, `layout`). Headless; every behaviour is tested in `bridge.rs`.
 - `window.rs`: winit + wry. 100 ms timer calls `tick` (this is the live per-file progress); page messages call
   `handle` then `tick` at once; sends the palette (`pal`) on change; `--selftest` driver.
 - `ui/`: `index.html`, `style.css` (port of the mockup's CSS, colours only through variables set from `pal`),
-  `app.js` (renders snapshots, no search logic). Embedded by `ui.rs`.
+  `app.js` (renders snapshots, no search logic), `pop.js` (P3 furniture, below). Embedded by `ui.rs`.
 
 ## Protocol
 
-Program -> page: `pal` (palette), `init {selftest}`, `rows {mode: reset|append, from, rows}`, `text {id, content,
+Program -> page: `pal` (palette), `init {selftest, layout}`, `rows {mode: reset|append, from, rows}`, `text {id, content,
 marks}`, `snap {...document, g, status, title}`. Page -> program: `ready`, `act {g, i}`, `row {i, what}`,
-`field {id, text}`, `card {index, text}`, `key {key, ctrl, shift}`, `theme {dark}`, `selftest {ok, lines}`.
+`field {id, text}`, `card {index, text}`, `layout {layout|null}`, `key {key, ctrl, shift}`, `theme {dark}`, `selftest {ok, lines}`.
 
 ## Pitfalls
 
@@ -45,6 +45,29 @@ marks}`, `snap {...document, g, status, title}`. Page -> program: `ready`, `act 
   `detail.scrollToLine`.
 - Set `#pvH`'s height before `scrollTop` on `#pvDoc`, or the browser clamps the scroll to 0 (the match was not scrolled
   into view on first paint in P1).
+- **P3 page parts and their sources** (`ui/pop.js`, a classic script after `app.js` sharing its globals; `app.js` calls
+  `paintFurniture(snap)`). Header popovers: `data-pop` buttons; Presets (`sidebar.presets` plus recent searches), index
+  (`sidebar.index*`), Help (the Find / Exclude `help` guides, "Use" puts an example in the field), and `panel:Options|Report|
+  Projects` from `snap.panels` (Options tabs are the cards by title; a panel's inputs are persistent rows). Value card:
+  `snap.valueCard` (a typed setting or a preset name) in a `<dialog>`, typing sends `card`, Apply / Cancel are the
+  snapshot's actions. File-types modal: `snap.modal`. Status strip: `snap.ribbon`. Right-click menu: `snap.contextMenu`
+  (the page selects the row first, then asks for the menu). Movable cards: grip drag to a side, splitter, double-click
+  to reset; the page sends `layout`, the bridge stores it in `display.json` (`DisplaySettings.page_layout`, the entry the
+  egui page used) and `init` carries it back; the self test and unit tests do not touch the file
+  (`Bridge::with_stored_layout` is window only).
+- **NumberFlow** is the one vendored copy in `taper-surface/ui/` (`ui.rs` serves `numberflow.js` and `vendor/*.mjs`).
+  `flow(key, text)` turns a host string (`18,402`, `41.3s`; not `1m 20s`) into a placeholder, `mountFlows` swaps in the
+  persistent `<number-flow>` of that key (`numberSuffix` is the unit; printed digits are `el._data.valueAsString`),
+  updates are throttled to one per 350 ms. Used for the stats strip, the Narrow "shown of total" and the match counter;
+  never for anything that changes per keystroke.
+- **`Document::stats` is filled while a search runs too** ("Files with matches so far", "Matching lines"), so the strip
+  shows live counts; `Export ▾` only opens the Report popover (the only export action besides per-file `ExportHits`).
+- **The self test slows reads on purpose**: `search_core::orchestrator::set_read_pause_ms(700)` (`window.rs`), so a file
+  is observably in flight on a six-file corpus; it asserts the file is listed in the capsule (live per-file progress is a
+  hard requirement). The pause is process-wide and is never set outside `--selftest`.
+- The self test (35 checks on macOS) also drives the Options popover and tabs, the value card (Apply stores, Cancel
+  discards), Help, the file-types modal, the context menu, the layout reset and the NumberFlow digits.
+- **`ready` is sent at the end of `pop.js`, not `app.js`.** The program answers `ready` with `init` (which calls `applyLayout`, defined in `pop.js`) and a snapshot; sent from `app.js` the answer could arrive before `pop.js` had loaded (suspected cause of the P3 Windows self test timing out with "no result from the page within 120 s"). Page script errors are forwarded as a failing `selftest` message so a CI log names them.
 - **Windows evidence:** `.github/workflows/search-html-windows.yml` builds `app-tui` release on hosted Windows and runs
   `--gpu-search-html --selftest` in WebView2 (one job, installed runtime; pattern of `taper-surface-windows.yml`). Read its
   log before changing an assertion: hosted-runner WebView2 differs from a desktop (animations, timing).

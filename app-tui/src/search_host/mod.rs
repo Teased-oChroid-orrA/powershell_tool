@@ -61,11 +61,47 @@ mod tests {
         let (_, page) = ui::asset("/index.html").unwrap();
         let page = std::str::from_utf8(page).unwrap();
         assert!(page.contains("default-src 'none'"));
-        for name in ["app.js", "style.css", "index.html"] {
+        for name in ["app.js", "pop.js", "style.css", "index.html"] {
             let (_, bytes) = ui::asset(name).unwrap();
             let text = std::str::from_utf8(bytes).unwrap();
             assert!(!text.contains("http://") && !text.contains("https://"), "{name} names a web address");
         }
         assert!(ui::asset("../Cargo.toml").is_none());
+    }
+
+    /// Every script the page loads, and every module those modules import, is served: a missing vendored file would
+    /// silently leave the counters as plain text, which no other test notices.
+    #[test]
+    fn every_script_and_module_the_page_loads_is_served() {
+        fn imports(text: &str) -> Vec<String> {
+            let mut v = Vec::new();
+            for part in text.split("from ").skip(1).chain(text.split("import '").skip(1).chain(text.split("import \"").skip(1))) {
+                let part = part.trim_start_matches(['\'', '"']);
+                if let Some(end) = part.find(['\'', '"']) {
+                    if part.starts_with("./") {
+                        v.push(part[2..end].to_string());
+                    }
+                }
+            }
+            v
+        }
+        let (_, page) = ui::asset("/index.html").unwrap();
+        let page = std::str::from_utf8(page).unwrap();
+        let scripts: Vec<&str> = page.split("<script").skip(1).filter_map(|t| t.split("src=\"").nth(1)?.split('"').next()).collect();
+        assert!(scripts.contains(&"numberflow.js") && scripts.contains(&"app.js") && scripts.contains(&"pop.js"), "{scripts:?}");
+        for src in scripts {
+            let (_, bytes) = ui::asset(src).unwrap_or_else(|| panic!("{src} is not served"));
+            if src.ends_with(".js") {
+                let dir = src.rsplit_once('/').map_or("", |(d, _)| d);
+                for m in imports(std::str::from_utf8(bytes).unwrap()) {
+                    let path = if dir.is_empty() { m } else { format!("{dir}/{m}") };
+                    let (_, b) = ui::asset(&path).unwrap_or_else(|| panic!("{src} imports {path}, which is not served"));
+                    for m2 in imports(std::str::from_utf8(b).unwrap()) {
+                        let p2 = format!("vendor/{m2}");
+                        assert!(ui::asset(&p2).is_some(), "{path} imports {p2}, which is not served");
+                    }
+                }
+            }
+        }
     }
 }

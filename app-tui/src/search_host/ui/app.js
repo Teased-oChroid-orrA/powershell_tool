@@ -6,6 +6,10 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const host = (m) => window.ipc.postMessage(JSON.stringify(m));
+// A script error would otherwise leave a self test silent until its time limit. The host ignores `selftest` outside
+// `--selftest`, so this is safe to send always.
+addEventListener('error', (e) => host({ op: 'selftest', ok: false, lines: [`page error: ${e.message} (${String(e.filename).split('/').pop()}:${e.lineno})`] }));
+addEventListener('unhandledrejection', (e) => host({ op: 'selftest', ok: false, lines: [`page error: ${e.reason}`] }));
 const ROW_H = 120, LINE_H = 19.2;
 let snap = null, rows = [], text = { id: 0, content: null, marks: [] }, dark = true, selftest = false;
 const lastHtml = new Map();
@@ -15,7 +19,45 @@ function put(el, html) {
   if (lastHtml.get(el) === html) return;
   lastHtml.set(el, html);
   el.innerHTML = html;
+  if (html.includes('data-nf=')) mountFlows(el);
 }
+
+// ---- animated numbers (NumberFlow, vendored with the Taper Surface page) ---------------------------------------
+// A figure the program formats ("18,402", "41.3s") is written as a placeholder carrying that text; after the HTML is
+// set, mountFlows swaps each placeholder for the one persistent <number-flow> kept per key and gives it the number, so
+// the digits roll instead of the element being rebuilt. The program's text stays the fallback (library not loaded,
+// or a figure that is not a plain number such as "1m 20s"). The number handed over is parsed from that text, so the
+// digits printed are the digits the program formatted: this page does no rounding of its own.
+const flowEls = new Map(), flowAt = new Map();
+let flowsReady = false;
+const FLOW_GAP_MS = 350; // a counter that ticks every 100 ms would never settle; the last value is always delivered
+const FIGURE = /^(-?)(\d[\d,]*)(\.\d+)?(\s?[a-zA-Z%]{0,3})$/;
+function flow(key, text) {
+  const m = FIGURE.exec(String(text == null ? '' : text).trim());
+  if (!m) return esc(text);
+  const value = Number((m[1] + m[2].replace(/,/g, '') + (m[3] || '')));
+  return `<span data-nf="${esc(key)}" data-v="${value}" data-d="${m[3] ? m[3].length - 1 : 0}" data-g="${m[2].includes(',') ? 1 : 0}" data-s="${esc(m[4])}">${esc(text)}</span>`;
+}
+function setFlow(el, v) {
+  const now = Date.now(), at = flowAt.get(el) || { t: 0, timer: null };
+  flowAt.set(el, at);
+  clearTimeout(at.timer);
+  const wait = at.t + FLOW_GAP_MS - now;
+  if (wait <= 0 || el.value == null) { at.t = now; el.update(v); } else at.timer = setTimeout(() => { at.t = Date.now(); el.update(v); }, wait);
+}
+function mountFlows(root) {
+  if (!flowsReady) return;
+  for (const ph of root.querySelectorAll('[data-nf]')) {
+    const key = ph.dataset.nf, d = +ph.dataset.d, g = ph.dataset.g === '1';
+    let el = flowEls.get(key);
+    if (!el) { el = document.createElement('number-flow'); el.locales = 'en-US'; flowEls.set(key, el); }
+    if (el.format?.minimumFractionDigits !== d || el.format?.useGrouping !== g) el.format = { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: g };
+    el.numberSuffix = ph.dataset.s;
+    ph.replaceWith(el);
+    setFlow(el, +ph.dataset.v);
+  }
+}
+document.addEventListener('numberflow-ready', () => { flowsReady = true; lastHtml.clear(); if (snap) { paint(); } });
 function toast(message) {
   const t = $('toast');
   t.textContent = message;
@@ -68,7 +110,12 @@ function dock(items) {
         ? `<div class="rl tn-${esc(it.tone)}" role="button" tabindex="0" data-a="${it.action}"><span class="sp">${esc(it.text)}</span></div>`
         : `<div class="sub tn-${esc(it.tone)}">${esc(it.text)}</div>`;
     }
-    if (it.k === 'field') return `<div class="sub"><b>${esc(it.label)}</b> ${esc(it.value)}</div>`;
+    if (it.k === 'field') {
+      if (it.action == null) return `<div class="sub"><b>${esc(it.label)}</b> ${esc(it.value)}</div>`;
+      // A setting: a switch reads On / Off; any other value is typed in the value card the click opens.
+      const sw = /^(on|off)$/i.test(it.value);
+      return `<div class="rl fld${it.focused ? ' sel' : ''}" role="button" tabindex="0" data-a="${it.action}"><span class="sp">${esc(it.label)}</span>${sw ? `<span class="sw${/^on$/i.test(it.value) ? ' on' : ''}" title="${esc(it.value)}"></span>` : `<code class="val tn-${esc(it.tone)}">${esc(it.value)}</code>`}</div>`;
+    }
     if (it.k === 'chips') return `<div class="row">${it.label ? `<span class="sub">${esc(it.label)}</span>` : ''}${it.chips.map((e) => btn(e, 'p add')).join('')}</div>`;
     if (it.k === 'segmented') return `<span class="seg">${it.items.map((e) => btn(e)).join('')}</span>`;
     if (it.k === 'pills') return `<div class="row">${it.items.map((p) => `<span class="p ${p.tone === 'warn' ? 'warn' : ''}"${p.action != null ? ` data-a="${p.action}"` : ''}>${esc(p.text)}</span>`).join('')}</div>`;
@@ -86,7 +133,8 @@ function field(el, input) {
 }
 document.addEventListener('input', (ev) => {
   const el = ev.target;
-  if (el._in) host({ op: 'field', id: el._in.id, text: el.value });
+  if (el._card != null) host({ op: 'card', index: el._card, text: el.value });
+  else if (el._in) host({ op: 'field', id: el._in.id, text: el.value });
 });
 document.addEventListener('keydown', (ev) => {
   const el = ev.target, inField = el && el.tagName === 'INPUT';
@@ -97,6 +145,7 @@ document.addEventListener('keydown', (ev) => {
     if (el._in && el._in.submit != null) act(el._in.submit);
     return;
   }
+  if (ev.key === 'Escape' && popKey) { ev.preventDefault(); closePop(); return; }
   const forward = ev.key === 'Escape' || (ctrl && ev.key === 'Enter') || (!inField && ['ArrowUp', 'ArrowDown', 'Enter', 'PageUp', 'PageDown', 'Home', 'End'].includes(ev.key));
   if (forward) {
     ev.preventDefault();
@@ -107,12 +156,16 @@ document.addEventListener('click', (ev) => {
   const a = ev.target.closest('[data-a]');
   if (a) {
     closeMenu();
+    if (a.dataset.close) closePop();
     if (a.dataset.off) toast(a.dataset.off); else act(Number(a.dataset.a));
     return;
   }
+  const pp = ev.target.closest('[data-pop]');
+  if (pp) { togglePop(pp, pp.dataset.pop); return; }
   const m = ev.target.closest('[data-menu]');
   if (m) { openMenu(m, m.dataset.menu); return; }
   if (!ev.target.closest('#menu')) closeMenu();
+  if (!ev.target.closest('#pop') && !ev.target.closest('dialog')) closePop();
   const r = ev.target.closest('[data-row]');
   if (r) host({ op: 'row', i: Number(r.dataset.row), what: 'select' });
 });
@@ -128,7 +181,6 @@ function closeMenu() { $('menu').classList.remove('open'); }
 function menuItems(kind) {
   const e2i = (e) => ({ a: e.action, label: e.label, on: e.checked, off: e.enabled ? null : e.reason || 'Not available now' });
   if (kind === 'folders') return (((snap.inputs.find((i) => i.id === 0) || {}).choices) || []).map(e2i);
-  if (kind === 'index') return ((snap.sidebar && snap.sidebar.indexActions) || []).map(e2i);
   if (kind === 'sort') {
     return snap.table.columns.filter((c) => c.sort != null).map((c) => ({ a: c.sort, label: c.title + (c.sorted === true ? ' ↑' : c.sorted === false ? ' ↓' : ''), on: c.sorted != null }));
   }
@@ -159,7 +211,7 @@ function paintSpot(s) {
   field($('resFilter'), s.table.filter);
   put($('reading'), s.reading.map((e) => btn(e)).join(''));
   $('reading').hidden = !s.reading.length;
-  put($('runBtns'), s.buttons.map((e, i) => btn(e, i === 0 ? (/stop/i.test(e.label) ? 'stop' : 'primary') : '')).join(''));
+  put($('runBtns'), s.buttons.slice(0, 1).map((e) => btn(e, /stop/i.test(e.label) ? 'stop' : 'primary')).join(''));
   const choices = (find && find.choices) || [];
   const fromHits = choices.some((e) => /related from hits/i.test(e.shortcut || ''));
   put($('sugg'), (fromHits ? '<span class="sub">Related from hits</span>' : '') + choices.map((e) => btn(e, 'p add')).join('') + (find && find.error ? `<span class="err">${esc(find.error)}</span>` : '') + (find && find.note ? `<span class="fnote" style="margin-left:auto">${esc(find.note)}</span>` : ''));
@@ -199,6 +251,7 @@ function paintStart(s) {
 function paintNotice(s) {
   $('notice').hidden = !s.notice;
   if (!s.notice) return;
+  $('notice').className = 'notice' + (s.notice.tone === 'on' ? ' ok' : s.notice.tone === 'dim' || s.notice.tone === 'normal' ? ' calm' : '');
   put($('noticeText'), esc(s.notice.text));
   put($('noticeActs'), s.notice.actions.map((e) => btn(e)).join(''));
 }
@@ -218,7 +271,11 @@ function paintResults(s) {
   const shown = s.stats.length > 0 || rows.length > 0 || !!s.progress;
   $('results').hidden = !shown;
   if (!shown) return;
-  put($('sumbar'), s.stats.map((x, i) => (i ? '<span class="div"></span>' : '') + `<div class="stat"><b>${esc(x.value)}</b><span>${esc(x.label)}</span></div>`).join(''));
+  const extra = s.buttons.slice(1), report = !!panelOf('Report');
+  put($('sumbar'), s.stats.map((x, i) => (i ? '<span class="div"></span>' : '') + `<div class="stat"><b>${flow('stat' + i, x.value)}</b><span>${esc(x.label)}</span></div>`).join('')
+    + ((s.stats.length && (extra.length || report)) ? '<span class="spacer"></span>' : '')
+    + (s.stats.length && report ? '<button data-pop="panel:Report" title="Where reports and exports are written, and which formats">Export ▾</button>' : '')
+    + (s.stats.length ? extra.map((e) => btn(e)).join('') : ''));
   put($('resTitle'), esc(s.table.title || 'Results'));
   put($('resChips'), s.table.chips.map((c) => `<span class="p">${esc(c.label)} <button class="ghost" data-a="${c.remove}" title="Remove">×</button></span>`).join(' '));
   paintFacets(s);
@@ -236,7 +293,7 @@ function paintFacets(s) {
   put($('facets'), '<span class="sub">Narrow</span>' + n.sections.map((sec, k) => {
     const on = sec.options.filter((o) => o.on).map((o) => o.label);
     return `<button class="fbtn" data-menu="facet:${k}" aria-pressed="${on.length > 0}">${esc(sec.title)}${on.length ? ': <b>' + esc(on.join(', ')) + '</b>' : ' ▾'}</button>`;
-  }).join('') + (n.clear != null ? `<button class="ghost" data-a="${n.clear}">Clear all</button>` : '') + `<span class="sub">${esc(n.shown)} of ${esc(n.total)} ${esc(n.noun)}</span>`);
+  }).join('') + (n.clear != null ? `<button class="ghost" data-a="${n.clear}">Clear all</button>` : '') + `<span class="sub">${flow('shown', n.shown)} of ${flow('total', n.total)} ${esc(n.noun)}</span>`);
 }
 function paintSort(s) {
   const cols = s.table.columns.filter((c) => c.sort != null), by = cols.find((c) => c.sorted != null);
@@ -286,7 +343,7 @@ function paintPreview(s) {
   ].join('');
   put($('pvHead'), head);
   put($('pvRelated'), d ? dock(d.related) : '');
-  put($('matchNav'), d && d.matches ? `<button class="ghost" data-a="${d.matches.previous}" title="Previous match">‹</button><span class="sub">${d.matches.total ? d.matches.current + ' of ' + d.matches.total : 'No matches'}</span><button class="ghost" data-a="${d.matches.next}" title="Next match">›</button>` : '');
+  put($('matchNav'), d && d.matches ? `<button class="ghost" data-a="${d.matches.previous}" title="Previous match">‹</button><span class="sub">${d.matches.total ? flow('mcur', d.matches.current) + ' of ' + flow('mtot', d.matches.total) : 'No matches'}</span><button class="ghost" data-a="${d.matches.next}" title="Next match">›</button>` : '');
   const wantText = d && d.text != null && text.id === d.text && text.content != null;
   if (wantText && pvText !== text.id) {
     pvText = text.id;
@@ -361,12 +418,12 @@ function paint() {
   paintNotice(s);
   paintCapsule(s);
   paintResults(s);
-  put($('status'), `<span>${esc(s.status || '')}</span>`);
+  paintFurniture(s);
 }
 window.__search = {
   recv(m) {
     if (m.t === 'pal') palette(m);
-    else if (m.t === 'init') { selftest = !!m.selftest; if (selftest) runSelftest(); }
+    else if (m.t === 'init') { applyLayout(m.layout); selftest = !!m.selftest; if (selftest) runSelftest(); }
     else if (m.t === 'rows') {
       if (m.mode === 'reset') rows = m.rows; else rows = rows.slice(0, m.from).concat(m.rows);
       if (snap) paintResults(snap);
@@ -406,7 +463,8 @@ async function runSelftest() {
     $('runBtns').querySelector('button').click();
     const done = await until(() => snap.stats.length > 0 && !(snap.progress && snap.progress.cancel), 60000);
     check('search finished', done, snap.stats.map((x) => x.label + ' ' + x.value).join(', '));
-    lines.push(`host.selftest capsule seen during the run: ${sawCapsule ? 'yes' : 'no'}; a file in flight listed: ${sawFile ? 'yes' : 'no'}`);
+    check('the capsule was shown during the run', sawCapsule);
+    check('a file in flight was listed in the capsule', sawFile);
     check('result rows arrived', await until(() => rows.length === 6, 5000), rows.length + ' rows');
     check('feed draws cards', document.querySelectorAll('#feed .rc').length > 0, document.querySelectorAll('#feed .rc').length + ' cards');
     check('capsule is hidden when idle', !$('capsule').classList.contains('show'));
@@ -419,10 +477,57 @@ async function runSelftest() {
     const facetBtns = document.querySelectorAll('#facets .fbtn');
     check('narrow row has facets', facetBtns.length > 0, facetBtns.length + ' facets');
     if (facetBtns.length) { facetBtns[0].click(); check('a facet menu lists options with counts', document.querySelectorAll('#menu .mi').length > 0, document.querySelectorAll('#menu .mi').length + ' options'); closeMenu(); }
+    // ---- P3: NumberFlow, popovers, value card, types modal, context menu, layout, status strip ----
+    const printed = () => { const el = document.querySelector('#sumbar number-flow'); return el && el._data && el._data.valueAsString; };
+    check('the stats strip prints the program\'s number through NumberFlow', await until(() => printed() === String(snap.stats[0].value), 4000), printed() + ' vs ' + snap.stats[0].value);
+    check('the status strip carries the ribbon text', snap.ribbon ? $('status').textContent.includes(snap.ribbon.state) : $('status').textContent.length > 0, $('status').textContent.slice(0, 60));
+    $('bOptions').click();
+    const optionsPanel = snap.panels.find((p) => p.label === 'Options');
+    check('Options opens a popover', await until(() => $('pop').classList.contains('open'), 2000));
+    check('Options tabs list the program\'s cards', document.querySelectorAll('#optTabs [data-tab]').length === optionsPanel.cards.length, optionsPanel.cards.length + ' cards');
+    const proxOf = () => [...document.querySelectorAll('#pop .fld')].find((r) => r.querySelector('.sp').textContent === 'Proximity lines');
+    const proxRow = proxOf();
+    check('a typed setting is a clickable row', !!proxRow);
+    if (proxRow) {
+      proxRow.click();
+      check('clicking it opens the value card', await until(() => $('vcard').open, 4000), proxRow.outerHTML.slice(0, 160) + ' | vc=' + JSON.stringify(snap.valueCard).slice(0, 120));
+      const inp = $('vcard').querySelector('[data-vc]');
+      check('the value card has an input holding the current value', !!inp && inp.value !== '', inp && inp.value);
+      if (inp) {
+        inp.value = '7';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        $('vcFoot').querySelector('.primary').click();
+        check('Apply closes the card', await until(() => !$('vcard').open, 4000));
+        check('Apply stored the typed value', await until(() => { const r = proxOf(); return r && /7/.test(r.textContent); }, 4000));
+        proxOf().click();
+        await until(() => $('vcard').open, 4000);
+        $('vcFoot').querySelector('.ghost').click();
+        check('Cancel closes the card', await until(() => !$('vcard').open, 4000));
+      }
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check('Escape closes the popover', await until(() => !$('pop').classList.contains('open'), 2000));
+    $('bHelp').click();
+    check('Help opens the Find guide', await until(() => $('pop').classList.contains('open') && /Find|SEARCH/i.test($('pop').textContent), 2000));
+    closePop();
+    const typesChip = [...document.querySelectorAll('button')].find((b) => /^Types:/.test(b.textContent));
+    check('the Types chip is on the page', !!typesChip);
+    if (typesChip) {
+      typesChip.click();
+      check('the Types chip opens the file-types modal', await until(() => $('typesDlg').open && $('typesDlg').querySelectorAll('.typegrid label').length > 0, 4000), $('typesDlg').querySelectorAll('.typegrid label').length + ' types ' + (snap.modal ? snap.modal.card.items.length + ' items, ' + snap.modal.card.items.filter((i) => i.k === 'field').length + ' fields' : 'no modal'));
+      $('tyClose').querySelector('button').click();
+      check('Close closes the file-types modal', await until(() => !$('typesDlg').open, 4000));
+    }
+    const rowEl = document.querySelector('#feed [data-row]');
+    rowEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));
+    check('a right-click opens the result menu', await until(() => $('menu').classList.contains('open') && $('menu').querySelectorAll('[data-a]').length > 0, 4000), $('menu').querySelectorAll('[data-a]').length + ' entries');
+    closeMenu();
+    applyLayout({ detailFirst: true, stacked: false, split: 0.4 });
+    check('a stored layout puts the preview first', $('pPrev').style.order === '0' && $('pRes').style.order === '2');
+    $('split').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    check('double-clicking the splitter resets the layout', $('pRes').style.order === '0' && $('pPrev').style.order === '2');
   } catch (e) {
     check('no script error', false, String(e));
   }
   host({ op: 'selftest', ok, lines });
 }
-
-host({ op: 'ready' });

@@ -8,7 +8,7 @@
 use crate::gpu_viewer::controller::UiAction;
 use crate::gpu_viewer::editor::authoring::Card;
 use crate::gpu_viewer::editor::session::Tone;
-use crate::gpu_viewer::menu::Entry;
+use crate::gpu_viewer::menu::{Entry, Item};
 use crate::gpu_viewer::ui::*;
 use serde_json::{json, Map, Value};
 
@@ -171,6 +171,32 @@ pub fn row(r: &DocRow) -> Value {
         "snippets": r.snippets.iter().map(|s| json!({"line": s.line, "text": s.text, "marks": utf16_marks(&s.text, &s.marks)})).collect::<Vec<_>>(),
         "openable": r.open.is_some(),
     })
+}
+
+/// The typed-value card (a setting being edited, a preset's name): its rows and the two actions.
+pub fn value_card(a: &mut Actions, c: &ValueCard) -> Value {
+    let rows = c.rows.iter().map(|r| match r {
+        CardRow::Field { label, text, index, unit } => json!({"k": "field", "label": label, "text": text, "index": index, "unit": unit}),
+        CardRow::Text(t) => json!({"k": "text", "text": t}),
+        CardRow::Toggle { label, on, action } => json!({"k": "toggle", "label": label, "on": on, "action": a.id(*action)}),
+        CardRow::Select { label, selected, options } => json!({"k": "select", "label": label, "selected": selected, "options": options.iter().map(|(l, x)| json!({"label": l, "action": a.id(*x)})).collect::<Vec<_>>()}),
+        CardRow::Choice { label, detail, action, current } => json!({"k": "choice", "label": label, "detail": detail, "action": a.id(*action), "current": current}),
+    });
+    json!({"title": c.title, "tag": c.tag, "rows": rows.collect::<Vec<_>>(), "applyLabel": c.apply_label, "apply": a.id(c.apply), "cancel": a.id(c.cancel)})
+}
+
+/// A menu's items: entries, separators and headings.
+pub fn menu_items(a: &mut Actions, items: &[Item]) -> Value {
+    Value::Array(
+        items
+            .iter()
+            .map(|i| match i {
+                Item::Entry(e) => json!({"k": "entry", "entry": entry(a, e)}),
+                Item::Separator => json!({"k": "sep"}),
+                Item::Heading(t) => json!({"k": "heading", "text": t}),
+            })
+            .collect(),
+    )
 }
 
 /// The text of the selected file: its content and the match marks as UTF-16 ranges.

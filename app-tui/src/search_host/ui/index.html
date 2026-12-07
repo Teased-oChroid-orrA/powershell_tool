@@ -14,9 +14,13 @@
 <header>
   <span class="logo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></span>
   <span class="titles"><span class="brand">GS TOOLBENCH</span><h1>Search</h1></span>
+  <button class="ghost" id="bPresets" data-pop="presets">Presets ▾</button>
+  <button class="ghost" id="bProjects" data-pop="panel:Projects" hidden>Projects <span class="badge" id="projBadge" hidden></span></button>
   <span class="spacer"></span>
-  <span id="panelBtns" class="row"></span>
-  <button class="pillbtn" id="bIndex" data-menu="index"><span class="dotl" id="idxDot"></span><span id="idxTxt">No index</span></button>
+  <button class="pillbtn" id="bIndex" data-pop="index"><span class="dotl" id="idxDot"></span><span id="idxTxt">No index</span></button>
+  <button id="bOptions" data-pop="panel:Options" hidden>Options</button>
+  <button id="bReport" data-pop="panel:Report" hidden>Report <span class="badge" id="repBadge" hidden></span></button>
+  <button class="ghost" id="bHelp" data-pop="help">Help</button>
   <button class="ghost" id="bTheme" title="Light or dark">Light</button>
 </header>
 
@@ -29,6 +33,7 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
       <input type="text" id="find" data-field="1" spellcheck="false" autocomplete="off" aria-label="Words, phrases or a sentence" placeholder="Words, phrases, or a sentence…">
       <span class="seg reading" id="reading" role="group" aria-label="How Find reads what you type"></span>
+      <button class="ghost" id="bGuide" data-pop="help" title="How Find reads what you type" hidden>?</button>
       <span id="runBtns" class="row" style="flex-wrap:nowrap"></span>
     </div>
     <div class="sugg" id="sugg"></div>
@@ -64,19 +69,22 @@
 
   <div class="notice" id="notice" hidden><span id="noticeText"></span><span class="spacer"></span><span id="noticeActs" class="row"></span></div>
 
+  <div class="card insight" id="insight" hidden><div id="insightBody"></div></div>
+
   <div id="results" hidden>
     <div class="sumbar" id="sumbar"></div>
     <div class="facets" id="facets"></div>
     <div class="work" id="work">
+      <div class="zone" id="zone"></div>
       <section class="card pane" id="pRes" aria-label="Results">
-        <div class="ph"><strong id="resTitle">Results</strong><span class="sub" id="resChips"></span><span class="spacer"></span>
+        <div class="ph" data-grip="pRes"><span class="grip">⋮⋮</span><strong id="resTitle">Results</strong><span class="sub" id="resChips"></span><span class="spacer"></span>
           <button id="bSort" data-menu="sort" title="Sort the results">Sort ▾</button>
           <input type="text" id="resFilter" data-field="" placeholder="Filter name or folder" style="width:170px;padding:3px 10px;border-radius:99px" aria-label="Filter results"></div>
         <div class="body" id="resBody"><div class="feed" id="feed"></div><div class="empty" id="resEmpty" hidden></div></div>
       </section>
       <div class="split" id="split" role="separator" title="Drag to resize; double-click to reset"></div>
       <section class="card pane" id="pPrev" aria-label="Preview">
-        <div class="ph"><strong>Preview</strong><span class="spacer"></span><span id="matchNav" class="row" style="flex-wrap:nowrap"></span></div>
+        <div class="ph" data-grip="pPrev"><span class="grip">⋮⋮</span><strong>Preview</strong><span class="spacer"></span><span id="matchNav" class="row" style="flex-wrap:nowrap"></span></div>
         <div class="body" id="prevBody"></div>
       </section>
     </div>
@@ -87,13 +95,18 @@
 </div>
 
 <div class="capsule glass" id="capsule" role="status" aria-live="polite">
-  <div class="top"><span class="spin"></span><strong id="cHead" style="font-size:13px"></strong><span class="sub" id="cDetail"></span><span class="spacer"></span><span id="cCancel"></span></div>
+  <div class="top"><span class="spin"></span><strong id="cHead" style="font-size:13px"></strong><span class="sub" id="cDetail"></span><span class="spacer"></span><button class="ghost" id="cExpand" aria-expanded="true">Files being read ▾</button><span id="cCancel"></span></div>
   <div class="bar"><i id="cBar"></i></div>
   <div class="flight" id="flight"></div>
 </div>
 
 <div class="menu glass" id="menu"></div>
+<div class="pop glass" id="pop"></div>
+<dialog id="vcard"><div class="dh"><strong id="vcTitle"></strong></div><div class="db" id="vcBody"></div><div class="df" id="vcFoot"></div></dialog>
+<dialog id="typesDlg"><div class="dh"><strong id="tyTitle"></strong><span id="tyClose"></span></div><div class="db" id="tyBody"></div><div class="df" id="tyFoot"></div></dialog>
 <div class="toast" id="toast"></div>
+<script type="module" src="numberflow.js"></script>
 <script src="app.js"></script>
+<script src="pop.js"></script>
 </body>
 </html>
