@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Search</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="topline" id="topline"></div>
+<div class="app">
+<header>
+  <span class="logo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1>Search</h1></span>
+  <span class="spacer"></span>
+  <span id="panelBtns" class="row"></span>
+  <button class="pillbtn" id="bIndex" data-menu="index"><span class="dotl" id="idxDot"></span><span id="idxTxt">No index</span></button>
+  <button class="ghost" id="bTheme" title="Light or dark">Light</button>
+</header>
+
+<div class="page hero" id="page">
+ <div class="wrap">
+  <div class="tagline"><h2 id="tagTitle">Search every project file</h2><p id="tagSub"></p></div>
+
+  <section class="spot glass" id="spot">
+    <div class="bigfind">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <input type="text" id="find" data-field="1" spellcheck="false" autocomplete="off" aria-label="Words, phrases or a sentence" placeholder="Words, phrases, or a sentence…">
+      <span class="seg reading" id="reading" role="group" aria-label="How Find reads what you type"></span>
+      <span id="runBtns" class="row" style="flex-wrap:nowrap"></span>
+    </div>
+    <div class="sugg" id="sugg"></div>
+
+    <div class="scope">
+      <div class="folder"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+        <input type="text" id="folder" data-field="0" spellcheck="false" autocomplete="off" aria-label="Folder to search"><button class="ghost" id="bRecentF" data-menu="folders" title="Recent folders">▾</button><span id="browse"></span></div>
+      <span id="also"></span>
+      <span class="sub" id="folderNote"></span>
+    </div>
+
+    <div class="excl" id="exclRow" hidden>
+      <label for="excl">Exclude</label><input type="text" id="excl" data-field="" spellcheck="false" autocomplete="off" aria-label="Words to leave out">
+      <span class="seg" id="exclScope" role="group" aria-label="What an exclusion leaves out"></span>
+      <span class="sub" id="exclNote" style="max-width:240px"></span>
+    </div>
+
+    <div class="tools">
+      <span class="seg" id="mode" role="group" aria-label="How filters combine"></span>
+      <span id="chips" class="row"></span>
+      <span class="spacer"></span><span class="sub"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> search · <kbd>Ctrl</kbd>+<kbd>K</kbd> focus</span>
+    </div>
+  </section>
+
+  <div class="startgrid" id="startgrid">
+    <div class="card"><h3><span>Recent searches</span><span id="clearRecent"></span></h3><div id="recents"></div></div>
+    <div class="card"><h3>Presets</h3><div id="presets"></div><span id="savePreset"></span></div>
+    <div class="card"><h3><span>Fast index</span><span class="p" id="idxPill"></span></h3>
+      <div class="sub" id="idxDetail"></div>
+      <div class="bar" id="idxBar" hidden><i></i></div>
+      <div class="row" id="idxActs"></div></div>
+  </div>
+
+  <div class="notice" id="notice" hidden><span id="noticeText"></span><span class="spacer"></span><span id="noticeActs" class="row"></span></div>
+
+  <div id="results" hidden>
+    <div class="sumbar" id="sumbar"></div>
+    <div class="work" id="work">
+      <section class="card pane" id="pRes" aria-label="Results">
+        <div class="ph"><strong id="resTitle">Results</strong><span class="sub" id="resChips"></span><span class="spacer"></span>
+          <input type="text" id="resFilter" data-field="" placeholder="Filter name or folder" style="width:170px;padding:3px 10px;border-radius:99px" aria-label="Filter results"></div>
+        <div class="body" id="resBody"><div class="feed" id="feed"></div><div class="empty" id="resEmpty" hidden></div></div>
+      </section>
+      <div class="split" id="split" role="separator" title="Drag to resize; double-click to reset"></div>
+      <section class="card pane" id="pPrev" aria-label="Preview">
+        <div class="ph"><strong>Preview</strong><span class="spacer"></span><span id="matchNav" class="row" style="flex-wrap:nowrap"></span></div>
+        <div class="body" id="prevBody"></div>
+      </section>
+    </div>
+  </div>
+ </div>
+</div>
+<footer id="status"></footer>
+</div>
+
+<div class="capsule glass" id="capsule" role="status" aria-live="polite">
+  <div class="top"><span class="spin"></span><strong id="cHead" style="font-size:13px"></strong><span class="sub" id="cDetail"></span><span class="spacer"></span><span id="cCancel"></span></div>
+  <div class="bar"><i id="cBar"></i></div>
+  <div class="flight" id="flight"></div>
+</div>
+
+<div class="menu glass" id="menu"></div>
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

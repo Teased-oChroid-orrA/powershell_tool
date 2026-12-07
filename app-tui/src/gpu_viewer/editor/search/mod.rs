@@ -773,6 +773,15 @@ impl SearchSession {
         Ok(s)
     }
 
+    /// A session on default settings that never reads or writes the user's settings file, searching `folder` and
+    /// writing no report: what the HTML window's self test runs on.
+    pub fn open_scratch(folder: &Path) -> Result<Self, String> {
+        let mut s = Self::with_state(SearchToolState::default(), false)?;
+        s.st.config.search_path = folder.to_string_lossy().into_owned();
+        s.st.config.export_html = false;
+        Ok(s)
+    }
+
     /// A session on default settings that never reads or writes the user's settings file.
     #[cfg(test)]
     pub(crate) fn in_memory() -> Self {
