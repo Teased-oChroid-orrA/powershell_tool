@@ -285,3 +285,8 @@ function paintFurniture(s) {
   paintTypes(s);
   if (ctxAt && snap.table.selected != null) showContext();
 }
+
+// ---- start ---------------------------------------------------------------------------------------------------
+// `ready` comes last, after app.js and this file are both loaded: the program answers it at once (`init` calls
+// `applyLayout`), and WebView2 loads a second script later than the first.
+host({ op: 'ready' });

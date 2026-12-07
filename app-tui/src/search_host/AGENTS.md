@@ -67,6 +67,7 @@ marks}`, `snap {...document, g, status, title}`. Page -> program: `ready`, `act 
   hard requirement). The pause is process-wide and is never set outside `--selftest`.
 - The self test (35 checks on macOS) also drives the Options popover and tabs, the value card (Apply stores, Cancel
   discards), Help, the file-types modal, the context menu, the layout reset and the NumberFlow digits.
+- **`ready` is sent at the end of `pop.js`, not `app.js`.** The program answers `ready` with `init` (which calls `applyLayout`, defined in `pop.js`) and a snapshot; sent from `app.js` the answer could arrive before `pop.js` had loaded (suspected cause of the P3 Windows self test timing out with "no result from the page within 120 s"). Page script errors are forwarded as a failing `selftest` message so a CI log names them.
 - **Windows evidence:** `.github/workflows/search-html-windows.yml` builds `app-tui` release on hosted Windows and runs
   `--gpu-search-html --selftest` in WebView2 (one job, installed runtime; pattern of `taper-surface-windows.yml`). Read its
   log before changing an assertion: hosted-runner WebView2 differs from a desktop (animations, timing).

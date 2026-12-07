@@ -6,6 +6,10 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const host = (m) => window.ipc.postMessage(JSON.stringify(m));
+// A script error would otherwise leave a self test silent until its time limit. The host ignores `selftest` outside
+// `--selftest`, so this is safe to send always.
+addEventListener('error', (e) => host({ op: 'selftest', ok: false, lines: [`page error: ${e.message} (${String(e.filename).split('/').pop()}:${e.lineno})`] }));
+addEventListener('unhandledrejection', (e) => host({ op: 'selftest', ok: false, lines: [`page error: ${e.reason}`] }));
 const ROW_H = 120, LINE_H = 19.2;
 let snap = null, rows = [], text = { id: 0, content: null, marks: [] }, dark = true, selftest = false;
 const lastHtml = new Map();
@@ -527,5 +531,3 @@ async function runSelftest() {
   }
   host({ op: 'selftest', ok, lines });
 }
-
-host({ op: 'ready' });
