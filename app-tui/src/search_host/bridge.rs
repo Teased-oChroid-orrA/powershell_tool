@@ -4,10 +4,11 @@
 //!
 //! Messages to the page (`t`): `snap` (everything but the rows and the text, with the action table's generation
 //! `g`), `rows` (`reset` or `append`), `text` (the selected file's full text), `pal` (the colours).
-//! Messages from the page (`op`): `ready`, `act`, `row`, `field`, `card`, `key`, `theme`.
+//! Messages from the page (`op`): `ready`, `act`, `row`, `field`, `card`, `key`, `theme`, `layout`.
 
 use super::model::{self, Actions};
 use crate::gpu_viewer::controller::UiAction;
+use crate::gpu_viewer::display::{DisplaySettings, PageLayout};
 use crate::gpu_viewer::editor::authoring::Authoring;
 use crate::gpu_viewer::editor::search::SearchSession;
 use crate::gpu_viewer::editor::session::{Key, Mods};
@@ -75,11 +76,37 @@ pub struct Bridge {
     text_id: u64,
     /// `Some(dark)`: the person chose a theme in the page; `None`: the app's own choice (circadian).
     pub dark: Option<bool>,
+    /// Where the person left the result and preview cards (the same `display.json` entry the native page used).
+    layout: Option<PageLayout>,
+    /// Write a changed layout to `display.json` (off in the self test and the tests).
+    persist_layout: bool,
+}
+
+/// The layout the page sent: `null` (or anything unusable) is the default arrangement.
+fn layout_of(v: Option<&Value>) -> Option<PageLayout> {
+    let v = v?;
+    PageLayout { detail_first: v.get("detailFirst")?.as_bool()?, stacked: v.get("stacked")?.as_bool()?, split: v.get("split")?.as_f64()? as f32 }.sanitized()
+}
+
+fn layout_json(l: Option<PageLayout>) -> Value {
+    l.map_or(Value::Null, |l| json!({"detailFirst": l.detail_first, "stacked": l.stacked, "split": l.split}))
 }
 
 impl Bridge {
     pub fn new(session: SearchSession) -> Self {
-        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, rows: Vec::new(), text: None, text_id: 0, dark: None }
+        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, rows: Vec::new(), text: None, text_id: 0, dark: None, layout: None, persist_layout: false }
+    }
+
+    /// Start from the stored card layout and keep it up to date (the window; the tests and the self test do not).
+    pub fn with_stored_layout(mut self) -> Self {
+        self.layout = DisplaySettings::path().map(|p| DisplaySettings::load_from(&p)).and_then(|d| d.page_layout).and_then(PageLayout::sanitized);
+        self.persist_layout = true;
+        self
+    }
+
+    /// What the page needs when it loads, besides the snapshots.
+    pub fn init_message(&self, selftest: bool) -> Value {
+        json!({"t": "init", "selftest": selftest, "layout": layout_json(self.layout)})
     }
 
     pub fn session(&self) -> &SearchSession {
@@ -134,6 +161,8 @@ impl Bridge {
         let mut actions = Actions::default();
         let selected = doc.table.rows.iter().position(|r| r.selected);
         let mut snapshot = model::document(&doc, &mut actions, selected, self.text.as_ref().map(|_| self.text_id));
+        snapshot["valueCard"] = self.session.value_card().map_or(Value::Null, |c| model::value_card(&mut actions, &c));
+        snapshot["contextMenu"] = model::menu_items(&mut actions, &self.session.context_menu());
         snapshot["status"] = json!(self.session.status());
         snapshot["title"] = json!(self.session.title());
         if self.last_snapshot.as_ref() != Some(&snapshot) {
@@ -204,6 +233,18 @@ impl Bridge {
                     self.session.key(key, mods);
                 }
             }
+            "layout" => {
+                self.layout = layout_of(message.get("layout"));
+                if self.persist_layout {
+                    if let Some(path) = DisplaySettings::path() {
+                        let mut d = DisplaySettings::load_from(&path);
+                        d.page_layout = self.layout;
+                        if let Err(e) = d.save_to(&path) {
+                            crate::debug_log::log("search page", format!("layout not saved: {e}"));
+                        }
+                    }
+                }
+            }
             "theme" => self.dark = message.get("dark").and_then(Value::as_bool),
             other => crate::debug_log::log("search page", format!("unknown message {other:?}")),
         }
@@ -270,6 +311,41 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(60), "the run did not finish; messages: {:?}; last snapshot: idle {} progress {} stats {} status {}", kinds(&all), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["sidebar"]["idle"].clone()), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["progress"].clone()), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["stats"].clone()), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["status"].clone()));
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn a_snapshot_carries_the_value_card_and_the_context_menu() {
+        let mut b = Bridge::new(SearchSession::in_memory());
+        let s = snap(&b.tick()).cloned().unwrap();
+        assert!(s["valueCard"].is_null(), "no value is being edited");
+        let menu = s["contextMenu"].as_array().unwrap();
+        assert!(menu.iter().any(|i| i["k"] == "sep"), "separator between the result and report entries: {menu:?}");
+        // Saving a preset opens the card with its name field.
+        let save = s["sidebar"]["savePreset"].as_u64().unwrap();
+        act(&mut b, (s["g"].as_u64().unwrap(), save));
+        let s = snap(&b.tick()).cloned().unwrap();
+        let card = &s["valueCard"];
+        assert!(card["title"].as_str().unwrap().contains("preset"), "{card}");
+        assert_eq!(card["rows"][0]["k"], "field");
+        assert!(card["apply"].is_u64() && card["cancel"].is_u64());
+        b.handle(&json!({"op": "card", "index": 0, "text": "my preset"}));
+        let s = snap(&b.tick()).cloned().unwrap();
+        assert_eq!(s["valueCard"]["rows"][0]["text"], "my preset", "typing in the card reaches the session");
+    }
+
+    #[test]
+    fn the_card_layout_is_read_from_the_page_and_clamped() {
+        assert_eq!(layout_of(None), None);
+        assert_eq!(layout_of(Some(&Value::Null)), None, "null is the default arrangement");
+        let l = layout_of(Some(&json!({"detailFirst": true, "stacked": false, "split": 0.99}))).unwrap();
+        assert!(l.detail_first && !l.stacked && (l.split - 0.85).abs() < 1e-6, "the split is clamped");
+        assert_eq!(layout_of(Some(&json!({"detailFirst": true, "stacked": false}))), None, "a part is missing");
+        let mut b = Bridge::new(SearchSession::in_memory());
+        b.handle(&json!({"op": "layout", "layout": {"detailFirst": false, "stacked": true, "split": 0.3}}));
+        assert_eq!(b.init_message(false)["layout"]["stacked"], true, "a reloaded page gets the layout back");
+        b.handle(&json!({"op": "layout", "layout": null}));
+        assert!(b.init_message(true)["layout"].is_null());
+        assert_eq!(b.init_message(true)["selftest"], true);
     }
 
     #[test]
@@ -364,6 +440,31 @@ mod tests {
         assert!(!kinds(&after).contains(&"rows".to_string()), "a new highlight is not a new row list");
         // Nothing is resent while nothing changes (the session shares its text and rows by Arc).
         assert!(b.tick().is_empty(), "a quiet tick after a finished run sends nothing");
+    }
+
+    /// Not a test: writes every message of an idle page, a finished search and a search with no hit to the file in
+    /// `SEARCH_DUMP`, one JSON message per line, for the page harness (`docs/search-workbench-redesign.md`).
+    /// `SEARCH_DUMP=out.jsonl cargo test -p app-tui --lib dump_messages_for_the_page_harness -- --ignored`
+    #[test]
+    #[ignore]
+    fn dump_messages_for_the_page_harness() {
+        let Some(out) = std::env::var_os("SEARCH_DUMP") else { return };
+        let dir = tempfile::tempdir().unwrap();
+        files(dir.path(), 14);
+        let mut b = Bridge::new(SearchSession::in_memory());
+        let mut lines: Vec<String> = Vec::new();
+        let mut put = |tag: &str, m: &[Value]| lines.extend(m.iter().map(|m| json!({"state": tag, "msg": m}).to_string()));
+        put("idle", &b.tick());
+        b.handle(&json!({"op": "field", "id": 0, "text": dir.path().to_string_lossy()}));
+        for (tag, words) in [("done", "lug fatigue limit"), ("none", "zzqx nothing here")] {
+            b.handle(&json!({"op": "field", "id": 1, "text": words}));
+            let s = snap(&b.tick()).unwrap().clone();
+            let run = button(&s, "buttons", s["buttons"][0]["label"].as_str().unwrap());
+            act(&mut b, run);
+            let all = run_until(&mut b, |m| m.iter().any(|x| x["t"] == "snap" && x["sidebar"]["idle"] == false && x["progress"]["cancel"].is_null() && x["stats"].as_array().is_some_and(|s| !s.is_empty())));
+            put(tag, &all);
+        }
+        std::fs::write(out, lines.join("\n")).unwrap();
     }
 
     #[test]

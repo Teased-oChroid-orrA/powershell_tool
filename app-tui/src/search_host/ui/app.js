@@ -15,7 +15,45 @@ function put(el, html) {
   if (lastHtml.get(el) === html) return;
   lastHtml.set(el, html);
   el.innerHTML = html;
+  if (html.includes('data-nf=')) mountFlows(el);
 }
+
+// ---- animated numbers (NumberFlow, vendored with the Taper Surface page) ---------------------------------------
+// A figure the program formats ("18,402", "41.3s") is written as a placeholder carrying that text; after the HTML is
+// set, mountFlows swaps each placeholder for the one persistent <number-flow> kept per key and gives it the number, so
+// the digits roll instead of the element being rebuilt. The program's text stays the fallback (library not loaded,
+// or a figure that is not a plain number such as "1m 20s"). The number handed over is parsed from that text, so the
+// digits printed are the digits the program formatted: this page does no rounding of its own.
+const flowEls = new Map(), flowAt = new Map();
+let flowsReady = false;
+const FLOW_GAP_MS = 350; // a counter that ticks every 100 ms would never settle; the last value is always delivered
+const FIGURE = /^(-?)(\d[\d,]*)(\.\d+)?(\s?[a-zA-Z%]{0,3})$/;
+function flow(key, text) {
+  const m = FIGURE.exec(String(text == null ? '' : text).trim());
+  if (!m) return esc(text);
+  const value = Number((m[1] + m[2].replace(/,/g, '') + (m[3] || '')));
+  return `<span data-nf="${esc(key)}" data-v="${value}" data-d="${m[3] ? m[3].length - 1 : 0}" data-g="${m[2].includes(',') ? 1 : 0}" data-s="${esc(m[4])}">${esc(text)}</span>`;
+}
+function setFlow(el, v) {
+  const now = Date.now(), at = flowAt.get(el) || { t: 0, timer: null };
+  flowAt.set(el, at);
+  clearTimeout(at.timer);
+  const wait = at.t + FLOW_GAP_MS - now;
+  if (wait <= 0 || el.value == null) { at.t = now; el.update(v); } else at.timer = setTimeout(() => { at.t = Date.now(); el.update(v); }, wait);
+}
+function mountFlows(root) {
+  if (!flowsReady) return;
+  for (const ph of root.querySelectorAll('[data-nf]')) {
+    const key = ph.dataset.nf, d = +ph.dataset.d, g = ph.dataset.g === '1';
+    let el = flowEls.get(key);
+    if (!el) { el = document.createElement('number-flow'); el.locales = 'en-US'; flowEls.set(key, el); }
+    if (el.format?.minimumFractionDigits !== d || el.format?.useGrouping !== g) el.format = { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: g };
+    el.numberSuffix = ph.dataset.s;
+    ph.replaceWith(el);
+    setFlow(el, +ph.dataset.v);
+  }
+}
+document.addEventListener('numberflow-ready', () => { flowsReady = true; lastHtml.clear(); if (snap) { paint(); } });
 function toast(message) {
   const t = $('toast');
   t.textContent = message;
@@ -68,7 +106,12 @@ function dock(items) {
         ? `<div class="rl tn-${esc(it.tone)}" role="button" tabindex="0" data-a="${it.action}"><span class="sp">${esc(it.text)}</span></div>`
         : `<div class="sub tn-${esc(it.tone)}">${esc(it.text)}</div>`;
     }
-    if (it.k === 'field') return `<div class="sub"><b>${esc(it.label)}</b> ${esc(it.value)}</div>`;
+    if (it.k === 'field') {
+      if (it.action == null) return `<div class="sub"><b>${esc(it.label)}</b> ${esc(it.value)}</div>`;
+      // A setting: a switch reads On / Off; any other value is typed in the value card the click opens.
+      const sw = /^(on|off)$/i.test(it.value);
+      return `<div class="rl fld${it.focused ? ' sel' : ''}" role="button" tabindex="0" data-a="${it.action}"><span class="sp">${esc(it.label)}</span>${sw ? `<span class="sw${/^on$/i.test(it.value) ? ' on' : ''}" title="${esc(it.value)}"></span>` : `<code class="val tn-${esc(it.tone)}">${esc(it.value)}</code>`}</div>`;
+    }
     if (it.k === 'chips') return `<div class="row">${it.label ? `<span class="sub">${esc(it.label)}</span>` : ''}${it.chips.map((e) => btn(e, 'p add')).join('')}</div>`;
     if (it.k === 'segmented') return `<span class="seg">${it.items.map((e) => btn(e)).join('')}</span>`;
     if (it.k === 'pills') return `<div class="row">${it.items.map((p) => `<span class="p ${p.tone === 'warn' ? 'warn' : ''}"${p.action != null ? ` data-a="${p.action}"` : ''}>${esc(p.text)}</span>`).join('')}</div>`;
@@ -86,7 +129,8 @@ function field(el, input) {
 }
 document.addEventListener('input', (ev) => {
   const el = ev.target;
-  if (el._in) host({ op: 'field', id: el._in.id, text: el.value });
+  if (el._card != null) host({ op: 'card', index: el._card, text: el.value });
+  else if (el._in) host({ op: 'field', id: el._in.id, text: el.value });
 });
 document.addEventListener('keydown', (ev) => {
   const el = ev.target, inField = el && el.tagName === 'INPUT';
@@ -97,6 +141,7 @@ document.addEventListener('keydown', (ev) => {
     if (el._in && el._in.submit != null) act(el._in.submit);
     return;
   }
+  if (ev.key === 'Escape' && popKey) { ev.preventDefault(); closePop(); return; }
   const forward = ev.key === 'Escape' || (ctrl && ev.key === 'Enter') || (!inField && ['ArrowUp', 'ArrowDown', 'Enter', 'PageUp', 'PageDown', 'Home', 'End'].includes(ev.key));
   if (forward) {
     ev.preventDefault();
@@ -107,12 +152,16 @@ document.addEventListener('click', (ev) => {
   const a = ev.target.closest('[data-a]');
   if (a) {
     closeMenu();
+    if (a.dataset.close) closePop();
     if (a.dataset.off) toast(a.dataset.off); else act(Number(a.dataset.a));
     return;
   }
+  const pp = ev.target.closest('[data-pop]');
+  if (pp) { togglePop(pp, pp.dataset.pop); return; }
   const m = ev.target.closest('[data-menu]');
   if (m) { openMenu(m, m.dataset.menu); return; }
   if (!ev.target.closest('#menu')) closeMenu();
+  if (!ev.target.closest('#pop') && !ev.target.closest('dialog')) closePop();
   const r = ev.target.closest('[data-row]');
   if (r) host({ op: 'row', i: Number(r.dataset.row), what: 'select' });
 });
@@ -128,7 +177,6 @@ function closeMenu() { $('menu').classList.remove('open'); }
 function menuItems(kind) {
   const e2i = (e) => ({ a: e.action, label: e.label, on: e.checked, off: e.enabled ? null : e.reason || 'Not available now' });
   if (kind === 'folders') return (((snap.inputs.find((i) => i.id === 0) || {}).choices) || []).map(e2i);
-  if (kind === 'index') return ((snap.sidebar && snap.sidebar.indexActions) || []).map(e2i);
   if (kind === 'sort') {
     return snap.table.columns.filter((c) => c.sort != null).map((c) => ({ a: c.sort, label: c.title + (c.sorted === true ? ' ↑' : c.sorted === false ? ' ↓' : ''), on: c.sorted != null }));
   }
@@ -159,7 +207,7 @@ function paintSpot(s) {
   field($('resFilter'), s.table.filter);
   put($('reading'), s.reading.map((e) => btn(e)).join(''));
   $('reading').hidden = !s.reading.length;
-  put($('runBtns'), s.buttons.map((e, i) => btn(e, i === 0 ? (/stop/i.test(e.label) ? 'stop' : 'primary') : '')).join(''));
+  put($('runBtns'), s.buttons.slice(0, 1).map((e) => btn(e, /stop/i.test(e.label) ? 'stop' : 'primary')).join(''));
   const choices = (find && find.choices) || [];
   const fromHits = choices.some((e) => /related from hits/i.test(e.shortcut || ''));
   put($('sugg'), (fromHits ? '<span class="sub">Related from hits</span>' : '') + choices.map((e) => btn(e, 'p add')).join('') + (find && find.error ? `<span class="err">${esc(find.error)}</span>` : '') + (find && find.note ? `<span class="fnote" style="margin-left:auto">${esc(find.note)}</span>` : ''));
@@ -199,6 +247,7 @@ function paintStart(s) {
 function paintNotice(s) {
   $('notice').hidden = !s.notice;
   if (!s.notice) return;
+  $('notice').className = 'notice' + (s.notice.tone === 'on' ? ' ok' : s.notice.tone === 'dim' || s.notice.tone === 'normal' ? ' calm' : '');
   put($('noticeText'), esc(s.notice.text));
   put($('noticeActs'), s.notice.actions.map((e) => btn(e)).join(''));
 }
@@ -218,7 +267,11 @@ function paintResults(s) {
   const shown = s.stats.length > 0 || rows.length > 0 || !!s.progress;
   $('results').hidden = !shown;
   if (!shown) return;
-  put($('sumbar'), s.stats.map((x, i) => (i ? '<span class="div"></span>' : '') + `<div class="stat"><b>${esc(x.value)}</b><span>${esc(x.label)}</span></div>`).join(''));
+  const extra = s.buttons.slice(1), report = !!panelOf('Report');
+  put($('sumbar'), s.stats.map((x, i) => (i ? '<span class="div"></span>' : '') + `<div class="stat"><b>${flow('stat' + i, x.value)}</b><span>${esc(x.label)}</span></div>`).join('')
+    + ((s.stats.length && (extra.length || report)) ? '<span class="spacer"></span>' : '')
+    + (s.stats.length && report ? '<button data-pop="panel:Report" title="Where reports and exports are written, and which formats">Export ▾</button>' : '')
+    + (s.stats.length ? extra.map((e) => btn(e)).join('') : ''));
   put($('resTitle'), esc(s.table.title || 'Results'));
   put($('resChips'), s.table.chips.map((c) => `<span class="p">${esc(c.label)} <button class="ghost" data-a="${c.remove}" title="Remove">×</button></span>`).join(' '));
   paintFacets(s);
@@ -236,7 +289,7 @@ function paintFacets(s) {
   put($('facets'), '<span class="sub">Narrow</span>' + n.sections.map((sec, k) => {
     const on = sec.options.filter((o) => o.on).map((o) => o.label);
     return `<button class="fbtn" data-menu="facet:${k}" aria-pressed="${on.length > 0}">${esc(sec.title)}${on.length ? ': <b>' + esc(on.join(', ')) + '</b>' : ' ▾'}</button>`;
-  }).join('') + (n.clear != null ? `<button class="ghost" data-a="${n.clear}">Clear all</button>` : '') + `<span class="sub">${esc(n.shown)} of ${esc(n.total)} ${esc(n.noun)}</span>`);
+  }).join('') + (n.clear != null ? `<button class="ghost" data-a="${n.clear}">Clear all</button>` : '') + `<span class="sub">${flow('shown', n.shown)} of ${flow('total', n.total)} ${esc(n.noun)}</span>`);
 }
 function paintSort(s) {
   const cols = s.table.columns.filter((c) => c.sort != null), by = cols.find((c) => c.sorted != null);
@@ -286,7 +339,7 @@ function paintPreview(s) {
   ].join('');
   put($('pvHead'), head);
   put($('pvRelated'), d ? dock(d.related) : '');
-  put($('matchNav'), d && d.matches ? `<button class="ghost" data-a="${d.matches.previous}" title="Previous match">‹</button><span class="sub">${d.matches.total ? d.matches.current + ' of ' + d.matches.total : 'No matches'}</span><button class="ghost" data-a="${d.matches.next}" title="Next match">›</button>` : '');
+  put($('matchNav'), d && d.matches ? `<button class="ghost" data-a="${d.matches.previous}" title="Previous match">‹</button><span class="sub">${d.matches.total ? flow('mcur', d.matches.current) + ' of ' + flow('mtot', d.matches.total) : 'No matches'}</span><button class="ghost" data-a="${d.matches.next}" title="Next match">›</button>` : '');
   const wantText = d && d.text != null && text.id === d.text && text.content != null;
   if (wantText && pvText !== text.id) {
     pvText = text.id;
@@ -361,12 +414,12 @@ function paint() {
   paintNotice(s);
   paintCapsule(s);
   paintResults(s);
-  put($('status'), `<span>${esc(s.status || '')}</span>`);
+  paintFurniture(s);
 }
 window.__search = {
   recv(m) {
     if (m.t === 'pal') palette(m);
-    else if (m.t === 'init') { selftest = !!m.selftest; if (selftest) runSelftest(); }
+    else if (m.t === 'init') { applyLayout(m.layout); selftest = !!m.selftest; if (selftest) runSelftest(); }
     else if (m.t === 'rows') {
       if (m.mode === 'reset') rows = m.rows; else rows = rows.slice(0, m.from).concat(m.rows);
       if (snap) paintResults(snap);
@@ -406,7 +459,8 @@ async function runSelftest() {
     $('runBtns').querySelector('button').click();
     const done = await until(() => snap.stats.length > 0 && !(snap.progress && snap.progress.cancel), 60000);
     check('search finished', done, snap.stats.map((x) => x.label + ' ' + x.value).join(', '));
-    lines.push(`host.selftest capsule seen during the run: ${sawCapsule ? 'yes' : 'no'}; a file in flight listed: ${sawFile ? 'yes' : 'no'}`);
+    check('the capsule was shown during the run', sawCapsule);
+    check('a file in flight was listed in the capsule', sawFile);
     check('result rows arrived', await until(() => rows.length === 6, 5000), rows.length + ' rows');
     check('feed draws cards', document.querySelectorAll('#feed .rc').length > 0, document.querySelectorAll('#feed .rc').length + ' cards');
     check('capsule is hidden when idle', !$('capsule').classList.contains('show'));

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,16 @@ use crate::models::{
 };
 
 type InFlightMap = Arc<Mutex<HashMap<String, InFlightFileStatus>>>;
+
+/// A pause (milliseconds) every file read takes while its in-flight status is shown. Zero in normal use; a window
+/// self test sets it so a file is observably "in flight" (live per-file progress is a hard requirement) on a tiny
+/// corpus that would otherwise finish between two progress reports.
+static READ_PAUSE_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Set the pause of [`READ_PAUSE_MS`]. Only self tests call this.
+pub fn set_read_pause_ms(ms: u64) {
+    READ_PAUSE_MS.store(ms, Ordering::Relaxed);
+}
 
 #[derive(Debug)]
 pub enum OrchestratorError {
@@ -540,6 +550,13 @@ async fn process_one_file(
     };
     set_status("Reading...".to_string());
     let _guard = InFlightGuard { map: &inflight, key: full_name.clone() };
+    let pause = READ_PAUSE_MS.load(Ordering::Relaxed);
+    if pause > 0 {
+        tokio::select! {
+            _ = cancellation.cancelled() => {}
+            _ = tokio::time::sleep(Duration::from_millis(pause)) => {}
+        }
+    }
 
     let mut on_retry = |status: file_reader::RetryStatus| {
         set_status(format!(

@@ -769,7 +769,14 @@ pub(super) fn document(s: &SearchSession) -> Document {
         None
     };
 
-    let stats = if run.started.is_some() && !run.is_running {
+    let stats = if run.started.is_some() && run.is_running {
+        // While it runs: what has been found so far (the page shows these live beside the capsule).
+        let hits: usize = run.results.iter().map(|r| r.hits.len()).sum();
+        vec![
+            ("Files with matches so far".to_string(), group(run.results.len())),
+            ("Matching lines".to_string(), group(hits)),
+        ]
+    } else if run.started.is_some() {
         let hits: usize = run.results.iter().map(|r| r.hits.len()).sum();
         let mut v = vec![
             ("Files with matches".to_string(), group(run.results.len())),
