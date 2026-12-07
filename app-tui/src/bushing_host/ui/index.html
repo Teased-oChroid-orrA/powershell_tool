@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bushing</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1 id="title">Bushing</h1></span>
+  <span id="chips" class="row"></span>
+  <span class="spacer"></span>
+  <span id="actions" class="row"></span>
+  <span id="menus" class="row"></span>
+  <button id="bTheme" title="Light or dark">Light</button>
+</header>
+<nav class="steps" aria-label="Workflow" id="steps">
+  <button class="step on" data-go="inputs"><b>1</b>Define the joint</button>
+  <button class="step" data-go="results"><b>2</b>Verdict</button>
+  <button class="step" data-go="cross"><b>3</b>Cross-check</button>
+  <button class="step" data-go="send"><b>4</b>Hand off</button>
+  <span class="hint" id="hint"></span>
+</nav>
+<main>
+<aside class="left" id="leftPane" aria-label="Inputs">
+  <div class="scroll" id="inputs"></div>
+</aside>
+<section class="center" aria-label="Joint views">
+  <div class="stage" id="stage">
+    <div class="float glass" id="float"></div>
+    <div class="views one" id="views">
+      <div class="p1note" id="p1note"></div>
+    </div>
+  </div>
+  <div class="viewstatus" id="viewStatus" hidden></div>
+  <div id="under"></div>
+</section>
+<aside class="right" id="rightPane" aria-label="Results">
+  <div id="hero"></div>
+  <div class="tabs rtabs" role="tablist">
+    <button role="tab" data-rtab="results" aria-selected="true">Results</button>
+    <button role="tab" data-rtab="fixes" aria-selected="false">Ways to fix <span class="badge warn" id="fixBadge" hidden></span></button>
+    <button role="tab" data-rtab="cross" aria-selected="false">Cross-checks <span class="badge" id="crossBadge" hidden></span></button>
+  </div>
+  <div class="scroll" id="rscroll">
+    <div id="tab-results"></div>
+    <div id="tab-fixes" hidden></div>
+    <div id="tab-cross" hidden></div>
+  </div>
+</aside>
+</main>
+</div>
+<div class="status" id="status"></div>
+<div class="menu" id="menu" hidden></div>
+<div class="overlay" id="overlay" hidden></div>
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<script src="app.js"></script>
+</body>
+</html>

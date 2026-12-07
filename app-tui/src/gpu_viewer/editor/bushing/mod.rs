@@ -212,6 +212,10 @@ impl BushingSession {
     pub fn fea(&self) -> &SolidSession {
         &self.fea
     }
+    /// Read and write the libraries in `dir` instead of the app's data folder (tests and the window self test).
+    pub fn set_library_dir(&mut self, dir: PathBuf) {
+        self.library_dir = Some(dir);
+    }
 
     // ------------------------------------------------------------------ editing
 

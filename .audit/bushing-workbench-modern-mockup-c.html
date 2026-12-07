@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bushing Workbench - mockup C (Taper look)</title>
+<!--
+  MOCKUP C for the Bushing workbench as an HTML window (docs/bushing-workbench-redesign.md). Mockup only: no solver, no
+  network; every number is illustrative. Look: the Taper Surface workbench (warm palette, glass floats, steps strip).
+  Every feature of the native window is here: each element that stands for an inventory item carries data-f="ID"
+  (A1..H2 of the doc) and .audit/check-bushing-mockup.py fails when an id is missing.
+  Use the "Mockup state" control (bottom left) to jump between states and to open every dialog.
+-->
+<style>
+:root{color-scheme:dark;--bg:#1b1714;--panel:#25201b;--raised:#302922;--field:#1f1a16;--line:#453a30;--soft:#362e27;--text:#f4ede4;--dim:#d5c8ba;--muted:#ab9d8f;--accent:#f0a85a;--accentInk:#241505;--select:#4a3420;--ok:#9cc68a;--warn:#f3c453;--err:#f08a73;--view:#171310;--shadow:0 10px 30px #0008}
+:root[data-theme=light]{color-scheme:light;--bg:#efe9df;--panel:#fbf7f0;--raised:#f1eadf;--field:#fffdf9;--line:#d6c9b6;--soft:#e6dccd;--text:#2a221b;--dim:#4d4136;--muted:#75675a;--accent:#a9540d;--accentInk:#fff8ee;--select:#f6ddbd;--ok:#3d7030;--warn:#8a6000;--err:#a83a22;--view:#f7f2ea;--shadow:0 10px 30px #4a321a33}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--raised);border:1px solid var(--line);border-radius:7px;padding:5px 10px}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default;border-color:var(--line)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accentInk);font-weight:650}
+button.ghost{background:transparent;border-color:transparent;padding:2px 6px;color:var(--muted)}
+button.ghost:hover{color:var(--text);border-color:var(--line)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input,select,textarea{background:var(--field);border:1px solid var(--line);border-radius:6px;padding:4px 7px;min-width:0}
+input.bad{border-color:var(--err)}
+textarea{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;width:100%;resize:vertical}
+.app{display:grid;grid-template-rows:auto auto minmax(0,1fr);height:100vh}
+header{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);white-space:nowrap;overflow-x:auto}
+.brand{font-size:10px;letter-spacing:.16em;color:var(--muted)}
+h1{font-size:15px;margin:0;font-weight:650}
+.pill{font-size:10px;letter-spacing:.08em;border:1px solid var(--line);border-radius:99px;padding:2px 9px;color:var(--muted)}
+.spacer{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
+.seg button{border:0;border-radius:0;background:transparent;padding:4px 10px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--select);color:var(--text);font-weight:600}
+.steps{display:flex;gap:6px;padding:7px 14px;border-bottom:1px solid var(--line);background:var(--bg);align-items:center;overflow-x:auto;white-space:nowrap}
+.step{display:flex;align-items:center;gap:7px;border:1px solid var(--soft);background:transparent;border-radius:99px;padding:3px 12px 3px 4px;color:var(--muted)}
+.step b{width:19px;height:19px;border-radius:50%;display:grid;place-items:center;background:var(--raised);font-size:11px}
+.step.done b{background:var(--ok);color:var(--bg)}
+.step.bad b{background:var(--err);color:var(--bg)}
+.step.on{border-color:var(--accent);color:var(--text)}
+.hint{color:var(--muted);margin-left:8px;overflow:hidden;text-overflow:ellipsis}
+main{display:grid;grid-template-columns:minmax(272px,320px) minmax(380px,1fr) minmax(292px,350px);min-height:0}
+aside{background:var(--panel);display:flex;flex-direction:column;min-height:0}
+aside.left{border-right:1px solid var(--line)}
+aside.right{border-left:1px solid var(--line)}
+.scroll{overflow:auto;padding:10px 12px;flex:1;min-height:0}
+.tabs{display:flex;gap:2px;padding:7px 8px 0;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:transparent;border-radius:7px 7px 0 0;color:var(--muted);padding:6px 9px;border-bottom:2px solid transparent}
+.tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.badge{display:inline-block;min-width:17px;padding:0 5px;border-radius:99px;font-size:10px;font-weight:700;text-align:center;background:var(--raised)}
+.badge.err{background:var(--err);color:var(--bg)}.badge.warn{background:var(--warn);color:#241800}.badge.ok{background:var(--ok);color:var(--bg)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;padding:3px 3px;position:sticky;top:-10px;background:var(--panel);z-index:1}
+td{padding:1px 2px;border-top:1px solid var(--soft)}
+td input,td select{width:100%;background:transparent;border-color:transparent;padding:3px 4px}
+td input:hover,td select:hover{border-color:var(--line)}
+td input:focus{background:var(--field)}
+tr.hl td{background:var(--select)}
+tr.flag td:first-child{box-shadow:inset 3px 0 var(--err)}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.card{background:var(--raised);border:1px solid var(--soft);border-radius:10px;padding:10px;margin-bottom:10px}
+.card h3{margin:0 0 7px;font-size:12px;letter-spacing:.02em}
+.sub{color:var(--muted);font-size:11.5px}
+.note{border-left:3px solid var(--line);padding:5px 9px;margin:7px 0;background:var(--field);border-radius:0 6px 6px 0;font-size:12px}
+.note.err{border-color:var(--err)}.note.warn{border-color:var(--warn)}.note.ok{border-color:var(--ok)}
+.issue{display:flex;gap:8px;padding:7px 8px;border:1px solid var(--soft);border-radius:8px;margin-bottom:6px;align-items:flex-start;background:var(--raised)}
+.dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none;background:var(--muted)}
+.dot.err{background:var(--err)}.dot.warn{background:var(--warn)}.dot.info{background:var(--muted)}.dot.ok{background:var(--ok)}
+.center{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-width:0;min-height:0;background:var(--view)}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12px}
+.toolbar label{display:inline-flex;gap:5px;align-items:center;color:var(--dim)}
+.stage{position:relative;min-height:0;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.readout{position:absolute;left:10px;top:10px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:9px;padding:6px 10px;font-variant-numeric:tabular-nums;pointer-events:none;font-size:12px;max-width:70%}
+.legend{position:absolute;right:10px;top:10px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:9px;padding:8px 9px;font-size:11px;font-variant-numeric:tabular-nums;pointer-events:none}
+.legend .bar{width:12px;height:140px;border-radius:3px}
+.legend .ticks{display:flex;flex-direction:column;justify-content:space-between;height:140px;margin-left:6px}
+.viewfoot{position:absolute;left:10px;bottom:8px;color:var(--muted);font-size:11px;pointer-events:none;display:flex;gap:14px;flex-wrap:wrap;right:10px}
+.swatch{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:4px}
+.drawer{border-top:1px solid var(--line);background:var(--panel)}
+.drawer>.head{display:flex;gap:8px;align-items:center;padding:5px 10px}
+.drawer .body{padding:0 10px 8px;overflow:auto}
+#section svg{width:100%;height:150px;display:block}
+#tableBody{max-height:190px}
+#tableBody th{top:0}
+#tableBody td{padding:3px 6px;white-space:nowrap}
+#tableBody tr{cursor:pointer}
+.point{border:1px solid var(--soft);border-radius:10px;padding:8px 9px;margin-bottom:7px;background:var(--raised);cursor:pointer}
+.point.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.point.hidden{opacity:.55}
+.xyz{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+.xyz div{background:var(--field);border-radius:6px;padding:3px 7px}
+.xyz small{display:block;color:var(--muted);font-size:10px}
+.xyz b{font-size:13.5px}
+.tag{font-size:10px;font-weight:700;letter-spacing:.05em;border-radius:99px;padding:1px 8px;border:1px solid}
+.tag.ok{color:var(--ok)}.tag.warn{color:var(--warn)}.tag.err{color:var(--err)}
+.con{border:1px solid var(--line);border-left-width:4px;border-radius:8px;padding:7px 8px;margin:7px 0;background:var(--field)}
+.con .grid{display:grid;grid-template-columns:74px minmax(0,1fr);gap:5px 6px;align-items:center;margin-top:5px}
+.con .grid>span{color:var(--muted);font-size:11.5px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:0;width:min(820px,94vw);max-height:90vh;box-shadow:var(--shadow)}
+dialog::backdrop{background:#0009}
+dialog .dh{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+dialog .db{padding:14px 16px;overflow:auto;max-height:68vh}
+dialog .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap;align-items:center}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--raised);border:1px solid var(--accent);border-radius:10px;padding:8px 14px;display:flex;gap:12px;align-items:center;box-shadow:var(--shadow);z-index:20}
+.toast[hidden]{display:none}
+.busy{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:var(--accent);color:var(--accentInk);border-radius:99px;padding:3px 14px;font-weight:650;font-size:12px}
+.busy[hidden]{display:none}
+@media(max-width:1080px){body{overflow:auto}.app{height:auto}main{grid-template-columns:300px minmax(0,1fr)}aside.left{grid-column:1;grid-row:2;max-height:640px}.center{grid-column:1/-1;grid-row:1;height:660px}aside.right{grid-column:2;grid-row:2;max-height:640px}}
+@media(max-width:700px){main{display:flex;flex-direction:column}main>.center{order:1;flex:none}main>aside.right{order:2}main>aside.left{order:3}aside{max-height:none!important}.cols{grid-template-columns:1fr}.center{height:600px}}
+
+/* ---------- modern layer ---------- */
+header{padding:10px 16px;gap:10px;background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 88%,var(--accent) 5%),var(--panel))}
+.mark{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(140deg,#ffc47a,#d96b2b);box-shadow:0 4px 14px #d96b2b55;flex:none}
+.titles{display:flex;flex-direction:column;line-height:1.15;margin-right:8px}
+h1{font-size:15px;letter-spacing:-.01em}
+button{border-radius:9px;transition:background .15s,border-color .15s,transform .08s,box-shadow .15s}
+button:active:not(:disabled){transform:translateY(1px)}
+button:hover:not(:disabled){background:color-mix(in srgb,var(--raised) 75%,var(--accent) 12%)}
+button.primary{background:linear-gradient(180deg,#ffbd70,#ee9a46);border-color:transparent;color:#2a1503;box-shadow:0 3px 14px #ee9a4640}
+button.primary:hover:not(:disabled){background:linear-gradient(180deg,#ffca8a,#f6a655);box-shadow:0 5px 20px #ee9a4666}
+button.ghost:hover:not(:disabled){background:var(--raised)}
+input,select,textarea{border-radius:8px;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);outline:none}
+input[type=checkbox]{accent-color:var(--accent);box-shadow:none}input[type=range]{accent-color:var(--accent)}
+.seg{border-radius:10px;padding:2px;gap:2px;background:var(--field)}
+.seg button{border-radius:8px}
+.seg button[aria-pressed=true]{background:var(--select);box-shadow:0 1px 5px #0004}
+.steps{padding:8px 16px;background:var(--panel)}
+.step{border-color:transparent;padding:4px 14px 4px 5px}
+.step b{width:21px;height:21px}
+.step.on{background:var(--select);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.step+.step{position:relative;margin-left:16px}
+.step+.step::before{content:"";position:absolute;left:-19px;top:50%;width:14px;height:1px;background:var(--line)}
+.tabs{border:0;padding:10px 10px 4px;gap:3px}
+.tabs button{border-radius:9px;border:0;padding:6px 10px}
+.tabs button[aria-selected=true]{background:var(--select)}
+.card,.point{border-radius:14px;background:linear-gradient(180deg,color-mix(in srgb,var(--raised) 94%,white 3%),var(--raised));box-shadow:0 2px 10px #0000002e}
+.point{transition:border-color .15s,transform .12s,box-shadow .15s}
+.point:not(.sel):hover{transform:translateY(-1px);border-color:var(--line);box-shadow:0 8px 20px #0003}
+.point.sel{box-shadow:0 0 0 1px var(--accent),0 10px 28px #0004}
+.xyz div{border-radius:10px;padding:6px 9px;border:1px solid var(--soft)}
+.xyz b{font-size:15px;letter-spacing:-.01em}
+.con,.note,.issue{border-radius:10px}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px;border:3px solid transparent;background-clip:padding-box}
+.center{grid-template-rows:minmax(0,1fr) auto auto}
+.stage{background:radial-gradient(120% 90% at 50% 20%,color-mix(in srgb,var(--view) 80%,var(--accent) 7%),var(--view) 70%)}
+.stage canvas{position:absolute;inset:0}
+#gl{pointer-events:none}
+.glass{background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--line) 80%,transparent);border-radius:14px;box-shadow:var(--shadow)}
+.float{position:absolute;left:12px;top:12px;display:flex;gap:6px;align-items:center;padding:5px;flex-wrap:wrap;max-width:calc(100% - 170px);z-index:3}
+.float .toggle{display:inline-flex;gap:6px;align-items:center;padding:4px 9px;color:var(--dim)}
+details.pop{position:relative}
+details.pop>summary{list-style:none;cursor:pointer;border:1px solid var(--line);background:var(--raised);border-radius:9px;padding:5px 11px}
+details.pop>summary::-webkit-details-marker{display:none}
+details.pop[open]>summary{border-color:var(--accent)}
+.popbody{position:absolute;left:0;top:calc(100% + 10px);width:268px;padding:12px;display:grid;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.popbody label{display:flex;gap:8px;align-items:center;justify-content:space-between;color:var(--dim)}
+.readout[hidden]{display:none}
+.readout{left:12px;top:auto;bottom:34px;padding:9px 13px;background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(14px);border-radius:12px;box-shadow:var(--shadow)}
+.legend{right:12px;top:12px;pointer-events:auto;background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(14px);border-radius:14px;box-shadow:var(--shadow);padding:10px}
+.legend select{width:112px;margin-bottom:8px;font-size:11.5px}
+.legend .bar{width:10px;border-radius:99px}
+.viewfoot{bottom:9px;left:14px;text-shadow:0 1px 3px var(--view)}
+.drawer{background:var(--panel)}
+.drawer>.head{padding:7px 14px}
+.drawer .body{padding:0 14px 10px}
+.busy{top:auto;bottom:34px;display:flex;gap:8px;align-items:center;box-shadow:var(--shadow);z-index:4}
+.busy::before{content:"";width:11px;height:11px;border-radius:50%;border:2px solid #2a150355;border-top-color:#2a1503;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+dialog{border-radius:18px}
+dialog[open]{animation:rise .18s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+.savebar{position:sticky;bottom:-10px;margin:10px -10px -10px;padding:10px;background:var(--raised);border-top:1px solid var(--soft);border-radius:0 0 14px 14px}
+.savebar button{flex:1;padding:8px}
+dialog h4{margin:14px 0 6px}dialog h4:first-child{margin-top:0}
+dialog li{margin:3px 0}
+.float{right:auto}
+@media(max-width:1080px){header,.steps{flex-wrap:wrap}header{white-space:normal}.hint{display:none}}
+@media(max-width:520px){.float{max-width:calc(100% - 24px)}.legend{top:auto;bottom:34px}}
+.cmp td,.cmp th{padding:6px 8px;vertical-align:top;position:static}
+@media(max-width:1080px){.center{height:660px;grid-template-rows:minmax(460px,1fr) auto auto}}
+
+/* ---------- workbench additions ---------- */
+.armed{outline:2px solid var(--accent);outline-offset:1px;background:var(--select)}
+.stage.picking canvas#cv{cursor:crosshair}
+.chain{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.chip{display:inline-block;border:1px solid var(--line);background:var(--raised);border-radius:99px;padding:1px 9px;font-size:11.5px;font-variant-numeric:tabular-nums}
+.rowlist{max-height:180px;overflow:auto;margin-top:6px}
+.rowlist th{top:0;background:var(--raised)}
+.rowlist td{padding:2px 5px;white-space:nowrap}
+.diff{font-variant-numeric:tabular-nums}
+.diff td,.diff th{padding:4px 8px;white-space:nowrap;position:static}
+.path{word-break:break-all;background:var(--field);border:1px solid var(--soft);border-radius:8px;padding:6px 9px;margin:4px 0;font-size:11.5px}
+.field{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
+number-flow{--number-flow-char-height:1em;font-variant-numeric:tabular-nums;line-height:1}
+
+[hidden]{display:none!important}
+/* ---------- bushing additions ---------- */
+:root{--info:#8fb7e8}
+:root[data-theme=light]{--info:#2f5f9e}
+header{gap:8px}
+.chip2{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:11px;color:var(--dim);white-space:nowrap}
+.chip2.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}
+.chip2.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,var(--line))}
+.chip2 i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+.dirty{color:var(--accent);font-weight:700}
+.fname{color:var(--muted);font-size:11.5px;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+main{grid-template-columns:minmax(300px,336px) minmax(420px,1fr) minmax(330px,384px)}
+.hdrbtn{padding:5px 11px}
+.menuwrap{position:relative}
+.menu{position:absolute;right:0;top:calc(100% + 8px);min-width:250px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:6px;z-index:30}
+.menu.left{left:0;right:auto}
+.menu h6{margin:6px 8px 3px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.menu button{display:flex;width:100%;justify-content:space-between;gap:16px;border:0;background:transparent;border-radius:8px;text-align:left;padding:6px 9px}
+.menu button:hover:not(:disabled){background:var(--select)}
+.menu kbd,kbd{font:11px ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}
+.menu .why{color:var(--muted);font-size:11px}
+/* input cards */
+.sec{padding:0;overflow:hidden}
+.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;font-weight:650;font-size:12px;letter-spacing:.02em}
+.sec>summary::-webkit-details-marker{display:none}
+.sec>summary::after{content:"";margin-left:auto;width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-2px);transition:transform .15s}
+.sec[open]>summary::after{transform:rotate(-135deg) translateY(-1px)}
+.sec .rows{padding:2px 12px 10px;display:grid;gap:5px}
+.irow{display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,132px);gap:8px;align-items:center}
+.irow>label,.irow>span.lab{color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.irow.flag>label,.irow.flag>span.lab{color:var(--warn)}
+.irow.flag>label::before,.irow.flag>span.lab::before{content:"! ";font-weight:800}
+.vbox{position:relative;display:flex}
+.vbox input{width:100%;text-align:right;font-variant-numeric:tabular-nums;padding-right:34px}
+.vbox .u{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:10.5px;color:var(--muted);pointer-events:none}
+.vbox.pick input{padding-right:30px;cursor:pointer;text-overflow:ellipsis}
+.vbox.pick .u{right:7px;font-size:13px}
+.irow.flag input{border-color:var(--warn)}
+.irow.editing input{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.irow select{width:100%}
+.seg.wide{display:flex;width:100%}.seg.wide button{flex:1;padding:4px 4px;font-size:12px}
+.hintline{font-size:11px;color:var(--muted);padding:0 2px}
+.advtoggle{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;border-radius:12px;padding:9px 12px;margin-bottom:10px}
+.subhead{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:8px 0 1px;font-weight:600}
+.banner{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:var(--field);border:1px solid var(--soft);font-size:11.5px;color:var(--dim);margin-bottom:10px}
+.banner.warn{border-color:color-mix(in srgb,var(--warn) 50%,var(--soft))}
+.prov{border-color:color-mix(in srgb,var(--info) 45%,var(--soft))}
+.prov .enl{color:var(--warn);font-weight:650}
+/* centre */
+.stage .views{position:absolute;inset:0;display:grid}
+.views.split{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
+.views.split .v3d{grid-row:1/3}
+.views.split{grid-template-rows:1fr 1fr}
+.views>div{position:relative;min-width:0;min-height:0}
+.views .sk{border-left:1px solid var(--soft);padding:48px 6px 4px}
+.views .sk+.sk{border-top:1px solid var(--soft);padding-top:6px}
+.views.one{grid-template-columns:1fr;grid-template-rows:1fr}
+.sk .ttl{position:absolute;left:12px;top:10px;font-size:11px;color:var(--muted);letter-spacing:.04em}
+.views.split .sk .ttl{top:6px}
+.views.split .sk:first-of-type .ttl{top:48px}
+.sk svg{width:100%;height:100%;display:block}
+.sk text{fill:var(--dim);font:10.5px -apple-system,"Segoe UI",system-ui,sans-serif;paint-order:stroke;stroke:var(--view);stroke-width:3px;stroke-linejoin:round}
+.sk .load{stroke:var(--err);fill:var(--err)}.sk text.load{stroke:var(--view);font-weight:650}
+.dim line,.dim path{stroke:var(--muted);stroke-width:1;fill:none}
+.v3d canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.v3d canvas:active{cursor:grabbing}
+.float{max-width:calc(100% - 24px)}
+.float .sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
+.vlegend{position:absolute;right:12px;top:12px;z-index:2;padding:10px 11px;font-size:11px;font-variant-numeric:tabular-nums;min-width:132px}
+.vlegend .gb{height:10px;border-radius:99px;margin:6px 0 3px}
+.vlegend .row2{display:flex;justify-content:space-between;color:var(--muted)}
+.vlegend .key{display:grid;gap:4px;margin-top:2px}
+.vlegend .key label{display:flex;align-items:center;gap:7px;color:var(--dim)}
+.vlegend input[type=color]{width:16px;height:16px;padding:0;border:0;border-radius:4px;background:none}
+.viewfoot{left:14px;right:auto}
+.vstat{position:absolute;left:12px;bottom:34px;z-index:2;padding:6px 12px;font-size:12px;font-weight:650;display:flex;gap:8px;align-items:center;max-width:calc(100% - 24px);white-space:nowrap}
+.vstat .vk{flex:none}.vstat .sub{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.vstat.ok{color:var(--ok)}.vstat.warn{color:var(--warn)}
+.empty3d{position:absolute;inset:0;display:none;place-items:center;color:var(--muted);text-align:center;padding:30px}
+.empty3d.on{display:grid}
+.drawer>.head{cursor:pointer}
+.plotwrap svg{width:100%;height:178px;display:block}
+.plotwrap text{fill:var(--muted);font-size:10.5px}
+/* results */
+aside.right{position:relative}
+.hero{margin:10px 12px 0;padding:12px 14px;border-radius:16px;border:1px solid var(--soft);position:relative;overflow:hidden;background:linear-gradient(135deg,color-mix(in srgb,var(--raised) 88%,var(--vc,var(--accent)) 12%),var(--raised))}
+.hero .eyebrow{font-size:10px;letter-spacing:.14em;color:var(--muted)}
+.hero .big{display:flex;align-items:baseline;gap:10px;margin:2px 0}
+.hero h2{margin:0;font-size:26px;letter-spacing:-.02em;color:var(--vc)}
+.hero .ms{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.hero .gov{font-size:12px;color:var(--dim)}
+.hero .acts{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
+.hero.ok{--vc:var(--ok)}.hero.warn{--vc:var(--warn)}
+.whylist{margin-top:9px;display:grid;gap:5px}
+.whylist .it{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-radius:9px;background:var(--field);border:1px solid var(--soft);font-size:12px;cursor:pointer}
+.whylist .it.nolink{cursor:default}
+.hero .applied{margin-top:8px;font-size:12px;color:var(--ok)}
+.hero .err{margin-top:8px;font-size:12px;color:var(--err)}
+.rtabs{padding:8px 10px 0}
+.rtabs button .badge{margin-left:4px}
+.card h3{display:flex;align-items:center;gap:8px}
+.card h3 .tag2{margin-left:auto;font-weight:600;font-size:10px;letter-spacing:.06em;border:1px solid var(--line);border-radius:99px;padding:1px 8px;color:var(--muted);text-transform:uppercase}
+.tag2.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}.tag2.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}.tag2.run{color:var(--accent);border-color:var(--accent)}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fig{background:var(--field);border:1px solid var(--soft);border-radius:12px;padding:8px 10px}
+.fig small{display:block;color:var(--muted);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase}
+.fig b{font-size:22px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.fig span{font-size:11px;color:var(--muted)}
+.fig .d{display:block;color:var(--muted);font-size:11px}
+.stat{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:6px 0;border-top:1px solid var(--soft)}
+.stat:first-of-type{border-top:0}
+.stat .l{color:var(--dim);font-size:12px}
+.stat .v{font-weight:650;font-variant-numeric:tabular-nums;text-align:right}
+.stat .d{grid-column:1;color:var(--muted);font-size:11px}
+.stat .n{grid-column:2;grid-row:2;text-align:right;font-size:11px;font-variant-numeric:tabular-nums;color:var(--ok)}
+.stat.w .n{color:var(--warn);cursor:pointer;text-decoration:underline dotted}
+.stat.w .v{color:var(--warn)}
+.formula{font:11px ui-monospace,Menlo,Consolas,monospace;color:var(--muted);margin-top:6px;word-break:break-word}
+.bars{display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:128px minmax(0,1fr) 46px;gap:8px;align-items:center;font-size:12px}
+.bar .tr{position:relative;height:8px;border-radius:99px;background:var(--field);overflow:visible}
+.bar .tr i{position:absolute;top:0;bottom:0;border-radius:99px}
+.bar .tr .zero{position:absolute;left:33.33%;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
+.bar.f .lb{color:var(--warn);cursor:pointer}
+.bar .gv{font-size:9.5px;letter-spacing:.06em;color:var(--accent);margin-left:5px;text-transform:uppercase}
+.bar .vv{text-align:right;font-variant-numeric:tabular-nums}
+.keeps{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.keeps button{border-radius:99px;padding:2px 10px;font-size:11.5px}
+.keeps button[aria-pressed=true]{background:var(--select);border-color:var(--accent)}
+.opt{border:1px solid var(--soft);border-radius:12px;padding:8px 10px;margin:7px 0;background:var(--field);cursor:pointer}
+.opt.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.opt .s{font-weight:600}
+.opt .c{color:var(--muted);font-size:11.5px;margin-top:2px}
+.opt .c.keep{color:var(--warn)}
+.opt .det{margin-top:7px;display:grid;gap:3px;font-size:11.5px;color:var(--dim)}
+.opt .det .w{color:var(--warn)}
+.opt .det .clr{color:var(--ok)}
+.opt button{margin-top:8px;width:100%}
+.mx{width:100%;font-size:11.5px}
+.mx th{position:static;background:transparent;text-align:right}
+.mx th:first-child,.mx td:first-child{text-align:left}
+.mx td{padding:4px 3px;text-align:right}
+.mx tr.gov td{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.mx .c{display:inline-block;border-radius:99px;padding:0 7px;font-variant-numeric:tabular-nums;border:1px solid}
+.mx .c.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+.mx .c.sh{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,transparent)}
+.mx .role{display:block;font-size:9.5px;letter-spacing:.06em;color:var(--accent);text-transform:uppercase}
+.cvgrid{display:grid;grid-template-columns:1fr 78px;gap:5px 8px;align-items:center;margin-top:6px}
+.cvgrid input{text-align:right}
+.acts2{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.acts2 button{flex:1;white-space:nowrap}
+.sm{font-size:11.5px;color:var(--muted)}
+.progress{height:4px;border-radius:99px;background:var(--field);overflow:hidden;margin-top:8px}
+.progress i{display:block;height:100%;width:40%;background:var(--accent);border-radius:99px;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-40%}100%{margin-left:100%}}
+.fe3{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:12px;margin-top:6px}
+.fe3 b{text-align:right;font-variant-numeric:tabular-nums}
+/* status bar */
+.status{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;gap:12px;align-items:center;padding:4px 14px;font-size:11.5px;color:var(--dim);background:var(--panel);border-top:1px solid var(--line)}
+.status .sp{flex:1}
+.app{height:calc(100vh - 26px)}
+/* mockup control */
+#mock{position:fixed;right:290px;bottom:3px;z-index:50;width:262px;font-size:11.5px;padding:8px 10px;border-radius:14px;max-height:calc(100vh - 80px);overflow:auto}
+#mock summary{cursor:pointer;font-weight:650;list-style:none}
+#mock summary::-webkit-details-marker{display:none}
+#mock .g{display:grid;grid-template-columns:78px 1fr;gap:5px 6px;margin-top:8px;align-items:center}
+#mock .bt{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+#mock .bt button{padding:2px 8px;font-size:11px}
+
+.float{left:12px;right:12px;top:8px;max-width:none;flex-wrap:nowrap;z-index:6}
+.popbody.right{left:auto;right:0}
+.stage .views{top:52px}
+.views .sk{padding-top:4px}.views.split .sk:first-of-type .ttl{top:6px}
+.vlegend{top:60px}
+@media(min-width:1500px){.fname{display:inline}}.fname{display:none}
+
+.views.split{grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1.55fr) minmax(0,1fr)}
+.views.split .v3d{grid-column:1/3;grid-row:1}
+.views .sk{border-left:0;border-top:1px solid var(--soft)}
+.views.split .sk+.sk{border-left:1px solid var(--soft)}
+.vlegend{top:10px}.vstat{bottom:8px}.viewfoot{bottom:8px;left:auto;right:14px;max-width:46%;text-align:right}
+.views.split .viewfoot{display:none}
+.views.split .sk .ttl,.views.split .sk:first-of-type .ttl{top:4px}
+/* dialogs */
+dialog{width:min(560px,94vw)}
+dialog.wide{width:min(720px,94vw)}
+.pk .list{display:grid;gap:5px;max-height:330px;overflow:auto;margin-top:8px}
+.pk .ch{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:7px 10px;border:1px solid var(--soft);border-radius:10px;background:var(--field);cursor:pointer;text-align:left}
+.pk .ch:hover{border-color:var(--accent)}
+.pk .ch.cur{border-color:var(--accent);background:var(--select)}
+.pk .ch small{color:var(--muted);display:block;font-size:11px}
+.pk .ch .t{font-size:10px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--muted)}
+.tbl{width:100%}.tbl td{padding:5px 6px}
+.optrow{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border:1px solid var(--soft);border-radius:12px;margin:6px 0;cursor:pointer;background:var(--field)}
+.optrow.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.optrow.off{opacity:.65;cursor:default}
+.optrow i{width:14px;height:14px;border-radius:50%;border:2px solid var(--muted);margin-top:2px;flex:none}
+.optrow.on i{border-color:var(--accent);background:radial-gradient(var(--accent) 45%,transparent 50%)}
+.kv{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;font-size:12px;margin:8px 0}
+.kv b{color:var(--muted);font-weight:600}
+.fgrid{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;margin:10px 0}
+.edgetab{display:none}
+@media(max-width:1100px){
+  main{grid-template-columns:minmax(280px,320px) minmax(0,1fr)}
+  aside.right{position:fixed;right:0;top:94px;bottom:26px;width:380px;max-width:92vw;z-index:20;transform:translateX(100%);transition:transform .2s;border-left:1px solid var(--line);box-shadow:var(--shadow)}
+  aside.right.open{transform:none}
+  .edgetab{display:flex;position:fixed;right:0;top:50%;z-index:21;writing-mode:vertical-rl;border-radius:10px 0 0 10px;padding:12px 6px;gap:6px;align-items:center;border-right:0}
+  .center{height:auto}
+}
+@media(max-width:700px){
+  main{display:block;overflow:auto}
+  aside.left{position:fixed;left:0;top:94px;bottom:26px;width:330px;max-width:92vw;z-index:20;transform:translateX(-100%);transition:transform .2s;box-shadow:var(--shadow)}
+  aside.left.open{transform:none}
+  .center{height:calc(100vh - 140px)}
+  .lefttab{display:flex!important}
+}
+.lefttab{display:none;position:fixed;left:0;top:40%;z-index:21;writing-mode:vertical-rl;border-radius:0 10px 10px 0;padding:12px 6px;border-left:0}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1 data-f="A1">Bushing | <span id="caseName">bushing-case</span><span class="dirty" id="dirtyMark" hidden> *</span></h1></span>
+  <span class="chip2" id="chipVerdict" data-f="D1"></span>
+  <span class="chip2" data-f="A2" title="Inputs and results are US customary only">in · lbf · ksi · °F</span>
+  <span class="chip2" id="chipLink" data-f="A9" hidden><i></i>linked to the FEA Workbench</span>
+  <span class="fname" id="fileName" data-f="A2" title="Case file">bushing-case.json</span>
+  <span class="spacer"></span>
+  <div class="menuwrap"><button class="hdrbtn" id="menuBtn" data-f="A11" aria-haspopup="true">Menu ▾</button>
+    <div class="menu left" id="menu" hidden>
+      <h6>File</h6><button data-act="save"><span>Save</span><kbd>Ctrl/Cmd+S</kbd></button><button data-act="export"><span>Export report</span></button><button data-act="send"><span>Send joint to FEM…</span></button>
+      <h6>Edit</h6><button data-act="undo"><span>Undo</span><kbd>Ctrl/Cmd+Z</kbd></button><button data-act="redo"><span>Redo</span><kbd>Shift+Ctrl/Cmd+Z</kbd></button>
+      <h6>View</h6><button data-view="split"><span>Split</span></button><button data-view="3d"><span>3D</span></button><button data-view="axial"><span>Axial section</span></button><button data-view="cross"><span>Cross-section</span></button>
+      <button data-field="hoop"><span>Hoop stress</span></button><button data-field="radial"><span>Radial stress</span></button><button data-field="parts"><span>Parts</span></button>
+      <button data-act="quarter"><span>Quarter cut</span></button><button data-act="resetview"><span>Reset view</span></button>
+      <h6>Tools</h6><button data-act="edge"><span>Edge check</span></button><button data-act="edgefe"><span>Edge check + contact FE</span></button><button data-act="canceledge"><span>Cancel edge check</span><kbd>Esc</kbd></button><button data-act="fixes"><span>Fixes</span></button><button data-act="quickfe"><span>Quick FE check</span><kbd>Ctrl/Cmd+Enter</kbd></button><button data-act="cancelfe"><span>Cancel FE check</span></button>
+    </div></div>
+  <button id="undo" data-act="undo" data-f="A3" title="Undo (Ctrl/Cmd+Z)">Undo</button><button id="redo" data-act="redo" data-f="A3" title="Redo (Shift+Ctrl/Cmd+Z, Ctrl+Y)">Redo</button>
+  <button id="save" data-act="save" data-f="A4" title="Save (Ctrl/Cmd+S)">Save</button>
+  <button id="export" data-act="export" data-f="A5" title="Export report (writes name.report.txt)">Report</button>
+  <button class="primary" id="sendBtn" data-act="send" data-f="A6">Send joint to FEM…</button>
+  <button id="optBtn" data-f="H2">Options</button><button id="helpBtn" data-f="A14">Help</button><button id="theme">Light</button>
+</header>
+<nav class="steps" aria-label="Workflow">
+  <button class="step on" data-go="inputs"><b>1</b>Define the joint</button>
+  <button class="step" data-go="verdict"><b>2</b>Verdict</button>
+  <button class="step" data-go="cross"><b>3</b>Cross-check</button>
+  <button class="step" data-act="send"><b>4</b>Hand off</button>
+  <span class="hint" id="hint"></span>
+</nav>
+<main>
+<aside class="left" id="leftPane" aria-label="Inputs">
+  <div class="scroll" id="inputs">
+    <div class="banner warn" id="recov" data-f="A8" hidden><span>A recovery copy from an earlier session was found (30 s autosave).</span><button data-act="restore" style="margin-left:auto">Restore</button></div>
+    <div class="banner prov" id="prov" data-f="A10" hidden></div>
+    <div id="secs"></div>
+    <p class="hintline" data-f="B13">US customary inputs only. ! marks an input a failing check points at.</p>
+  </div>
+</aside>
+<section class="center" aria-label="Joint views">
+  <div class="stage" id="stage">
+    <div class="views split" id="views" data-f="F1">
+      <div class="v3d" id="v3d" data-f="F2"><canvas id="gl3d" aria-label="3D joint. Drag to orbit, wheel to zoom."></canvas>
+        
+    <div class="glass vlegend" id="vlegend" data-f="H1"></div>
+    <div class="glass vstat" id="vstat" data-f="F1"></div>
+    <div class="viewfoot" id="vfoot" data-f="F2">View only · the inputs drive the picture · closed-form Lamé stress · mesh edges are display tessellation, not FE</div>
+<div class="empty3d" id="empty3d">Nothing to draw: the inputs describe no bushing in a housing yet.</div></div>
+      <div class="sk" id="skAxial" data-f="F3"><span class="ttl">Axial section A-A · through the bore</span><svg id="svgAxial" viewBox="0 0 520 300" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="sk" id="skCross" data-f="F4"><span class="ttl">Cross-section · load toward the free edge</span><svg id="svgCross" viewBox="0 0 520 300" preserveAspectRatio="xMidYMid meet"></svg></div>
+    </div>
+    <div class="float glass" id="float">
+      <span class="seg" id="viewSeg" role="group" aria-label="View"><button data-view="split">Split</button><button data-view="3d">3D</button><button data-view="axial">Axial</button><button data-view="cross">Cross</button></span>
+      <span class="seg" id="fieldSeg" role="group" aria-label="Colour by" data-f="F2"><button data-field="hoop">Hoop</button><button data-field="radial">Radial</button><button data-field="parts">Parts</button></span>
+      <span class="spacer"></span>
+      <details class="pop" id="viewpop" data-f="H1"><summary>View ▾</summary><div class="popbody right">
+        <label data-f="F2">Quarter cut <input type="checkbox" id="quarter" checked></label>
+        <label title="Display tessellation, not FE (M)" data-f="F2">Mesh edges <input type="checkbox" id="mesh"></label>
+        <div class="seg wide" id="stdSeg"><button>Front</button><button>Back</button><button>Left</button><button>Right</button></div>
+        <div class="seg wide"><button>Top</button><button>Bottom</button><button data-act="resetview">Isometric</button></div>
+        <label>Style <select id="style"><option>Shaded</option><option>Shaded + edges</option><option>Hidden lines</option><option>Wireframe</option></select></label>
+        <label>Background <select id="bg"><option>Theme</option><option>Dark</option><option>Light</option><option>Gradient</option></select></label>
+        <label>Legend / key position <button class="ghost">Reset</button></label>
+        <button id="resetView" data-act="resetview" data-f="F2">Reset view</button>
+      </div></details>
+    </div>
+  </div>
+  <div class="drawer" data-f="E5">
+    <div class="head" id="plotHead"><strong>Through-wall stress</strong><span class="sub">hoop and radial, bushing bore out through the housing</span><span class="spacer"></span><button class="ghost" id="plotToggle" aria-expanded="false">Expand</button></div>
+    <div class="body plotwrap" id="plotBody" hidden><svg id="svgPlot" viewBox="0 0 760 178"></svg></div>
+  </div>
+</section>
+<aside class="right" id="rightPane" aria-label="Results">
+  <div class="hero warn" id="hero" data-f="D1"></div>
+  <div class="tabs rtabs" role="tablist">
+    <button role="tab" data-rtab="results" aria-selected="true">Results</button><button role="tab" data-rtab="fixes" data-f="D4">Ways to fix <span class="badge warn" id="fixBadge"></span></button><button role="tab" data-rtab="cross" id="crossTab">Cross-checks <span class="badge" id="crossBadge"></span></button>
+  </div>
+  <div class="scroll" id="rscroll">
+    <div id="tab-results"></div>
+    <div id="tab-fixes" hidden></div>
+    <div id="tab-cross" hidden></div>
+  </div>
+</aside>
+</main>
+</div>
+<button class="edgetab" id="edgeTab" data-f="A13"><span class="chip2" id="edgeChip">REVIEW</span> Results</button>
+<button class="lefttab" id="leftTab" data-f="A13">Inputs</button>
+<div class="status" id="status" data-f="A7"><span id="statusText" data-f="A12"></span><span class="sp"></span><span id="statusRight" class="sub">Autosave 30 s · case file bushing-case.json</span></div>
+
+<details id="mock" class="glass"><summary>Mockup state ▾</summary>
+  <div class="g">
+    <span>Verdict</span><select id="mVerdict"><option value="review">REVIEW (edge sequencing)</option><option value="pass">PASS</option></select>
+    <span>Edge check</span><select id="mEdge"><option value="none">Not run</option><option value="run">Running (FE)</option><option value="current">Current</option><option value="stale">Stale</option></select>
+    <span>Quick FE</span><select id="mFe"><option value="none">Not run</option><option value="run">Running</option><option value="current">Current</option><option value="stale">Stale</option><option value="na">Not available</option></select>
+    <span>Case</span><select id="mCase"><option value="plain">Plain</option><option value="stackup">From stackup</option></select>
+    <span>OD type</span><select id="mType"><option value="straight">Straight</option><option value="flanged">Flanged</option><option value="cs">Countersink (OD)</option></select>
+    <span>Link</span><select id="mLink"><option value="off">Not linked</option><option value="on">Linked to FEA</option></select>
+    <span>Status</span><select id="mStatus"><option value="">(none)</option><option value="skip">Values not applied</option><option value="conflict">Save conflict</option><option value="ext">File changed on disk</option><option value="nofe">No FE model</option></select>
+    <span>Dirty</span><select id="mDirty"><option value="1">Unsaved</option><option value="0">Saved</option></select>
+    <span>Drawing</span><select id="mEmpty"><option value="0">Normal</option><option value="1">Nothing to draw</option></select>
+  </div>
+  <div class="bt"><button data-open="picker:bore">Bore picker</button><button data-open="picker:id">ID picker</button><button data-open="picker:mat">Material</button><button data-open="picker:fric">Friction</button><button data-open="lib:list">Library</button><button data-open="lib:form">Library form</button><button data-open="lib:conflict">Import conflict</button><button data-open="send">Send</button><button data-act="restore2">Recovery</button></div>
+</details>
+
+<dialog id="pickDlg" class="pk" data-f="C1" aria-labelledby="pkTitle">
+  <div class="dh"><strong id="pkTitle">Bore diameter</strong><span class="chip2" id="pkTag">reamer</span><button class="ghost" data-close>Close</button></div>
+  <div class="db"><input id="pkQ" placeholder="Search" style="width:100%"><div class="list" id="pkList"></div><p class="sm" id="pkMore"></p></div>
+</dialog>
+
+<dialog id="libDlg" class="wide" data-f="C5" aria-labelledby="libTitle">
+  <div class="dh"><strong id="libTitle">Reamer library</strong><span class="chip2" id="libTag">saved</span><button class="ghost" data-close>Close</button></div>
+  <div class="db" id="libBody"></div>
+  <div class="df" id="libFoot"></div>
+</dialog>
+
+<dialog id="sendDlg" data-f="A6" aria-labelledby="sendTitle">
+  <div class="dh"><strong id="sendTitle">Send joint to the FEA Workbench</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db">
+    <p class="sub" style="margin-top:0">Opens a full finite-element study of this joint in the FEA Workbench. The closed-form results here stay the verdict. The case is saved first.</p>
+    <div class="kv"><b>Housing</b><span>1.500 x 1.200 in, 0.500 in thick, 7075-T73 plate</span><b>Bushing</b><span>Ø0.5000 x Ø0.3750 in, C63000 bronze, FE overlap 0.00150 in</span><b>Load</b><span>P 3,000 lbf toward the free edge</span><b>File</b><span>bushing-case.fea.json</span></div>
+    <div class="optrow on" data-send="2d"><i></i><span><b>Plane stress, 2D with fit contact</b><br><span class="sm">About 4 s to solve.</span></span></div>
+    <div class="optrow" data-send="3d"><i></i><span><b>3D solid</b><br><span class="sm">The housing extruded over its length, hex elements: about 30-60 seconds to solve.</span></span></div>
+    <div class="optrow on off"><i></i><span><b>Keep linked</b><br><span class="sm">Always on: Send back from the FEA Workbench updates this case.</span></span></div>
+    <p class="sm" id="sendNote">Solve time for this joint is about 4 s.</p>
+  </div>
+  <div class="df"><button data-close>Cancel <kbd>Esc</kbd></button><button class="primary" id="sendGo">Send and open FEA Workbench</button></div>
+</dialog>
+
+<dialog id="helpDlg" data-f="A14" aria-labelledby="hlpTitle">
+  <div class="dh"><strong id="hlpTitle">Keyboard and help</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><table class="tbl">
+    <tr><td><kbd>Ctrl/Cmd+S</kbd></td><td>Save the case</td></tr><tr><td><kbd>Ctrl/Cmd+Z</kbd> · <kbd>Shift+Ctrl/Cmd+Z</kbd> · <kbd>Ctrl+Y</kbd></td><td>Undo · Redo</td></tr>
+    <tr><td><kbd>Ctrl/Cmd+Enter</kbd></td><td>Quick FE check</td></tr><tr><td><kbd>Esc</kbd></td><td>Cancel an edit, close a dialog or picker, cancel a running edge check</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Apply a typed value, send in the Send dialog</td></tr><tr><td><kbd>M</kbd></td><td>Mesh edges on the 3D view</td></tr>
+    <tr><td>Drag · wheel · Shift-drag</td><td>Orbit · zoom · pan the 3D view</td></tr></table>
+    <ul><li><b>The inputs are the model.</b> The pictures follow them; the closed-form results are the verdict. The edge-distance table and the quick FE check are cross-checks and never change PASS / REVIEW.</li>
+    <li><b>Ways to fix</b> opens whenever a check fails: every option was verified by solving a copy. Nothing applies unasked.</li></ul></div>
+  <div class="df"><button class="primary" data-close>Close</button></div>
+</dialog>
+
+<dialog id="optDlg" data-f="H2" aria-labelledby="optTitle">
+  <div class="dh"><strong id="optTitle">Options</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><h4>WebView2 runtime folder (Windows)</h4><div class="path">(installed runtime in use)</div><div class="row"><button>Choose folder…</button><button>Use the installed runtime</button></div>
+    <p class="sub">Same setting as the Taper Surface and Search windows: this program makes no network connection and starts no server.</p></div>
+  <div class="df"><button class="primary" data-close>Done</button></div>
+</dialog>
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<script>
+/* Mockup only: illustrative formulas stand in for the Rust session. The real page renders the backend's cards. */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=(v,d=4)=>Number(v).toFixed(d), g0=v=>Math.round(v).toLocaleString('en-US');
+const S={
+  verdict:'review',edge:'none',fe:'none',cs:'plain',type:'straight',idtype:'straight',link:'off',status:'',dirty:true,empty:false,
+  view:'split',field:'hoop',quarter:true,mesh:false,adv:false,why:false,rtab:'fixes',selFix:0,keeps:{},fixKind:null,applied:'',err:'',
+  tolmode:'pm',endc:'Free',csmode:'Depth+Angle -> Dia',extmode:'Dia+Angle -> Depth',fit:'Press Fit',thermal:false,
+  hmat:'7075-T73 plate',bmat:'C63000 bronze',sendMode:'2d',key:{h:'#8a97ad',s:'#5d6c85',l:'#e0614a',b:'#e0a14a'},
+  v:{bore:0.5,id:0.375,interf:0.0015,len:0.5,width:1.2,edge:0.625,fric:0.15,dT:0,load:3000,flOd:0.75,flThk:0.06,wallS:0.04,angle:0,wallN:0.04,csDia:0.42,csDepth:0.05,csAngle:100,ecsDia:0.6,ecsDepth:0.04,ecsAngle:100,hT:70,bT:-40},
+  tol:{bore:'+0.0005 / -0.0000',interf:'+0.0005 / -0.0003',csDia:'+/-0.005',csDepth:'+/-0.005',csAngle:'+/-1',ecsDia:'+/-0.005',ecsDepth:'+/-0.005',ecsAngle:'+/-1'},
+  undo:[],redo:[],cv:{all:10,legacy:10,fe:12,sup:15},edgeT:0,feT:0,edit:null
+};
+const snap=()=>JSON.stringify({v:S.v,tol:S.tol,fit:S.fit,type:S.type,idtype:S.idtype,tolmode:S.tolmode,endc:S.endc,csmode:S.csmode,extmode:S.extmode,thermal:S.thermal,hmat:S.hmat,bmat:S.bmat});
+function restore(s){const o=JSON.parse(s);Object.assign(S,{fit:o.fit,type:o.type,idtype:o.idtype,tolmode:o.tolmode,endc:o.endc,csmode:o.csmode,extmode:o.extmode,thermal:o.thermal,hmat:o.hmat,bmat:o.bmat});S.v=o.v;S.tol=o.tol}
+function edit(fn,msg){S.undo.push(snap());if(S.undo.length>100)S.undo.shift();S.redo=[];fn();S.dirty=true;S.applied='';S.err='';S.status=msg||'';if(S.edge==='current')S.edge='stale';if(S.fe==='current')S.fe='stale';render()}
+/* ---- illustrative engineering ---- */
+function calc(){
+  const v=S.v,a=v.bore/2,ri=v.id/2,b=Math.max(v.edge,a*1.2),p=9200*(v.interf/0.0015)*(0.9+0.1*v.bore/0.5);
+  const hoopH=p*(a*a+b*b)/(b*b-a*a), hoopB=2*p*a*a/(a*a-ri*ri), wall=a-ri;
+  const ed=v.edge/v.bore, needSeq=1.5*Math.sqrt(v.interf/0.0015), needStr=1.15*Math.sqrt(v.load/3000);
+  const m={'Housing stress':63000/hoopH-1,'Bushing stress':50000/hoopB-1,'Straight wall':wall/v.wallS-1,'Neck wall':wall/v.wallN-1,'Edge distance (sequencing)':ed/needSeq-1,'Edge distance (strength)':ed/needStr-1,'Tolerance':null,'Fit type':null};
+  const fail=Object.entries(m).filter(([k,x])=>x!==null&&x<0).map(e=>e[0]);
+  const fin=Object.entries(m).filter(([k,x])=>x!==null);
+  const gov=fin.reduce((x,y)=>y[1]<x[1]?y:x);
+  const F=v.fric*p*Math.PI*v.bore*v.len;
+  return {a,ri,b,p,hoopH,hoopB,ed,needSeq,needStr,m,fail,gov,F,wall};
+}
+function lame(c,r){ // returns [hoop,radial]
+  const {a,ri,b,p}=c;
+  if(r<=a){const k=p*a*a/(a*a-ri*ri);return[-k*(1+ri*ri/(r*r)),-k*(1-ri*ri/(r*r))]}
+  const k=p*a*a/(b*b-a*a);return[k*(1+b*b/(r*r)),-k*(b*b/(r*r)-1)]
+}
+const fixes=c=>{ // verified options for the failing sequencing check
+  if(!c.fail.length)return[];
+  const o=[],v=S.v;
+  const ms=(k,x)=>`${k} MS ${x>=0?'+':''}${x.toFixed(2)}`;
+  o.push({kind:'Edge distance (sequencing)',sum:'Increase edge distance to 0.760 in',changes:['Edge distance'],breaks:['Edge distance'],impact:['Edge distance (sequencing) MS '+c.m['Edge distance (sequencing)'].toFixed(2)+' -> +0.01','Edge distance (strength) MS '+c.m['Edge distance (strength)'].toFixed(2)+' -> +0.34'],clears:'Edge distance (sequencing)',apply:()=>{v.edge=0.76}});
+  o.push({kind:'Edge distance (sequencing)',sum:'Reduce interference to 0.0010 in',changes:['Interference'],breaks:['Interference'],impact:['Edge distance (sequencing) MS -> +0.00','Install force '+g0(c.F)+' -> '+g0(c.F*0.67)+' lbf','Warning: the tolerance band now spans 0.0003 to 0.0010 in'],clears:'Edge distance (sequencing)',apply:()=>{v.interf=0.001}});
+  o.push({kind:'Edge distance (sequencing)',sum:'Use the 0.4000 in reamer',changes:['Bore','Bushing ID'],breaks:['Bore'],impact:['Edge distance (sequencing) MS -> +0.04','Straight wall MS +0.56 -> +0.12'],clears:'Edge distance (sequencing)',apply:()=>{v.bore=0.4;v.id=0.3}});
+  o.push({kind:'Edge distance (sequencing)',sum:'Reduce the load to 2,300 lbf',changes:['Load'],breaks:['Load'],impact:['Edge distance (strength) MS -> +0.31'],clears:'Edge distance (strength)',note:'Does not clear sequencing; shown because it moves the strength margin.',apply:null});
+  return o.map((x,i)=>({...x,i}));
+};
+/* ---- header, hero, status ---- */
+function flow(el,txt){ if(!el)return; if(el.dataset.t===txt)return; el.dataset.t=txt; const to=parseFloat(txt.replace(/[^0-9.\-+]/g,'')); const from=parseFloat(el.dataset.n||to);
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches||isNaN(to)||isNaN(from)||from===to){el.textContent=txt;el.dataset.n=to;return}
+  const t0=performance.now(),dec=(txt.split('.')[1]||'').replace(/\D.*/,'').length,pre=txt.match(/^[^0-9\-+]*/)[0],suf=txt.replace(/^[^0-9\-+]*[+\-]?[0-9,\.]+/,'');
+  const step=t=>{const k=Math.min(1,(t-t0)/350),e=1-Math.pow(1-k,3),x=from+(to-from)*e;el.textContent=k<1?pre+(txt.trim()[0]==='+'&&x>=0?'+':'')+x.toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec})+suf:txt;if(k<1)requestAnimationFrame(step);else el.dataset.n=to};requestAnimationFrame(step)}
+const msTxt=x=>x===null?'n/a':(x>=0?'+':'')+x.toFixed(2);
+function renderHeader(){
+  const c=S.c,fail=c.fail.length;
+  $('#caseName').textContent=S.cs==='stackup'?'M3-lug-bushing':'bushing-case';$('#dirtyMark').hidden=!S.dirty;
+  const cv=$('#chipVerdict');cv.className='chip2 '+(fail?'warn':'ok');cv.innerHTML='<i></i>'+(fail?`REVIEW · ${fail} check${fail>1?'s':''} failing`:'PASS');
+  $('#chipLink').hidden=S.link!=='on';$('#fileName').textContent=S.cs==='stackup'?'m3-lug-bushing.json':'bushing-case.json';
+  $('#undo').disabled=!S.undo.length;$('#redo').disabled=!S.redo.length;$('#undo').title=S.undo.length?'Undo (Ctrl/Cmd+Z)':'nothing to undo';$('#redo').title=S.redo.length?'Redo':'nothing to redo';
+  $('#sendBtn').disabled=S.status==='nofe';$('#sendBtn').title=S.status==='nofe'?'no FE model for these inputs: the housing is not a plate yet':'';
+  $('#edgeChip').className='chip2 '+(fail?'warn':'ok');$('#edgeChip').textContent=fail?'REVIEW':'PASS';
+  $('#hint').textContent=fail?'A check fails: ways to fix are listed under the verdict.':'Every check passes. Run the cross-checks before you hand off.';
+  $$('.step').forEach(b=>b.classList.remove('bad','done'));$$('.step')[1].classList.add(fail?'bad':'done');
+  if(S.edge==='current'||S.edge==='stale')$$('.step')[2].classList.add(S.edge==='current'?'done':'bad');
+  $('#theme').textContent=document.documentElement.dataset.theme==='dark'?'Light':'Dark';
+}
+function renderHero(){
+  const c=S.c,fail=c.fail.length,h=$('#hero');h.className='hero '+(fail?'warn':'ok');
+  const firstFix=fixes(c)[0];
+  let w='';
+  if(S.why){const att=[...c.fail.map(k=>({k,sev:'x'})),...(S.fit.startsWith('Clear')||S.fit.startsWith('Slip')?[{k:'Fit type',sev:'!',d:'fit type is '+S.fit+' but the target interference is positive'}]:[])];
+    w='<div class="whylist" data-f="D2">'+att.map(a=>`<div class="it ${a.k==='Edge distance (sequencing)'?'':'nolink'}" ${a.k.startsWith('Edge')?'data-gofix':''}><b style="color:var(--warn)">${a.sev}</b><span>${esc(a.k)}: ${esc(a.d||('needs e/D '+f(c.needSeq,3)+', the housing has '+f(c.ed,3)))}</span></div>`).join('')
+      +(S.edge==='stale'||S.edge==='current'?'':'')+(S.edge==='current'&&fail?'<div class="it nolink"><b style="color:var(--warn)">!</b><span>The contact FE row of the edge-distance table is the best estimate; the governing row decides.</span></div>':'')
+      +(att.length?'':'<div class="it nolink"><span>Every check passes.</span></div>')+'</div>'}
+  h.innerHTML=`<div class="eyebrow">VERDICT</div><div class="big"><h2>${fail?'REVIEW · '+fail+' failing':'PASS'}</h2><span class="ms" id="govMs"></span></div>
+   <div class="gov" id="govTxt">governing: ${esc(c.gov[0])} ${msTxt(c.gov[1])}</div>
+   <div class="acts">${fail&&firstFix?`<button class="primary" data-act="fixes" data-f="D3">Fixes for ${esc(c.fail[0])}</button>`:''}<button data-act="why" data-f="D2">${S.why?'Hide checks':'Why?'}</button></div>${w}
+   ${S.applied?`<div class="applied">ok Applied: ${esc(S.applied)}</div>`:''}${S.err?`<div class="err">x ${esc(S.err)}</div>`:''}`;
+  flow($('#govMs'),'MS '+msTxt(c.gov[1]));
+}
+function renderStatus(){
+  const m={skip:'Not applied from the file: Flange OD (not a number); end constraint "Pinned".',conflict:'Save conflict: file changed externally; reopen before saving.',ext:'The case file changed on disk (the FEA workbench sent a model); this window has unsaved edits: save to keep them, or reopen the file for the new inputs.',nofe:'Cannot send to the FEA Workbench: no FE model for these inputs: the housing is not a plate yet.'}[S.status]||S.status;
+  let t=m;if(!t&&S.edge==='run')t=`Edge check running (${S.edgeT.toFixed(0)} s)...`;
+  if(!t&&S.empty)t='Nothing to draw yet: the inputs describe no bushing in a housing yet.';
+  if(!t&&S.fe==='run')t=`FE solve running, ${S.feT.toFixed(0)} s`;
+  $('#statusText').textContent=t||'Ready';$('#statusText').style.color=/conflict|not applied|changed on disk|Cannot/i.test(t)?'var(--warn)':'';
+}
+/* ---- inputs ---- */
+const PICK={bore:'Bore diameter',id:'Bushing ID',hmat:'Housing material',bmat:'Bushing material',fric:'Friction coefficient'};
+function row(id,label,val,unit,opt={}){
+  const flag=S.c.fail.length&&['edge','bore','load'].includes(id)&&!opt.nofl;
+  const ed=S.edit===id;
+  return `<div data-f="B12" class="irow ${flag?'flag':''} ${ed?'editing':''}" data-row="${id}"><label for="in-${id}">${esc(label)}</label><span class="vbox ${opt.pick?'pick':''}"><input id="in-${id}" data-id="${id}" ${opt.pick?'readonly':''} inputmode="${opt.text?'text':'decimal'}" value="${esc(val)}" autocomplete="off" spellcheck="false">${opt.pick?'<span class="u">▾</span>':unit?`<span class="u">${unit}</span>`:''}</span></div>`}
+const seg=(id,opts,cur)=>`<div class="seg wide" data-seg="${id}">${opts.map(o=>`<button aria-pressed="${o===cur}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+const sel=(id,opts,cur)=>`<select data-sel="${id}">${opts.map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+const lab=(l,html)=>`<div class="irow"><span class="lab">${esc(l)}</span>${html}</div>`;
+function csRows(p,mode,title){ // p = 'cs' or 'ecs'
+  const k=n=>p+n,need=n=>mode.startsWith('Depth')?n!=='Dia':mode.startsWith('Dia+Angle')?n!=='Depth':n!=='Angle'; // fields shown
+  const spec=[['Dia','Dia',v=>f(v,4),'in'],['Depth','Depth',v=>f(v,4),'in'],['Angle','Angle',v=>f(v,1),'°']];
+  return spec.filter(s=>need(s[0])).map(s=>row(k(s[0]),`${title} ${s[0].toLowerCase()}`,s[2](S.v[k(s[0])]),s[3])+row(k(s[0])+'t',`${title} ${s[0].toLowerCase()} tol`,S.tol[k(s[0])],'',{text:1,nofl:1})).join('')}
+function sections(){
+  const v=S.v,s=[];
+  s.push(['B1','Bore & Fit',[lab('Fit type',seg('fit',['Press Fit','Shrink Fit','Clearance Fit','Slip Fit'],S.fit).replace(/ Fit/g,'')),row('bore','Bore diameter',f(v.bore),'in',{pick:1}),row('id','Bushing ID',f(v.id),'in',{pick:1}),row('interf','Interference',f(v.interf),'in')],true]);
+  s.push(['B2','Housing Geometry',[row('len','Housing length',f(v.len,3),'in'),row('width','Housing width',f(v.width,3),'in'),row('edge','Edge distance',f(v.edge,3),'in')],true]);
+  s.push(['B3','Materials & Friction',[row('hmat','Housing material',S.hmat,'',{pick:1}),row('bmat','Bushing material',S.bmat,'',{pick:1}),row('fric','Friction coefficient',f(v.fric,2),'',{pick:1}),row('dT','Delta T (service)',f(v.dT,0),'°F')],true]);
+  s.push(['B4','Load',[row('load','Load toward the free edge',g0(v.load),'lbf')],true]);
+  if(S.adv){
+    s.push(['B6','Tolerances',[lab('Entry mode',seg('tolmode',['Nominal +/- Tol','Min / Max'],S.tolmode==='pm'?'Nominal +/- Tol':'Min / Max')),row('tbore',S.tolmode==='pm'?'Bore Tol':'Bore Limits',S.tol.bore,'',{text:1,nofl:1}),row('tinterf',S.tolmode==='pm'?'Interference Tol':'Interference Limits',S.tol.interf,'',{text:1,nofl:1})],false]);
+    s.push(['B7','Installation',[lab('End constraint',seg('endc',['Free','One End','Both Ends'],S.endc)),row('wallS','Min wall straight',f(v.wallS,4),'in'),row('angle','Edge load angle',f(v.angle,1),'°')],false]);
+    s.push(['B8','OD Geometry',[lab('Bushing type',seg('type',['Straight','Flanged','Countersink (OD)'],{straight:'Straight',flanged:'Flanged',cs:'Countersink (OD)'}[S.type])),...(S.type==='flanged'?[row('flOd','Flange OD',f(v.flOd,4),'in'),row('flThk','Flange thickness',f(v.flThk,4),'in')]:[]),row('wallN','Min wall neck',f(v.wallN,4),'in')],false]);
+    s.push(['B9','ID Geometry',[lab('ID type',seg('idtype',['Straight','Countersink (ID)'],S.idtype==='straight'?'Straight':'Countersink (ID)')),...(S.idtype==='cs'?[lab('Mode',sel('csmode',['Depth+Angle -> Dia','Dia+Angle -> Depth','Dia+Depth -> Angle'],S.csmode)),csRows('cs',S.csmode,'Internal CS')]:[])],false]);
+    if(S.type==='cs')s.push(['B10','External Countersink',[lab('Mode',sel('extmode',['Depth+Angle -> Dia','Dia+Angle -> Depth','Dia+Depth -> Angle'],S.extmode)),csRows('ecs',S.extmode,'External CS')],false]);
+    s.push(['B11','Install Thermal Assist',[lab('Thermal assist',seg('thermal',['Disabled','Enabled'],S.thermal?'Enabled':'Disabled')),...(S.thermal?[row('hT','Housing temperature',f(v.hT,0),'°F'),row('bT','Bushing temperature',f(v.bT,0),'°F')]:[])],false]);
+  }
+  return s;
+}
+function renderInputs(){
+  if($('#secs').contains(document.activeElement)&&document.activeElement.tagName==='INPUT'&&!document.activeElement.readOnly)return; // never rebuild under the caret
+  const open=Object.fromEntries($$('#secs details').map(d=>[d.dataset.f,d.open]));
+  $('#secs').innerHTML=sections().map(([id,t,rows,dflt])=>`<details class="card sec" data-f="${id}" ${(open[id]??true)?'open':''}><summary>${t}</summary><div class="rows">${rows.join('')}</div></details>`).join('')
+   +`<button class="advtoggle" data-f="B5" data-act="adv"><span>Advanced settings</span><span class="sub">${S.adv?'shown':'hidden'} · tolerances, installation, OD / ID geometry, thermal assist</span></button>`
+   +(S.adv?'':'');
+  // advanced sections come after the toggle in the real form; move them
+  const adv=$$('#secs details').filter(d=>['B6','B7','B8','B9','B10','B11'].includes(d.dataset.f)),tg=$('#secs .advtoggle');adv.forEach(d=>tg.after(d));adv.reverse().forEach(d=>tg.after(d));
+  $('#prov').hidden=S.cs!=='stackup';
+  if(S.cs==='stackup')$('#prov').innerHTML=`<div><b>Calculated stackup hole</b> <span class="sub">(provenance kept when target inputs are edited)</span><br><span class="sm">Source m3-lug-stack.json / member #2 / revision 14</span><br><span class="sm">Current hole 0.50040 in; angularity cleanup 0.00040 in; adopted member hole 0.50080 in</span><br><span class="enl">ENLARGED: pilot axis offset 0.0008 in needs the larger hole</span><br><span class="sm">Source wall policy MinimumWall. Target load / fit are editable defaults; its plane FE uses an extended far boundary.</span></div>`;
+}
+/* ---- results ---- */
+const stat=(l,v,note,det,fixk)=>`<div class="stat ${note&&note.w?'w':''}"><span class="l">${l}</span><span class="v">${v}</span><span class="d">${det||''}</span>${note?`<span class="n" ${note.w?'data-gofix':''}>${note.t}</span>`:''}</div>`;
+const cst=(l,v,k,det)=>{const x=S.c.m[k],w=x!==null&&x<0;return stat(l,v,x===null?{t:'OK'}:{t:'MS '+msTxt(x)+(w?'  fixes':''),w},det)};
+function renderResults(){
+  const c=S.c,v=S.v;
+  const cand=Object.entries(c.m);
+  const bars=cand.map(([k,x])=>{const val=x===null?1:Math.max(-0.5,Math.min(1,x)),pct=(val+0.5)/1.5*100,w=x!==null&&x<0;
+    return `<div class="bar ${w?'f':''}"><span class="lb" ${w?'data-gofix':''} title="${w?'Open the fixes':''}">${k}${k===c.gov[0]?'<span class="gv">governing</span>':''}</span><span class="tr"><i style="left:${val<0?pct:33.33}%;width:${Math.abs(val<0?33.33-pct:pct-33.33)}%;background:${w?'var(--warn)':'var(--ok)'}"></i><span class="zero"></span></span><span class="vv">${x===null?'n/a':msTxt(x)}</span></div>`}).join('');
+  const retained=v.dT?`at service ΔT ${v.dT>=0?'+':''}${v.dT} °F`:'in service';
+  const tolst='OK';
+  $('#tab-results').innerHTML=`
+  <div class="card" data-f="D5"><h3>Margins of safety <span class="tag2">closed form</span></h3><div class="bars">${bars}</div></div>
+  <div class="card" data-f="E1"><h3>Install</h3><div class="figs"><div class="fig"><small>Install force</small><b id="figF">${g0(c.F)}</b> <span>lbf</span><span class="d">range ${g0(c.F*.82)} to ${g0(c.F*1.19)}</span></div><div class="fig"><small>Retained</small><b>${g0(c.F*.93)}</b> <span>lbf</span><span class="d">${retained}${S.thermal?'<br>install uses the thermal assist':''}</span></div></div>
+    <div class="formula">F = μ · p · π · D · L = ${f(v.fric,2)} · ${g0(c.p)} · π · ${f(v.bore,3)} · ${f(v.len,3)} = ${g0(c.F)} lbf</div></div>
+  <div class="card" data-f="E2"><h3>Fit</h3>${stat('OD installed',f(v.bore+0.0012)+' in','',`range ${f(v.bore+0.0007)} to ${f(v.bore+0.0017)}`)}${stat('Interference',f(v.interf)+' in','',`target ${f(v.interf)} · range ${f(v.interf-0.0003)} to ${f(v.interf+0.0005)}${v.dT?` · thermal Δ ${(v.dT*6e-6*v.bore).toFixed(5)}`:''}`)}
+   ${cst('Straight wall',f(c.wall)+' in','Straight wall',`range ${f(c.wall-0.001)} to ${f(c.wall+0.001)}`)}${cst('Neck wall',f(c.wall)+' in','Neck wall')}${stat('Tolerance',tolst,{t:'OK'},'0 note(s)')}
+   ${S.fit.startsWith('Clear')||S.fit.startsWith('Slip')?`<div class="note warn" data-f="E2">! Fit type is ${S.fit} but the target interference is positive (${f(v.interf)} in): informational only.</div>`:''}</div>
+  <div class="card" data-f="E3"><h3>Contact &amp; stress</h3>${stat('Contact pressure',g0(c.p)+' psi','',`range ${g0(c.p*.8)} to ${g0(c.p*1.2)}`)}${cst('Housing hoop',g0(c.hoopH)+' psi','Housing stress')}${cst('Bushing hoop',g0(c.hoopB)+' psi','Bushing stress')}
+   ${S.endc==='Free'?'<div class="sm" style="padding-top:6px">Axial, both 0 psi (Free)</div>':stat('Axial, housing / bushing',`${g0(c.p*0.3*(S.endc==='Both Ends'?1:.5))} / ${g0(c.p*0.35)} psi`,'',S.endc)}</div>
+  <div class="card" data-f="E4"><h3>Edge distance</h3>${stat('Actual e/D',f(c.ed,3),'',`e ${f(v.edge,3)} in · D ${f(v.bore)} in`)}${cst('Needs, sequencing',f(c.needSeq,3),'Edge distance (sequencing)')}${cst('Needs, strength',f(c.needStr,3),'Edge distance (strength)')}</div>
+  <p class="sm" data-f="E6">A result tied to a check shows its margin; amber with “fixes” while the check fails, and the link opens the fix.</p>`;
+  flow($('#figF'),g0(c.F));
+}
+function renderFixes(){
+  const c=S.c,all=fixes(c),el=$('#tab-fixes'),K=['Bore','Interference','Edge distance','Load'],kept=K.filter(k=>S.keeps[k]);
+  $('#fixBadge').textContent=all.length||'';$('#fixBadge').hidden=!all.length;
+  if(!all.length){el.innerHTML=`<div class="card" data-f="D4"><h3>Ways to fix <span class="tag2">folded</span></h3><p class="sm">Every check passes, so nothing needs fixing. This card opens by itself the moment a check fails.</p></div>`;return}
+  const allowed=o=>!o.breaks.some(b=>S.keeps[b]);const fits=all.filter(allowed).length;
+  const shown=all.filter(o=>fits===0||allowed(o));if(S.selFix>=all.length||!shown.find(o=>o.i===S.selFix))S.selFix=shown[0].i;
+  el.innerHTML=`<div class="card" data-f="D4"><h3>${S.fixKind?'Ways to fix '+esc(S.fixKind):'Ways to fix'} <span class="tag2 warn">${all.length}</span></h3>
+   <div class="keeps"><span class="sm">Keep</span>${K.map(k=>`<button data-keep="${k}" aria-pressed="${!!S.keeps[k]}">${k}</button>`).join('')}</div>
+   <div class="subhead">${all[0].kind}</div>${fits===0&&kept.length?`<p class="sm" style="color:var(--warn)">Nothing here keeps ${kept.join(' and ')}. What each option gives up:</p>`:''}
+   ${shown.map(o=>{const on=o.i===S.selFix,gu=o.breaks.filter(b=>S.keeps[b]);
+     return `<div class="opt ${on?'sel':''}" data-opt="${o.i}"><div class="s">${esc(o.sum)}</div><div class="c ${gu.length?'keep':''}">changes ${o.changes.join(', ')}${gu.length?` (you keep ${gu.join(', ')})`:''}${!on&&o.impact[1]&&!o.impact[1].startsWith('Warning')?' | '+esc(o.impact[1]):''}</div>
+      ${o.impact.filter(x=>x.startsWith('Warning')).map(w=>`<div class="c keep">! ${esc(w.replace('Warning: ',''))}</div>`).join('')}
+      ${on?`<div class="det"><span class="clr">clears: ${esc(o.clears)}</span>${o.impact.filter(x=>!x.startsWith('Warning')).map(x=>`<span>${esc(x)}</span>`).join('')}${o.note?`<span class="w">${esc(o.note)}</span>`:''}</div>${o.apply?`<button class="primary" data-apply="${o.i}">Apply this option</button>`:'<p class="sm" style="color:var(--warn);margin:8px 0 0">Needs a manual change.</p>'}`:''}</div>`}).join('')}
+   ${S.fixKind?'<button class="ghost" data-act="allfixes">Show every failing check</button>':''}</div>`;
+}
+function matrix(){
+  const c=S.c,stale=S.edge==='stale',ed=c.ed;
+  const rows=[['Contact FE','best estimate',[1.31,1.38,1.45,1.58],[1.12,1.18,1.25,1.36]],['Legacy','governing',[c.needSeq,c.needSeq*1.06,c.needSeq*1.1,c.needSeq*1.17],[c.needStr,c.needStr*1.07,c.needStr*1.12,c.needStr*1.2]],['Stress superposition','',[1.42,1.50,1.58,1.71],[1.2,1.27,1.33,1.44]],['Tabulated allowables','',[1.35,1.43,1.5,1.62],[1.18,1.24,1.3,1.4]]];
+  const tab=(t,title)=>`<div class="subhead">${title}</div><table class="mx"><thead><tr><th>Model</th><th>Nominal</th><th>P90</th><th>P95</th><th>P99</th></tr></thead><tbody>${rows.map(r=>`<tr class="${r[1]==='governing'?'gov':''}"><td>${r[0]}${r[1]?`<span class="role">${r[1]}</span>`:''}</td>${r[t].map(x=>`<td><span class="c ${x>ed?'sh':'ok'}">${f(x,2)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  return tab(2,'Applied load')+tab(3,'Bearing limit')+`<p class="sm" style="color:${rows.some(r=>r[2].some(x=>x>ed))?'var(--warn)':'var(--ok)'}">Actual e/D ${f(ed,2)}. ${rows.some(r=>r[2].concat(r[3]).some(x=>x>ed))?'Amber: that check asks for more edge distance than the actual e/D.':'Every check is met at the actual edge distance.'}</p>`;
+}
+function renderCross(){
+  const c=S.c,v=S.v,E=S.edge,Fe=S.fe;
+  const etag={none:['not run',''],run:['running','run'],current:['current','ok'],stale:['stale','warn']}[E],ftag={none:['not run',''],na:['not run',''],run:['running','run'],current:['current','ok'],stale:['stale','warn']}[Fe];
+  $('#crossBadge').textContent=E==='current'?'✓':E==='stale'?'!':'';
+  const cvr=[['Overall (all models)','all'],['Legacy model CV (%)','legacy'],['Contact FE model CV (%)','fe'],['Superposition model CV (%)','sup']];
+  const lame_=(c.p>0)?c.p:1,feMean=c.p*1.027,feDiff=feMean-lame_;
+  $('#tab-cross').innerHTML=`
+  <div class="card" data-f="G1"><h3>Edge distance estimate <span class="tag2 ${etag[1]}">${etag[0]}</span></h3>
+   ${E==='run'?`<div class="sm" style="color:var(--warn)">running: quick set + contact FE (${S.edgeT.toFixed(0)} s)</div><div class="progress"><i></i></div>`:''}
+   ${E==='none'?'<p class="sm">Not run. The quick check compares the stress models and tabulated allowables; add the contact FE for the bushing and housing together.</p>':''}
+   ${E==='stale'?'<p class="sm" style="color:var(--warn)">Inputs changed since this run; it re-runs when they settle (400 ms).</p>':''}
+   ${E==='current'||E==='stale'?`<div class="sm" data-f="G2">e/D ${f(c.ed,2)}  load ${g0(v.load)} lbf  bearing limit ${g0(v.load*1.62)} lbf  fit ${g0(c.p)} psi</div><div data-f="G2">${matrix()}
+   <p class="sm">Minimum e/D to carry the load. Nominal is the check as stated; P90, P95 and P99 are the e/D at which the chance of failing falls to 10, 5 and 1 % over the fit-pressure band, strength scatter and model scatter.</p>
+   <p class="sm"><b>Best estimate (contact FE):</b> bearing limit needs e/D 1.12 nominal, 1.36 at P99; applied load 1.31 nominal, 1.58 at P99. The actual e/D is ${f(c.ed,2)}.</p>
+   <p class="sm"><b>Governing:</b> the legacy solver check decides PASS / REVIEW. This table never changes it. The contact FE is the closest to what the joint does, but it stays advisory until it is correlated with edge-distance tests. Validated against NACA TN 1503 (limits in docs/edge-distance-crosscheck.md). Plane stress model: a 3D bracket would give a different peak.</p>
+   <p class="sm">First yield at the applied load (informational), e/D: Contact FE 0.98, Legacy 1.04. Chance of failing the bearing-limit load at the actual e/D: Contact FE 12 %, Legacy 9 %.</p>
+   <p class="sm">Recommended: increase the edge distance to 0.760 in or reduce the interference.</p></div>`:''}
+   <div class="subhead" data-f="G3">Uncertainty</div><p class="sm" style="margin:0">CV = standard deviation / mean. Enter 0..100 percent. Settings last this session only.</p>
+   <div class="cvgrid">${cvr.map(([l,k])=>`<label class="sm" for="cv-${k}">${l}</label><input id="cv-${k}" data-cv="${k}" value="${S.cv[k]}">`).join('')}</div>
+   <p class="sm">Edits rerun after 400 ms.</p>
+   <div class="acts2">${E==='run'?'<button class="stop" data-act="canceledge" style="background:var(--err);color:#2a0807;border-color:transparent">Cancel</button>':'<button data-act="edge">Run quick check</button><button class="primary" data-act="edgefe">Run with contact FE (about 3 s)</button>'}</div></div>
+  <div class="card" data-f="G4"><h3>Quick FE check <span class="tag2 ${ftag[1]}">${ftag[0]}</span></h3>
+   <p class="sm" style="margin-top:0">Solves the housing and bushing with fit contact (plane stress) to check the closed-form pressure. The closed-form results stay the verdict.</p>
+   ${Fe==='run'?`<div class="fe3"><span>Solve</span><b style="color:var(--warn)">running, ${S.feT.toFixed(0)} s</b></div><div class="progress"><i></i></div>`:''}
+   ${Fe==='stale'?'<p class="sm" style="color:var(--warn)">! Inputs changed since this solve: run it again for these inputs.</p>':''}
+   ${Fe==='current'||Fe==='stale'?`<div class="fe3"><span>FE mean / peak</span><b>${g0(feMean)} / ${g0(feMean*2.2)} psi</b>${Fe==='current'?`<span>Lamé closed form</span><b>${g0(lame_)} psi</b><span>FE minus Lamé</span><b style="color:var(--dim)">${feDiff>=0?'+':''}${g0(feDiff)} psi (+2.7 %)</b>`:''}<span>Open arc</span><b>0°</b><span>Max von Mises</span><b>${g0(c.hoopH*1.12)} psi</b></div>
+     <p class="sm">The FE uses a finite rectangular housing and discretized contact; Lamé assumes ideal concentric cylinders. Treat the difference as a cross-check, not a correction.</p>`:''}
+   <div class="acts2">${Fe==='run'?'<button data-act="cancelfe" style="background:var(--err);color:#2a0807;border-color:transparent">Cancel</button>':Fe==='na'||S.status==='nofe'?'<p class="sm" style="margin:0">Not available: no FE model for these inputs: the housing is not a plate yet.</p>':'<button class="primary" data-act="quickfe">Run quick FE check (about 8 s)</button>'}</div></div>`;
+}
+/* ---- drawings ---- */
+const ramp=t=>{t=Math.max(0,Math.min(1,t));const st=[[0,[53,92,170]],[.33,[42,157,160]],[.66,[240,168,90]],[1,[217,83,59]]];for(let i=1;i<st.length;i++)if(t<=st[i][0]){const [t0,c0]=st[i-1],[t1,c1]=st[i],k=(t-t0)/(t1-t0);return c0.map((x,j)=>Math.round(x+(c1[j]-x)*k))}return st[3][1]};
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+let cam={yaw:-.62,pitch:.62,zoom:1,px:0,py:0};
+function stressRange(c,fld){const n=40,vals=[];for(let i=0;i<=n;i++){const r=c.ri+(c.b-c.ri)*i/n;vals.push(lame(c,r)[fld==='hoop'?0:1])}return[Math.min(...vals),Math.max(...vals)]}
+function draw3d(){
+  const cv=$('#gl3d'),box=cv.parentElement,dpr=devicePixelRatio||1,W=box.clientWidth,H=box.clientHeight;if(!W||!H)return;
+  cv.width=W*dpr;cv.height=H*dpr;const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  $('#empty3d').classList.toggle('on',S.empty);if(S.empty)return;
+  const c=S.c,v=S.v,a=c.a,ri=c.ri,t=v.len,e=v.edge,Wd=v.width,Lx=e+Math.max(e*1.5,.8),Rc=Math.min(e,Wd/2)*.98,fld=S.field,parts=fld==='parts';
+  const [lo,hi]=parts?[0,1]:stressRange(c,fld),cx0=Lx/2,cz0=Wd/2,cy0=t/2;
+  const sy=Math.sin(cam.yaw),cyw=Math.cos(cam.yaw),sp=Math.sin(cam.pitch),cp=Math.cos(cam.pitch);
+  const tr=p=>{let x=p[0]-cx0,y=p[1]-cy0,z=p[2]-cz0;let x1=x*cyw+z*sy,z1=-x*sy+z*cyw;let y2=y*cp-z1*sp,z2=y*sp+z1*cp;return[x1,y2,z2]};
+  const sc=Math.min(W,H)/(Lx*1.35)*cam.zoom;
+  const P=[];const light=[.35,.8,.45];
+  const add=(pts,col,opt={})=>{const q=pts.map(tr);const u=[q[1][0]-q[0][0],q[1][1]-q[0][1],q[1][2]-q[0][2]],w=[q[2][0]-q[0][0],q[2][1]-q[0][1],q[2][2]-q[0][2]];let n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];const L=Math.hypot(...n)||1;n=n.map(x=>x/L);
+    const sh=.55+.45*Math.abs(n[0]*light[0]+n[1]*light[1]+n[2]*light[2]);P.push({q,col:col.map(x=>Math.round(Math.min(255,x*sh))),d:q.reduce((s,p)=>s+p[2],0)/q.length,layer:opt.layer||2})};
+  const colH=hex(S.key.h),colB=hex(S.key.b),colS=hex(S.key.s);
+  const sColor=(r,layer)=>parts?(r<=a?colB:colH):ramp((lame(c,r)[fld==='hoop'?0:1]-lo)/((hi-lo)||1));
+  const N=72,cut=S.quarter,inCut=th=>cut&&th>=0&&th<Math.PI/2-1e-6;
+  const pt=(r,th,y)=>[e+r*Math.cos(th),y,cz0+r*Math.sin(th)];
+  // layer 1: the plate body
+  const bx=[[0,0,0],[Lx,0,0],[Lx,0,Wd],[0,0,Wd]],top=bx.map(p=>[p[0],t,p[2]]);
+  add(bx.slice().reverse(),colS.map(x=>x*.8),{layer:1});for(let i=0;i<4;i++)add([bx[i],bx[(i+1)%4],top[(i+1)%4],top[i]],colS.map(x=>x*.9),{layer:1});add(top,colH.map(x=>x*.78),{layer:1});
+  if(cut){const sec=[];for(let k=0;k<=18;k++)sec.push(pt(Rc,k/18*Math.PI/2,t));add([[e,t,cz0],...sec],[16,14,12],{layer:1})}
+  add(Array.from({length:N},(_,i)=>pt(ri,i/N*2*Math.PI,t)),[16,14,12],{layer:1});
+  for(let j=0;j<N;j++){const t0=j/N*2*Math.PI,t1=(j+1)/N*2*Math.PI,tm=(t0+t1)/2;if(inCut(tm))continue;
+    const ring=(r0,r1,k)=>{for(let i=0;i<k;i++){const ra=r0+(r1-r0)*i/k,rb=r0+(r1-r0)*(i+1)/k;add([pt(ra,t0,t),pt(rb,t0,t),pt(rb,t1,t),pt(ra,t1,t)],sColor((ra+rb)/2))}};
+    ring(ri,a,3);ring(a,Rc,9);
+    add([pt(ri,t0,0),pt(ri,t1,0),pt(ri,t1,t),pt(ri,t0,t)],sColor(ri));}
+  if(cut){for(const th of[0,Math.PI/2]){const k=16;for(let i=0;i<k;i++){const ra=ri+(Rc-ri)*i/k,rb=ri+(Rc-ri)*(i+1)/k;add([pt(ra,th,0),pt(rb,th,0),pt(rb,th,t),pt(ra,th,t)],sColor((ra+rb)/2))}}
+    for(let j=0;j<18;j++){const t0=j/18*Math.PI/2,t1=(j+1)/18*Math.PI/2;add([pt(ri,t0,0),pt(Rc,t0,0),pt(Rc,t1,0),pt(ri,t1,0)],colS.map(x=>x*.7))}}
+  if(S.type==='flanged'){const rf=v.flOd/2,ft=v.flThk;for(let j=0;j<N;j++){const t0=j/N*2*Math.PI,t1=(j+1)/N*2*Math.PI;if(inCut((t0+t1)/2))continue;add([pt(ri,t0,t+ft),pt(rf,t0,t+ft),pt(rf,t1,t+ft),pt(ri,t1,t+ft)],colB);add([pt(rf,t0,t),pt(rf,t1,t),pt(rf,t1,t+ft),pt(rf,t0,t+ft)],colB.map(x=>x*.85))}}
+  P.sort((p,q)=>p.layer-q.layer||q.d-p.d);
+  const cxs=W/2+cam.px,cys=H/2+cam.py+14;
+  for(const p of P){ctx.beginPath();p.q.forEach((u,i)=>{const X=cxs+u[0]*sc,Y=cys-u[1]*sc;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y)});ctx.closePath();ctx.fillStyle=`rgb(${p.col})`;ctx.fill();
+    if(S.mesh&&p.layer===2){ctx.strokeStyle='rgba(255,255,255,.28)';ctx.lineWidth=.6;ctx.stroke()}else{ctx.strokeStyle=`rgb(${p.col})`;ctx.lineWidth=.5;ctx.stroke()}}
+  // legend
+  const lg=$('#vlegend');
+  if(parts)lg.innerHTML=`<b>Parts</b><div class="key">${[['Housing','h'],['Support','s'],['Load','l'],['Bushing','b']].map(([n,k])=>`<label><input type="color" data-key="${k}" value="${S.key[k]}">${n}</label>`).join('')}</div><button class="ghost" data-act="keyreset" style="padding:2px 0">Reset colours</button>`;
+  else{const stops=[0,.33,.66,1].map(x=>`rgb(${ramp(x)}) ${x*100}%`).join(',');lg.innerHTML=`<b>${fld==='hoop'?'Hoop stress':'Radial stress'}</b> <span class="sub">psi</span><div class="gb" style="background:linear-gradient(90deg,${stops})"></div><div class="row2"><span>${g0(lo)}</span><span>${g0(hi)}</span></div>`}
+  $('#vstat').className='glass vstat '+(c.fail.length?'warn':'ok');$('#vstat').innerHTML='<span class="vk">'+(c.fail.length?`REVIEW · ${c.fail.length} check failing`:'PASS')+`</span> <span class="sub">· governing ${esc(c.gov[0])} MS ${msTxt(c.gov[1])} · ${S.quarter?'three-quarter section':'whole joint'}</span>`;
+}
+function dimH(x1,x2,y,txt,up){return `<g class="dim"><line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/><line x1="${x1}" y1="${y-4}" x2="${x1}" y2="${y+4}"/><line x1="${x2}" y1="${y-4}" x2="${x2}" y2="${y+4}"/><text x="${(x1+x2)/2}" y="${y+(up?-5:13)}" text-anchor="middle">${txt}</text></g>`}
+const hatch=`<defs><pattern id="hh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--muted)" stroke-width="1" opacity=".7"/></pattern><pattern id="hb" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--accent)" stroke-width="1.2" opacity=".9"/></pattern></defs>`;
+function drawAxial(){
+  const el=$('#svgAxial'),W=el.clientWidth||520,H=el.clientHeight||300;el.setAttribute('viewBox',`0 0 ${W} ${H}`);const v=S.v,c=S.c,a=c.a,ri=c.ri,t=v.len,e=v.edge,Lx=e+Math.max(e*1.5,.8),fl=S.type==='flanged'?v.flThk:0,sc=Math.min((W-120)/Lx,(H-104)/(t+fl)),X=x=>34+x*sc,y0=H-40,Y=y=>y0-y*sc;
+  const R=(x1,x2,fill)=>`<rect x="${X(x1)}" y="${Y(t)}" width="${(x2-x1)*sc}" height="${t*sc}" fill="var(--soft)" stroke="var(--dim)"/><rect x="${X(x1)}" y="${Y(t)}" width="${(x2-x1)*sc}" height="${t*sc}" fill="url(#${fill})" stroke="none"/>`;
+  const top=Y(t+fl);
+  $('#svgAxial').innerHTML=hatch+R(0,e-a,'hh')+R(e+a,Lx,'hh')+R(e-a,e-ri,'hb')+R(e+ri,e+a,'hb')
+   +(fl?`<rect x="${X(e-v.flOd/2)}" y="${Y(t+fl)}" width="${(v.flOd/2-ri)*sc}" height="${fl*sc}" fill="url(#hb)" stroke="var(--dim)"/><rect x="${X(e+ri)}" y="${Y(t+fl)}" width="${(v.flOd/2-ri)*sc}" height="${fl*sc}" fill="url(#hb)" stroke="var(--dim)"/>`:'')
+   +`<line x1="${X(e)}" y1="${top-8}" x2="${X(e)}" y2="${Y(0)+12}" stroke="var(--accent)" stroke-dasharray="8 3 2 3"/>`
+   +dimH(X(e-ri),X(e+ri),top-10,f(v.id)+' ID',1)+dimH(X(e-a),X(e+a),top-28,f(v.bore)+' bore',1)+dimH(X(0),X(e),Y(0)+18,'e '+f(e,3))
+   +`<g class="dim"><line x1="${X(Lx)+10}" y1="${Y(t)}" x2="${X(Lx)+10}" y2="${Y(0)}"/><line x1="${X(Lx)+6}" y1="${Y(t)}" x2="${X(Lx)+14}" y2="${Y(t)}"/><line x1="${X(Lx)+6}" y1="${Y(0)}" x2="${X(Lx)+14}" y2="${Y(0)}"/><text x="${X(Lx)+18}" y="${(Y(t)+Y(0))/2+4}">t ${f(t,3)}</text></g>`
+   +`<text x="${X(0)-8}" y="${Y(t/2)}" text-anchor="middle" transform="rotate(-90 ${X(0)-8} ${Y(t/2)})" font-style="italic">free edge</text>`
+   +`<text x="${X(e+a)+8}" y="${Y(0)+18}" fill="var(--accent)">fit ${f(v.interf)} in</text>`+(fl?`<text x="${X(e+v.flOd/2)+6}" y="${Y(t+fl/2)}">flange ${f(v.flOd,3)} x ${f(fl,3)}</text>`:'');
+}
+function drawCross(){
+  const el=$('#svgCross'),W=el.clientWidth||520,H=el.clientHeight||300;el.setAttribute('viewBox',`0 0 ${W} ${H}`);const v=S.v,c=S.c,a=c.a,ri=c.ri,e=v.edge,Lx=e+Math.max(e*1.5,.8),Wd=v.width,sc=Math.min((W-130)/Lx,(H-96)/Wd),X=x=>34+x*sc,Y=y=>20+y*sc,cy=Wd/2,cx=X(e),cyp=Y(cy),ar=a*sc;
+  // The pin load acts through the bushing centre: the arrow starts on the centre mark and points at the free edge, on the plate's mid line.
+  const tipX=X(0)+3,lab=(cx-ar)-tipX>78;
+  $('#svgCross').innerHTML=hatch+`<rect x="${X(0)}" y="${Y(0)}" width="${Lx*sc}" height="${Wd*sc}" fill="var(--soft)" stroke="var(--dim)"/><rect x="${X(0)}" y="${Y(0)}" width="${Lx*sc}" height="${Wd*sc}" fill="url(#hh)"/>
+   <circle cx="${cx}" cy="${cyp}" r="${ar}" fill="var(--panel)" stroke="var(--dim)"/><circle cx="${cx}" cy="${cyp}" r="${ar}" fill="url(#hb)" stroke="var(--dim)"/><circle cx="${cx}" cy="${cyp}" r="${ri*sc}" fill="var(--view)" stroke="var(--dim)"/>
+   <line x1="${cx}" y1="${cyp-ar-10}" x2="${cx}" y2="${cyp+ar+10}" stroke="var(--accent)" stroke-dasharray="8 3 2 3"/>
+   <g class="load"><line x1="${cx}" y1="${cyp}" x2="${tipX+9}" y2="${cyp}" stroke-width="2.4"/><path d="M${tipX} ${cyp} l11 -6 v12z" stroke="none"/><circle cx="${cx}" cy="${cyp}" r="2.8" stroke="none"/></g>
+   <text class="load" x="${lab?(tipX+cx-ar)/2:cx}" y="${lab?cyp-8:cyp-ar-16}" text-anchor="middle">P ${g0(v.load)} lbf</text>
+   ${dimH(X(0),X(e),Y(Wd)+20,'e '+f(e,3))}<g class="dim"><line x1="${X(Lx)+10}" y1="${Y(0)}" x2="${X(Lx)+10}" y2="${Y(Wd)}"/><line x1="${X(Lx)+6}" y1="${Y(0)}" x2="${X(Lx)+14}" y2="${Y(0)}"/><line x1="${X(Lx)+6}" y1="${Y(Wd)}" x2="${X(Lx)+14}" y2="${Y(Wd)}"/><text x="${X(Lx)+18}" y="${cyp+4}">W ${f(Wd,3)}</text></g>
+   <text x="${X(0)-8}" y="${cyp}" text-anchor="middle" transform="rotate(-90 ${X(0)-8} ${cyp})" font-style="italic">free edge</text>
+   <text x="${X(Lx)}" y="${Y(Wd)+46}" text-anchor="end">Ø${f(v.bore)} bore · Ø${f(v.id)} ID</text>`;
+}
+function drawPlot(){
+  const c=S.c,n=60,r0=c.ri,r1=c.b,pts=[],PW=Math.max(360,$('#plotBody').clientWidth-28),XR=PW-70;$('#svgPlot').setAttribute('viewBox',`0 0 ${PW} 178`);for(let i=0;i<=n;i++){const r=r0+(r1-r0)*i/n,s=lame(c,r);pts.push([r,s[0],s[1]])}
+  const ys=pts.flatMap(p=>[p[1],p[2]]),lo=Math.min(...ys,0)*1.1,hi=Math.max(...ys,0)*1.1,X=r=>46+(r-r0)/(r1-r0)*XR,Y=y=>150-(y-lo)/(hi-lo)*128;
+  const path=i=>pts.map((p,k)=>(k?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[i]).toFixed(1)).join('');
+  $('#svgPlot').innerHTML=`<rect x="${X(r0)}" y="14" width="${X(c.a)-X(r0)}" height="140" fill="var(--accent)" opacity=".08"/><rect x="${X(c.a)}" y="14" width="${X(r1)-X(c.a)}" height="140" fill="var(--muted)" opacity=".07"/>
+   <text x="${X(r0)+6}" y="26">Bushing</text><text x="${X(c.a)+6}" y="26">Housing to equivalent OD</text>
+   <line x1="46" y1="${Y(0)}" x2="${46+XR}" y2="${Y(0)}" stroke="var(--line)"/><path d="${path(1)}" fill="none" stroke="var(--accent)" stroke-width="2.2"/><path d="${path(2)}" fill="none" stroke="var(--info)" stroke-width="2" stroke-dasharray="6 4"/>
+   <circle cx="${X(c.a)}" cy="${Y(lame(c,c.a+1e-6)[0])}" r="4" fill="var(--accent)"/><text x="${X(c.a)+8}" y="${Y(lame(c,c.a+1e-6)[0])-6}">${g0(lame(c,c.a+1e-6)[0])} psi</text>
+   <text x="6" y="14">psi</text><text x="46" y="170">r = ${f(r0,3)} in</text><text x="${46+XR}" y="170" text-anchor="end">r = ${f(r1,3)} in</text><text x="${46+XR/2}" y="170" text-anchor="middle">r (in)</text>
+   <text x="${46+XR-6}" y="44" text-anchor="end" fill="var(--accent)">σθ hoop</text><text x="${46+XR-6}" y="58" text-anchor="end" fill="var(--info)">σr radial (dashed)</text>`;
+}
+function renderViews(){
+  const vw=$('#views');vw.className='views '+(S.view==='split'?'split':'one');
+  $('#v3d').hidden=!(S.view==='split'||S.view==='3d');$('#skAxial').hidden=!(S.view==='split'||S.view==='axial');$('#skCross').hidden=!(S.view==='split'||S.view==='cross');
+  $$('#viewSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===S.view));$$('#fieldSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.field===S.field));
+  $('#quarter').checked=S.quarter;$('#mesh').checked=S.mesh;
+  $('#vlegend').hidden=$('#vstat').hidden=$('#vfoot').hidden=$('#v3d').hidden;
+  draw3d();drawAxial();drawCross();if(!$('#plotBody').hidden)drawPlot();
+}
+function render(){
+  S.c=calc();renderHeader();renderHero();renderInputs();renderResults();renderFixes();renderCross();renderViews();renderStatus();
+  $('#recov').hidden=!S.recov;
+  $$('[data-rtab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.rtab===S.rtab));['results','fixes','cross'].forEach(k=>$('#tab-'+k).hidden=k!==S.rtab);
+  $$('#menu [data-act="canceledge"]').forEach(b=>b.disabled=S.edge!=='run');$$('#menu [data-act="cancelfe"]').forEach(b=>b.disabled=S.fe!=='run');$$('#menu [data-act="fixes"]').forEach(b=>b.disabled=!S.c.fail.length);
+}
+/* ---- dialogs ---- */
+const REAMERS=[['3/8',.375,'+0.0005/-0.0000','Preferred'],['25/64',.3906,'+0.0005/-0.0000',''],['0.4000',.4,'+0.0005/-0.0000','Preferred, shipped'],['27/64',.4219,'+0.0005/-0.0000',''],['7/16',.4375,'+0.0005/-0.0000','Preferred'],['29/64',.4531,'+0.0005/-0.0000',''],['15/32',.4688,'+0.0005/-0.0000',''],['31/64',.4844,'+0.0005/-0.0000',''],['1/2',.5,'+0.0005/-0.0000','Preferred'],['33/64',.5156,'+0.0005/-0.0000',''],['17/32',.5313,'+0.0005/-0.0000',''],['35/64',.5469,'+0.0005/-0.0000',''],['9/16',.5625,'+0.0005/-0.0000','Preferred'],['37/64',.5781,'+0.0005/-0.0000',''],['19/32',.5938,'+0.0005/-0.0000','']];
+const IDS=[['#10 drill',.1935],['3/16',.1875],['1/4 drill',.25],['5/16 drill',.3125],['3/8 drill',.375],['saved: lug pin',.3755],['7/16 drill',.4375]];
+const MATS=[['7075-T73 plate','E 10,300 ksi, Fy 61 ksi'],['7075-T6 plate','E 10,400 ksi, Fy 70 ksi'],['2024-T351 plate','E 10,600 ksi, Fy 44 ksi'],['6061-T6 plate','E 10,000 ksi, Fy 35 ksi'],['C63000 bronze','E 15,000 ksi, Fy 50 ksi'],['C17200 Be-Cu','E 18,500 ksi, Fy 140 ksi'],['17-4PH H1025','E 28,500 ksi, Fy 145 ksi'],['Ti-6Al-4V annealed','E 16,000 ksi, Fy 128 ksi']];
+const FRIC=[[.05,'Lubricated steel on steel','Wet assembly, light oil'],[.15,'Dry bronze on aluminium','Typical press-fit assembly'],[.2,'Dry steel on steel',''],[.3,'Dry steel on aluminium, as machined','Higher scatter'],[.4,'Rough, unlubricated','Use with care']];
+let pk=null;
+function openPicker(k){pk=k;$('#pkQ').value='';$('#pkTitle').textContent=PICK[k]||'Bore diameter';$('#pickDlg').dataset.f={bore:'C1',id:'C2',hmat:'C3',bmat:'C3',fric:'C4'}[k];$('#pkTag').textContent={bore:'reamer',id:'drill or saved',hmat:'material',bmat:'material',fric:'typical'}[k];renderPicker();$('#pickDlg').showModal()}
+function renderPicker(){
+  const q=$('#pkQ').value.trim().toLowerCase(),v=S.v;let items=[],extra='';
+  if(pk==='bore')items=REAMERS.filter(r=>!q||(r[0]+r[1]).toLowerCase().includes(q)).map(r=>({l:`${r[0]}  ${f(r[1])} in`,d:`${r[2]}  ${r[3]}`,cur:Math.abs(r[1]-v.bore)<1e-9,pick:()=>edit(()=>{v.bore=r[1]},`Bore ${f(r[1])} in selected.`)}));
+  if(pk==='id')items=IDS.filter(r=>!q||(r[0]+r[1]).toLowerCase().includes(q)).map(r=>({l:`${r[0]}  ${f(r[1])} in`,d:'',cur:Math.abs(r[1]-v.id)<1e-9,pick:()=>edit(()=>{v.id=r[1]})}));
+  if(pk==='hmat'||pk==='bmat')items=MATS.filter(r=>!q||r[0].toLowerCase().includes(q)).map(r=>({l:r[0],d:r[1],cur:S[pk]===r[0],pick:()=>edit(()=>{S[pk]=r[0]})}));
+  if(pk==='fric')items=FRIC.filter(r=>!q||r[1].toLowerCase().includes(q)).map(r=>({l:`${f(r[0],2)}  ${r[1]}`,d:r[2],cur:Math.abs(r[0]-v.fric)<1e-9,pick:()=>edit(()=>{v.fric=r[0]})}));
+  const typ=pk==='bore'||pk==='id'||pk==='fric';
+  $('#pkList').innerHTML=items.map((it,i)=>`<div class="ch ${it.cur?'cur':''}" data-pi="${i}"><span>${esc(it.l)}<small>${esc(it.d)}</small></span>${it.cur?'<span class="t">current</span>':''}</div>`).join('')
+   +(typ?`<div class="ch" data-type="1"><span>Type a value<small>${pk==='bore'?'a bore that is not a catalog size':pk==='id'?'an ID that is not a listed size':'a coefficient that is not listed'}</small></span></div>`:'')
+   +(pk!=='fric'?`<div class="ch" data-manage="1"><span>Manage library<small>add, edit, import and export saved entries</small></span></div>`:'');
+  $('#pkMore').textContent=items.length>12?`${items.length-12} more: type to narrow the list.`:'';pk_items=items;
+}
+let pk_items=[];
+let lib={mode:'list',kind:'Reamer library'};
+const LIBF={ 'Reamer library':['Size label','Nominal (in)','Tool tolerance + (in)','Tool tolerance - (in)','Notes'],'Material library':['Name','E (ksi)','Fty (ksi)','Fbru, e/D 2 (ksi)','Fbru, e/D 1.5 (ksi, 0 = none)','Fsu (ksi)','Ftu (ksi)','Poisson ratio','CTE (uin/in/F)'],'Bushing ID library':['Label','ID (in)']};
+function openLib(mode){lib.mode=mode;renderLib();if(!$('#libDlg').open)$('#libDlg').showModal()}
+function renderLib(){
+  const b=$('#libBody'),ft=$('#libFoot'),k=lib.kind;$('#libTitle').textContent=lib.mode==='conflict'?k+': import conflict':lib.mode==='form'?'New entry':k;$('#libTag').textContent=lib.mode==='conflict'?'import':lib.mode==='form'?'saved':'saved';
+  if(lib.mode==='list'){b.innerHTML=`<input placeholder="Search" style="width:100%"><div class="pk"><div class="list">${REAMERS.slice(0,6).map((r,i)=>`<div class="ch ${r[3].includes('Preferred')?'cur':''}" data-libedit="${i}"><span>${r[0]}<small>${r[1]} in · ${r[2]}${i%3===2?' · shipped':' · saved'}</small></span>${r[3].includes('Preferred')?'<span class="t">Preferred</span>':''}</div>`).join('')}<div class="ch" data-libnew="1"><span>Add an entry</span></div></div></div>
+    <div class="fgrid"><label>Import file</label><input placeholder="/path/to/reamers.json" id="impPath"></div><div class="row"><button data-libimp="1">Import <span class="sm">adds new entries; asks on a conflict</span></button><button>Export <span class="sm">~/GSToolbench/reamers-export.json</span></button></div>
+    <p class="sm">A material the case uses cannot be deleted; shipped reamers are read-only except their Preferred tag. File format and duplicate pruning stay in the library module.</p>`;ft.innerHTML='<button class="primary" data-close>Close</button>'}
+  if(lib.mode==='form'){$('#libDlg').dataset.f='C6';b.innerHTML=`<div class="fgrid">${LIBF[k].map(l=>`<label>${l}</label><input>`).join('')}<label>Preferred</label><label><input type="checkbox"> tag as preferred</label></div><p class="sm" style="color:var(--warn)">Nominal: enter a positive diameter.</p>`;ft.innerHTML='<button class="stop" style="background:var(--err);color:#2a0807;border-color:transparent;margin-right:auto">Delete this entry</button><button data-libback="1">Back</button><button class="primary" data-libback="1">Save</button>'}
+  if(lib.mode==='conflict'){b.innerHTML=`<p>“7/16” already exists with different values (saved 0.4375 +0.0005/-0.0000, file 0.4375 +0.0003/-0.0001).</p>`;ft.innerHTML=['Keep saved','Overwrite','Keep saved, all remaining','Overwrite, all remaining'].map(x=>`<button data-libback="1">${x}</button>`).join('')+'<button data-libback="1">Back</button>'}
+}
+/* ---- actions ---- */
+function toast(t){S.status=t;renderStatus()}
+function act(a){
+  const v=S.v;
+  switch(a){
+   case'undo':if(S.undo.length){S.redo.push(snap());restore(S.undo.pop());S.dirty=true;render()}break;
+   case'redo':if(S.redo.length){S.undo.push(snap());restore(S.redo.pop());S.dirty=true;render()}break;
+   case'save':if(S.status==='conflict'){toast('Save conflict: file changed externally; reopen before saving.');break}S.dirty=false;S.status='Saved /Users/you/bushing-case.json.';render();break;
+   case'export':S.status='Report written to /Users/you/bushing-case.report.txt.';render();break;
+   case'send':if(S.status==='nofe'){toast('Cannot send to the FEA Workbench: no FE model for these inputs.');break}$('#sendDlg').showModal();break;
+   case'why':S.why=!S.why;render();break;
+   case'fixes':S.rtab='fixes';S.fixKind=S.c.fail[0]||null;S.selFix=0;render();break;
+   case'allfixes':S.fixKind=null;S.selFix=0;render();break;
+   case'adv':S.adv=!S.adv;S.advTouched=1;render();break;
+   case'quarter':S.quarter=!S.quarter;render();break;
+   case'resetview':cam={yaw:-.62,pitch:.62,zoom:1,px:0,py:0};render();break;
+   case'edge':case'edgefe':if(S.edge==='run')break;S.edge='run';S.edgeT=0;S.edgeFE=a==='edgefe';S.rtab='cross';render();break;
+   case'canceledge':S.edge='none';S.status='';render();break;
+   case'quickfe':if(S.fe==='run')break;S.fe='run';S.feT=0;S.rtab='cross';render();break;
+   case'cancelfe':S.fe='none';S.status='';render();break;
+   case'restore':case'restore2':S.recov=a==='restore2';if(a==='restore'){S.recov=false;S.status='Recovered the unsaved edits.'}render();break;
+   case'keyreset':S.key={h:'#8a97ad',s:'#5d6c85',l:'#e0614a',b:'#e0a14a'};render();break;
+  }
+}
+setInterval(()=>{let ch=false;if(S.edge==='run'){S.edgeT+=.5;ch=true;if(S.edgeT>=3.5){S.edge='current';S.status='';}}
+  if(S.fe==='run'){S.feT+=.5;ch=true;if(S.feT>=4){S.fe='current';S.status=''}}if(ch)render()},500);
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button,[data-opt],[data-pi],[data-gofix],.optrow,.ch,.step,.irow,[data-rtab],summary,#plotHead');if(!t){$('#menu').hidden=true;return}
+  if(!e.target.closest('.menuwrap'))$('#menu').hidden=true;
+  if(t.id==='menuBtn'){$('#menu').hidden=!$('#menu').hidden;return}
+  if(t.dataset.close!==undefined||t.hasAttribute('data-close')){t.closest('dialog').close();return}
+  if(t.dataset.libback){lib.mode='list';renderLib();return}
+  if(t.dataset.libedit!==undefined){lib.mode='form';renderLib();return}
+  if(t.dataset.libnew){lib.mode='form';renderLib();return}
+  if(t.dataset.libimp){lib.mode='conflict';renderLib();return}
+  if(t.dataset.act){$('#menu').hidden=true;act(t.dataset.act);return}
+  if(t.dataset.open){const [k,m]=t.dataset.open.split(':');$('#mock').open=false;if(k==='picker')openPicker(m);else if(k==='lib')openLib(m);else act('send');return}
+  if(t.dataset.view){S.view=t.dataset.view;$('#menu').hidden=true;render();return}
+  if(t.dataset.field){S.field=t.dataset.field;$('#menu').hidden=true;render();return}
+  if(t.dataset.rtab){S.rtab=t.dataset.rtab;render();return}
+  if(t.dataset.keep){S.keeps[t.dataset.keep]=!S.keeps[t.dataset.keep];S.dirty=true;render();return}
+  if(t.dataset.apply!==undefined){const o=fixes(S.c).find(x=>x.i==+t.dataset.apply);if(o&&o.apply){edit(()=>{o.apply();S.rtab='results'},'Applied: '+o.sum);S.applied=o.sum;S.selFix=0;render()}return}
+  if(t.dataset.opt!==undefined){S.selFix=+t.dataset.opt;renderFixes();return}
+  if(t.hasAttribute('data-gofix')){S.rtab='fixes';render();return}
+  if(t.dataset.go){const m={inputs:'#leftPane',verdict:'#hero',cross:null}[t.dataset.go];if(t.dataset.go==='cross'){S.rtab='cross';render()}else $(m).scrollIntoView({behavior:'smooth',block:'nearest'});$$('.step').forEach(s=>s.classList.toggle('on',s===t));return}
+  if(t.dataset.pi!==undefined){pk_items[+t.dataset.pi].pick();$('#pickDlg').close();return}
+  if(t.dataset.type){const k=pk,id={bore:'bore',id:'id',fric:'fric'}[k];$('#pickDlg').close();setTimeout(()=>{const i=$('#in-'+id);i.readOnly=false;i.focus();i.select()},0);return}
+  if(t.dataset.manage){lib.kind=pk==='id'?'Bushing ID library':pk==='bore'?'Reamer library':'Material library';$('#pickDlg').close();openLib('list');return}
+  if(t.dataset.send){S.sendMode=t.dataset.send;$$('[data-send]').forEach(x=>x.classList.toggle('on',x.dataset.send===S.sendMode));$('#sendNote').textContent=S.sendMode==='3d'?'Solve time for the 3D solid is about a minute; the FE solve is run by hand in the FEA Workbench.':'Solve time for this joint is about 4 s.';return}
+  if(t.id==='sendGo'){$('#sendDlg').close();S.dirty=false;S.status='Sent to the FEA Workbench; the case was saved first. Opening bushing-case.fea.json.';S.link='on';render();return}
+  if(t.id==='optBtn'){$('#optDlg').showModal();return}if(t.id==='helpBtn'){$('#helpDlg').showModal();return}
+  if(t.id==='theme'){const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark';render();return}
+  if(t.id==='plotHead'||t.id==='plotToggle'){const b=$('#plotBody');b.hidden=!b.hidden;if(!b.hidden)drawPlot();$('#plotToggle').textContent=b.hidden?'Expand':'Collapse';$('#plotToggle').setAttribute('aria-expanded',!b.hidden);return}
+  if(t.id==='edgeTab'){$('#rightPane').classList.toggle('open');return}if(t.id==='leftTab'){$('#leftPane').classList.toggle('open');return}
+  const sg=e.target.closest('[data-seg] button');
+  if(sg){const id=sg.parentElement.dataset.seg,val=sg.dataset.v;
+    if(id==='fit')edit(()=>{S.fit=val+' Fit'},'');else if(id==='tolmode')edit(()=>{S.tolmode=val.startsWith('Nominal')?'pm':'mm'});else if(id==='endc')edit(()=>{S.endc=val});
+    else if(id==='type')edit(()=>{S.type={Straight:'straight',Flanged:'flanged','Countersink (OD)':'cs'}[val];$('#mType').value=S.type});else if(id==='idtype')edit(()=>{S.idtype=val==='Straight'?'straight':'cs'});else if(id==='thermal')edit(()=>{S.thermal=val==='Enabled'});return}
+  const ir=e.target.closest('.vbox.pick');if(ir){const id=ir.querySelector('input').dataset.id;openPicker(id);return}
+});
+document.addEventListener('change',e=>{const s=e.target;
+  if(s.dataset.sel){edit(()=>{S[s.dataset.sel]=s.value});return}
+  if(s.dataset.key){S.key[s.dataset.key]=s.value;draw3d();return}
+  if(s.id==='quarter'){S.quarter=s.checked;render();return}if(s.id==='mesh'){S.mesh=s.checked;render();return}
+  if(s.dataset.cv){const x=parseFloat(s.value);if(isNaN(x)||x<0||x>100){S.status='Uncertainty not changed: Enter a number between 0 and 100 percent';s.value=S.cv[s.dataset.cv]}else{S.cv[s.dataset.cv]=x;S.status='Uncertainty changed; edge check reruns after 400 ms. Settings last this session only.';if(S.edge==='current')S.edge='stale'}render();return}
+});
+/* typed values: Enter applies, Esc cancels, nothing else touches the model */
+document.addEventListener('focusin',e=>{const i=e.target.closest('#secs input[data-id]');if(i&&!i.readOnly){S.edit=i.dataset.id;i.dataset.old=i.value;i.closest('.irow').classList.add('editing');i.select()}});
+document.addEventListener('keydown',e=>{
+  const i=e.target.closest&&e.target.closest('#secs input[data-id]');
+  if(i&&!i.readOnly){
+    if(e.key==='Escape'){i.value=i.dataset.old;i.blur();S.edit=null;e.stopPropagation();renderInputs();return}
+    if(e.key==='Enter'){commit(i);return}
+    if(e.key.length===1&&!e.metaKey&&!e.ctrlKey&&!/[0-9.\-+eE\/, ±]/.test(e.key))e.preventDefault();return}
+  if(e.target.matches&&e.target.matches('input,select,textarea'))return;
+  const mod=e.metaKey||e.ctrlKey;
+  if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();act('save')}
+  else if(mod&&e.key.toLowerCase()==='z'){e.preventDefault();act(e.shiftKey?'redo':'undo')}
+  else if(e.ctrlKey&&e.key.toLowerCase()==='y'){e.preventDefault();act('redo')}
+  else if(mod&&e.key==='Enter'){e.preventDefault();act('quickfe')}
+  else if(e.key==='Escape'&&S.edge==='run')act('canceledge');
+  else if(e.key.toLowerCase()==='m'&&!mod){S.mesh=!S.mesh;render()}
+});
+document.addEventListener('focusout',e=>{const i=e.target.closest&&e.target.closest('#secs input[data-id]');if(i&&!i.readOnly&&S.edit===i.dataset.id){setTimeout(()=>{if(document.activeElement!==i&&S.edit===i.dataset.id){S.edit=null;i.value=i.dataset.old;renderInputs()}},120)}});
+const KEYMAP={bore:'bore',id:'id',interf:'interf',len:'len',width:'width',edge:'edge',fric:'fric',dT:'dT',load:'load',flOd:'flOd',flThk:'flThk',wallS:'wallS',angle:'angle',wallN:'wallN',csDia:'csDia',csDepth:'csDepth',csAngle:'csAngle',ecsDia:'ecsDia',ecsDepth:'ecsDepth',ecsAngle:'ecsAngle',hT:'hT',bT:'bT'};
+const TOLK={tbore:'bore',tinterf:'interf',csDiat:'csDia',csDeptht:'csDepth',csAnglet:'csAngle',ecsDiat:'ecsDia',ecsDeptht:'ecsDepth',ecsAnglet:'ecsAngle'};
+function commit(i){const id=i.dataset.id,txt=i.value.trim();S.edit=null;
+  if(TOLK[id]){if(!/^[0-9+\-\/. ,±]+$|^\+\/-/.test(txt)){S.status='Tolerance not changed: cannot read "'+txt+'".';i.value=i.dataset.old;i.blur();render();return}edit(()=>{S.tol[TOLK[id]]=txt});i.blur();return}
+  const n=parseFloat(txt.replace(/,/g,''));
+  if(!isFinite(n)){S.status=`${i.closest('.irow').querySelector('label').textContent} not changed: "${txt}" is not a number.`;i.value=i.dataset.old;i.blur();renderStatus();return}
+  const k=KEYMAP[id];if(n===S.v[k]){i.blur();renderInputs();return} // a typed value equal to the current one is not an edit
+  edit(()=>{S.v[k]=n});i.blur()}
+/* mockup controls */
+const bind=(id,fn)=>$(id).addEventListener('change',e=>{fn(e.target.value);render()});
+bind('#mVerdict',x=>{S.v.edge=x==='pass'?0.78:0.625;S.v.interf=0.0015;S.undo=[];S.selFix=0;if(x==='pass')S.rtab='results';else S.rtab='fixes'});
+bind('#mEdge',x=>{S.edge=x;S.edgeT=0});bind('#mFe',x=>{S.fe=x==='na'?'none':x;S.feT=0;S.feNa=x==='na'});bind('#mCase',x=>S.cs=x);bind('#mType',x=>{S.type=x;});bind('#mLink',x=>S.link=x);bind('#mStatus',x=>S.status=x);bind('#mDirty',x=>S.dirty=x==='1');bind('#mEmpty',x=>S.empty=x==='1');
+/* orbit */
+(()=>{const cv=$('#gl3d');let d=null;cv.addEventListener('pointerdown',e=>{d={x:e.clientX,y:e.clientY,s:e.shiftKey};cv.setPointerCapture(e.pointerId)});
+  cv.addEventListener('pointermove',e=>{if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;d.x=e.clientX;d.y=e.clientY;if(d.s){cam.px+=dx;cam.py+=dy}else{cam.yaw+=dx*.008;cam.pitch=Math.max(-1.4,Math.min(1.4,cam.pitch+dy*.008))}draw3d()});
+  cv.addEventListener('pointerup',()=>d=null);cv.addEventListener('wheel',e=>{e.preventDefault();cam.zoom=Math.max(.4,Math.min(4,cam.zoom*Math.exp(-e.deltaY*.0015)));draw3d()},{passive:false})})();
+addEventListener('resize',()=>draw3d());
+$('#pkQ').addEventListener('input',renderPicker);
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#rightPane,#edgeTab'))$('#rightPane').classList.remove('open');if(!e.target.closest('#leftPane,#leftTab'))$('#leftPane').classList.remove('open')});
+const q=new URLSearchParams(location.search);if(q.get('light'))document.documentElement.dataset.theme='light';
+if(q.get('s')==='pass'){$('#mVerdict').value='pass';S.v.edge=.78;S.rtab='results'}
+if(q.get('adv'))S.adv=true;if(q.get('edge')){S.edge=q.get('edge');$('#mEdge').value=S.edge}if(q.get('fe')){S.fe=q.get('fe');$('#mFe').value=S.fe}if(q.get('tab'))S.rtab=q.get('tab');if(q.get('view'))S.view=q.get('view');if(q.get('field'))S.field=q.get('field');if(q.get('why'))S.why=true;if(q.get('type')){S.type=q.get('type');$('#mType').value=S.type}if(q.get('cs')){S.cs=q.get('cs');$('#mCase').value=S.cs}if(q.get('link')){S.link='on';$('#mLink').value='on'}if(q.get('open'))setTimeout(()=>$(`[data-open="${q.get('open')}"]`).click(),50);
+S.c=calc();render();
+</script>
+</body>
+</html>
