@@ -45,3 +45,6 @@ marks}`, `snap {...document, g, status, title}`. Page -> program: `ready`, `act 
   `detail.scrollToLine`.
 - Set `#pvH`'s height before `scrollTop` on `#pvDoc`, or the browser clamps the scroll to 0 (the match was not scrolled
   into view on first paint in P1).
+- **Windows evidence:** `.github/workflows/search-html-windows.yml` builds `app-tui` release on hosted Windows and runs
+  `--gpu-search-html --selftest` in WebView2 (one job, installed runtime; pattern of `taper-surface-windows.yml`). Read its
+  log before changing an assertion: hosted-runner WebView2 differs from a desktop (animations, timing).
