@@ -1,6 +1,6 @@
 # ADR-026: The Search workbench stays a native egui page; the redesign restyles it
 
-Status: Accepted (owner, 2026-12-06: approved Search mockup B, `.audit/search-workbench-modern-mockup-b.html`, asked
+Status: Superseded by ADR-027 (2026-12-06). Was: Accepted (owner, 2026-12-06: approved Search mockup B, `.audit/search-workbench-modern-mockup-b.html`, asked
 that no existing Search feature be lost). Complements ADR-024 (workbenches are tabs of the dashboard window) and
 ADR-025 (the one HTML workbench is a process of its own).
 

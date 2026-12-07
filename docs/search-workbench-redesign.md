@@ -42,3 +42,13 @@ with `CancelIndex`.
 
 Unit and window-input tests in `editor/search/tests.rs`, `window/tests/search_materials.rs` and `feed.rs`; ignored
 snapshot test `search_snapshot` (idle dark / light / narrow, results, running with the capsule, cues, light).
+
+## HTML window (ADR-027, supersedes ADR-026), in progress
+
+Owner decision 2026-12-06: the native egui page did not look like mockup B, so Search moves to an HTML window like
+Taper Surface (`app-tui/src/search_host/`, `--gpu-search-html [folder]`; `docs/adr/ADR-027-search-html-window.md`). The
+`SearchSession`, `SearchAct` and `Document` stay the one backend; the page only draws snapshots. Phases: P1 shell,
+start page, Find / Search / Stop, folder, run capsule (done: the `--selftest` driver passes on macOS WebKit); P2 result
+feed, stats strip, facets, preview and minimap; P3 notices, insight card, popovers, Exclude row details, types modal,
+movable cards; P4 dashboard tile opens the window, the native page and parked tab go, docs rewritten. Until P4 the
+egui Search page above still works and is the reference for every feature.
