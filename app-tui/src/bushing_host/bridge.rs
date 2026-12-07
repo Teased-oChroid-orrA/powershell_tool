@@ -182,28 +182,28 @@ mod tests {
     fn typing_into_an_input_is_one_undoable_edit_and_changes_the_verdict() {
         let (mut b, _dir) = bridge();
         let s = snap(&mut b);
-        let edge = input(&s, "Edge distance");
-        assert_eq!(edge["value"], "0.625");
+        let edge = input(&s, "Edge Distance");
+        assert_eq!(edge["value"], "0.7500 in");
         b.handle(&json!({"op": "field", "g": s["g"], "i": edge["action"], "text": "1.2"}));
         let s2 = snap(&mut b);
-        assert_eq!(input(&s2, "Edge distance")["value"], "1.200");
+        assert_eq!(input(&s2, "Edge Distance")["value"], "1.2000 in");
         assert!(s2["chips"].as_array().unwrap().iter().any(|c| c["text"] == "PASS"), "{:?}", s2["chips"]);
         assert!(s2["title"].as_str().unwrap().ends_with(" *"), "the case is unsaved now");
         // Undo is in the actions and brings the old value back.
         let undo = s2["actions"].as_array().unwrap().iter().find(|e| e["label"] == "Undo").unwrap();
         assert_eq!(undo["enabled"], true);
         click(&mut b, &s2, &undo["action"]);
-        assert_eq!(input(&snap(&mut b), "Edge distance")["value"], "0.625");
+        assert_eq!(input(&snap(&mut b), "Edge Distance")["value"], "0.7500 in");
     }
 
     #[test]
     fn typing_into_the_bore_goes_to_the_number_and_does_not_open_the_picker() {
         let (mut b, _dir) = bridge();
         let s = snap(&mut b);
-        let bore = input(&s, "Bore diameter");
+        let bore = input(&s, "Bore Diameter");
         b.handle(&json!({"op": "field", "g": s["g"], "i": bore["action"], "text": "0.5100"}));
         let s2 = snap(&mut b);
-        assert_eq!(input(&s2, "Bore diameter")["value"], "0.5100");
+        assert_eq!(input(&s2, "Bore Diameter")["value"], "0.5100 in");
         assert!(s2["valueCard"].is_null(), "no picker opened");
     }
 
@@ -222,7 +222,7 @@ mod tests {
     fn clicking_the_bore_row_opens_the_picker_as_a_value_card_and_escape_closes_it() {
         let (mut b, _dir) = bridge();
         let s = snap(&mut b);
-        click(&mut b, &s, &input(&s, "Bore diameter")["action"]);
+        click(&mut b, &s, &input(&s, "Bore Diameter")["action"]);
         let s2 = snap(&mut b);
         assert!(!s2["valueCard"].is_null());
         assert!(s2["valueCard"]["rows"].as_array().unwrap().iter().any(|r| r["k"] == "choice"));
@@ -245,11 +245,11 @@ mod tests {
     fn the_action_tables_of_older_snapshots_still_answer() {
         let (mut b, _dir) = bridge();
         let old = snap(&mut b);
-        let bore_action = input(&old, "Edge distance")["action"].clone();
+        let bore_action = input(&old, "Edge Distance")["action"].clone();
         // The page edits twice from the same snapshot (the second message was sent before the host's reply arrived).
         b.handle(&json!({"op": "field", "g": old["g"], "i": bore_action, "text": "0.9"}));
         b.handle(&json!({"op": "field", "g": old["g"], "i": bore_action, "text": "1.1"}));
-        assert_eq!(input(&snap(&mut b), "Edge distance")["value"], "1.100");
+        assert_eq!(input(&snap(&mut b), "Edge Distance")["value"], "1.1000 in");
     }
 
     #[test]
