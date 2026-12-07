@@ -6,7 +6,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const host = (m) => window.ipc.postMessage(JSON.stringify(m));
-const ROW_H = 118, LINE_H = 19.2;
+const ROW_H = 120, LINE_H = 19.2;
 let snap = null, rows = [], text = { id: 0, content: null, marks: [] }, dark = true, selftest = false;
 const lastHtml = new Map();
 

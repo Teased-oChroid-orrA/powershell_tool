@@ -30,7 +30,7 @@ marks}`, `snap {...document, g, status, title}`. Page -> program: `ready`, `act 
   session's `RowsCache` deep-copy every row on each append (`Arc::make_mut`). Row changes are diffed on the keys.
 - **Set an input's value from a snapshot only when it is not focused**, else typing races the 100 ms echo.
 - **Do not rebuild DOM per snapshot.** `put()` in `app.js` skips unchanged HTML; the feed and the preview text are
-  virtualised (fixed card height 118 px, line height 19.2 px: keep them in step with `style.css`).
+  virtualised (fixed card height 120 px, line height 19.2 px: keep them in step with `style.css`).
 - **A disabled entry still takes the click** and shows its `reason` (the egui page did the same).
 - Palette colours are base variables only; derived ones (`--soft`, `--mark`, glow, primary gradient) are CSS
   `color-mix` of them, so themes and the circadian palette apply. Fixed colours are allowed only for the file-type

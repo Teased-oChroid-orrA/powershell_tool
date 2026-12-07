@@ -136,6 +136,7 @@ Per-toolbox nodes (read the one for the toolbox you are changing):
 | Plate Edge (window-only: pin near a free edge, allowables by failure mode, 2D and 3D FE) | `src/gpu_viewer/editor/plate_edge/AGENTS.md` |
 | Thread Workbench (window-only: Unified strength, tapped-hole elastic FE load sharing, insert evidence gates, damage comparison) | `src/gpu_viewer/editor/thread_workbench.rs`; mechanics in `fastened-joint-solver/src/{thread_capability,thread_hybrid}.rs`; evidence in `docs/thread-workbench.md` |
 | Taper Surface (window-only, HTML page in a system web view, always its own process: `--gpu-taper`) | `src/taper_host/` (window, files, WebView2 runtime choice); solver and page `taper-surface/AGENTS.md` |
+| Search (HTML window, P1-P3 of ADR-027, `--gpu-search-html`; replaces the native page in P4) | `src/search_host/` (host pattern as Taper's; one `SearchSession`, the page draws `Document` snapshots; node `src/search_host/AGENTS.md`) |
 | Bushing Workbench model (window-only) | `src/toolboxes/bushing/AGENTS.md`; window `src/gpu_viewer/editor/bushing/AGENTS.md` |
 | Pressure Vessel model (window-only) | `src/toolboxes/pressure_vessel/AGENTS.md`; window `src/gpu_viewer/editor/vessel/AGENTS.md` |
 | Preload Analysis model (window-only) | `src/toolboxes/preload_analysis/AGENTS.md`; window `src/gpu_viewer/editor/preload/AGENTS.md` |
