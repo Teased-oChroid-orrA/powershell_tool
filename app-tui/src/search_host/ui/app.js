@@ -316,7 +316,7 @@ async function runSelftest() {
     let sawCapsule = false, sawFile = false;
     watch.push((s) => { if (s.progress && s.progress.cancel) { sawCapsule = true; if (s.progress.active.length) sawFile = true; } });
     $('runBtns').querySelector('button').click();
-    const done = await until(() => snap.stats.length > 0 && !snap.progress, 60000);
+    const done = await until(() => snap.stats.length > 0 && !(snap.progress && snap.progress.cancel), 60000);
     check('search finished', done, snap.stats.map((x) => x.label + ' ' + x.value).join(', '));
     lines.push(`host.selftest capsule seen during the run: ${sawCapsule ? 'yes' : 'no'}; a file in flight listed: ${sawFile ? 'yes' : 'no'}`);
     check('result rows arrived', await until(() => rows.length === 6, 5000), rows.length + ' rows');

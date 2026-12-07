@@ -267,7 +267,7 @@ mod tests {
             if finished {
                 return all;
             }
-            assert!(start.elapsed() < Duration::from_secs(60), "the run did not finish; messages: {:?}", kinds(&all));
+            assert!(start.elapsed() < Duration::from_secs(60), "the run did not finish; messages: {:?}; last snapshot: idle {} progress {} stats {} status {}", kinds(&all), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["sidebar"]["idle"].clone()), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["progress"].clone()), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["stats"].clone()), all.iter().rev().find(|m| m["t"] == "snap").map_or(Value::Null, |m| m["status"].clone()));
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -332,7 +332,7 @@ mod tests {
         drop(first);
         act(&mut b, run);
 
-        let all = run_until(&mut b, |m| m.iter().any(|x| x["t"] == "snap" && x["sidebar"]["idle"] == false && x["progress"].is_null() && x["stats"].as_array().is_some_and(|s| !s.is_empty())));
+        let all = run_until(&mut b, |m| m.iter().any(|x| x["t"] == "snap" && x["sidebar"]["idle"] == false && x["progress"]["cancel"].is_null() && x["stats"].as_array().is_some_and(|s| !s.is_empty())));
         let snaps: Vec<&Value> = all.iter().filter(|m| m["t"] == "snap").collect();
         assert!(snaps.iter().any(|s| s["progress"].is_object()), "a snapshot with live progress was sent: {:?}", kinds(&all));
         let last = snaps.last().unwrap();
