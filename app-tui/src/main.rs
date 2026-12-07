@@ -43,6 +43,11 @@ fn main() -> io::Result<()> {
         let path = std::env::args_os().nth(2).map(std::path::PathBuf::from).unwrap_or_default();
         return app_tui::search_host::run(&path).map_err(io::Error::other);
     }
+    if first_arg.as_deref() == Some("--gpu-bushing-html") {
+        app_tui::console::release_own_console();
+        let path = std::env::args_os().nth(2).map(std::path::PathBuf::from).unwrap_or_default();
+        return app_tui::bushing_host::run(&path).map_err(io::Error::other);
+    }
     if let Some(kind) = first_arg.as_deref().and_then(app_tui::gpu_viewer::EditorKind::from_flag) {
         app_tui::console::release_own_console();
         let path = std::env::args_os().nth(2).map_or_else(|| std::path::PathBuf::from(kind.default_file()), std::path::PathBuf::from);

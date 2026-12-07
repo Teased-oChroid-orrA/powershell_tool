@@ -6,6 +6,7 @@
 //! the whole crate, not just the toolbox model modules.
 
 pub mod app;
+pub mod bushing_host;
 pub mod command_palette;
 pub mod console;
 pub mod debug_log;

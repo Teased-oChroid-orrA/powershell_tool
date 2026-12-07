@@ -32,7 +32,7 @@ impl Actions {
     }
 }
 
-fn tone(t: Tone) -> &'static str {
+pub(crate) fn tone(t: Tone) -> &'static str {
     match t {
         Tone::Title => "title",
         Tone::Normal => "normal",
@@ -43,15 +43,15 @@ fn tone(t: Tone) -> &'static str {
     }
 }
 
-fn opt<T>(v: &Option<T>, f: impl FnOnce(&T) -> Value) -> Value {
+pub(crate) fn opt<T>(v: &Option<T>, f: impl FnOnce(&T) -> Value) -> Value {
     v.as_ref().map_or(Value::Null, f)
 }
 
-fn entry(a: &mut Actions, e: &Entry) -> Value {
+pub(crate) fn entry(a: &mut Actions, e: &Entry) -> Value {
     json!({"label": e.label, "shortcut": e.shortcut, "action": a.id(e.action), "enabled": e.enabled, "reason": e.reason, "checked": e.checked})
 }
 
-fn entries(a: &mut Actions, list: &[Entry]) -> Value {
+pub(crate) fn entries(a: &mut Actions, list: &[Entry]) -> Value {
     Value::Array(list.iter().map(|e| entry(a, e)).collect())
 }
 
@@ -83,7 +83,7 @@ pub fn utf16_marks(text: &str, marks: &[(usize, usize)]) -> Vec<[usize; 2]> {
     units.chunks(2).map(|p| [p[0], p[1]]).collect()
 }
 
-fn dock_item(a: &mut Actions, item: &DockItem) -> Value {
+pub(crate) fn dock_item(a: &mut Actions, item: &DockItem) -> Value {
     match item {
         DockItem::Heading(t) => json!({"k": "heading", "text": t}),
         DockItem::Line { text, tone: t, action, focused, .. } => {

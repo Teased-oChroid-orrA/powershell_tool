@@ -1,0 +1,267 @@
+//! The Bushing session behind the web page, without a window: the page's messages go in, the messages the page needs
+//! come out. What the page shows is the session's own `Workbench` (the one the native window draws); this file turns
+//! changes of it into a message, so it is tested headless.
+//!
+//! Messages to the page (`t`): `snap` (the whole case, with the action table's generation `g`), `pal` (the colours).
+//! Messages from the page (`op`): `ready`, `act {g, i}`, `field {g, i, text}`, `card {index, text}`, `key`, `theme`.
+
+use super::model::{self, Parts};
+use crate::gpu_viewer::controller::UiAction;
+use crate::gpu_viewer::editor::authoring::Authoring;
+use crate::gpu_viewer::editor::bushing::{BushingAct, BushingSession};
+use crate::gpu_viewer::editor::session::{EditorAction, Key, Mods};
+use crate::search_host::bridge::key_of;
+use crate::search_host::model::Actions;
+use crate::toolboxes::bushing::model::FieldRow;
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+
+/// Action tables kept: a click that was sent from a snapshot the host has already replaced still finds its action.
+const TABLES_KEPT: usize = 8;
+
+pub struct Bridge {
+    session: BushingSession,
+    generation: u64,
+    tables: VecDeque<(u64, Vec<UiAction>)>,
+    last_snapshot: Option<Value>,
+    /// `Some(dark)`: the person chose a theme in the page; `None`: the app's own choice (circadian).
+    pub dark: Option<bool>,
+}
+
+impl Bridge {
+    pub fn new(session: BushingSession) -> Self {
+        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, dark: None }
+    }
+
+    pub fn session(&self) -> &BushingSession {
+        &self.session
+    }
+    pub fn session_mut(&mut self) -> &mut BushingSession {
+        &mut self.session
+    }
+
+    /// The page has (re)loaded and holds nothing: the next `tick` sends everything.
+    pub fn reset(&mut self) {
+        self.last_snapshot = None;
+    }
+
+    /// Collect finished background work (edge checks, the FE solve, the case file changing on disk) and say what
+    /// changed. Called about every 100 ms.
+    pub fn tick(&mut self) -> Vec<Value> {
+        self.session.poll();
+        let Some(workbench) = self.session.workbench() else { return Vec::new() };
+        let menus = self.session.menus();
+        let value_card = self.session.value_card();
+        let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix() };
+        let mut actions = Actions::default();
+        let snapshot = model::snapshot(&parts, &mut actions);
+        if self.last_snapshot.as_ref() == Some(&snapshot) {
+            return Vec::new();
+        }
+        self.generation += 1;
+        self.tables.push_back((self.generation, actions.into_table()));
+        while self.tables.len() > TABLES_KEPT {
+            self.tables.pop_front();
+        }
+        let mut message = snapshot.clone();
+        message["t"] = json!("snap");
+        message["g"] = json!(self.generation);
+        self.last_snapshot = Some(snapshot);
+        vec![message]
+    }
+
+    fn action(&self, generation: u64, index: usize) -> Option<UiAction> {
+        self.tables.iter().find(|(g, _)| *g == generation).and_then(|(_, t)| t.get(index)).copied()
+    }
+
+    fn act(&mut self, action: UiAction) {
+        match action {
+            UiAction::Editor(a) => self.session.act(a),
+            // The page lays itself out and has no viewer, tabs or panels.
+            other => crate::debug_log::log("bushing page", format!("ignored action {other:?}")),
+        }
+    }
+
+    /// Type `text` into the input behind `action`: the page's own edit box replaces the window's prompt. The session's
+    /// prompt takes the characters exactly as keys, so the same rules (which characters, what a number is, one undo
+    /// step, nothing for an unchanged value) apply as in the native window.
+    fn edit(&mut self, action: UiAction, text: &str) {
+        let UiAction::Editor(EditorAction::Bushing(act)) = action else { return };
+        // A click on the bore, ID and friction rows opens their picker; typing goes straight to the number.
+        let act = match act {
+            BushingAct::Row(FieldRow::Number(t)) => BushingAct::TypeValue(t),
+            other => other,
+        };
+        self.session.act(EditorAction::Bushing(act));
+        if !self.session.prompting() {
+            return;
+        }
+        let none = Mods::default();
+        // The prompt starts "fresh": the first key replaces what was there.
+        self.session.key(Key::Backspace, none);
+        for c in text.chars() {
+            self.session.key(Key::Char(c), none);
+        }
+        self.session.key(Key::Enter, none);
+    }
+
+    /// One message from the page. The effect shows in the next `tick`.
+    pub fn handle(&mut self, message: &Value) {
+        let num = |name: &str| message.get(name).and_then(Value::as_u64);
+        let text = |name: &str| message.get(name).and_then(Value::as_str);
+        match text("op").unwrap_or_default() {
+            "ready" => self.reset(),
+            "act" => {
+                if let Some(a) = num("g").zip(num("i")).and_then(|(g, i)| self.action(g, i as usize)) {
+                    self.act(a);
+                }
+            }
+            "field" => {
+                if let Some(((g, i), t)) = num("g").zip(num("i")).zip(text("text")) {
+                    if let Some(a) = self.action(g, i as usize) {
+                        self.edit(a, t);
+                    }
+                }
+            }
+            "card" => {
+                if let (Some(index), Some(t)) = (num("index"), text("text")) {
+                    self.session.card_field(index as usize, t.to_string());
+                }
+            }
+            "key" => {
+                let mods = Mods { command: message.get("ctrl").and_then(Value::as_bool) == Some(true), shift: message.get("shift").and_then(Value::as_bool) == Some(true) };
+                if let Some(key) = text("key").and_then(key_of) {
+                    self.session.key(key, mods);
+                }
+            }
+            "theme" => self.dark = message.get("dark").and_then(Value::as_bool),
+            other => crate::debug_log::log("bushing page", format!("unknown message {other:?}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bridge() -> (Bridge, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = BushingSession::open(&dir.path().join("case.json")).unwrap();
+        // Never read or write the real library folders.
+        session.set_library_dir(dir.path().join("lib"));
+        (Bridge::new(session), dir)
+    }
+
+    fn snap(b: &mut Bridge) -> Value {
+        b.tick().into_iter().find(|m| m["t"] == "snap").expect("a snapshot")
+    }
+
+    /// The first input item whose label contains `label`, in the snapshot.
+    fn input<'a>(s: &'a Value, label: &str) -> &'a Value {
+        s["inputs"].as_array().unwrap().iter().flat_map(|c| c["items"].as_array().unwrap()).find(|i| i["label"].as_str().is_some_and(|l| l.contains(label))).unwrap_or_else(|| panic!("no input {label}"))
+    }
+
+    fn click(b: &mut Bridge, s: &Value, action: &Value) {
+        b.handle(&json!({"op": "act", "g": s["g"], "i": action}));
+    }
+
+    #[test]
+    fn the_first_tick_sends_the_whole_case_and_a_quiet_one_nothing() {
+        let (mut b, _dir) = bridge();
+        let s = snap(&mut b);
+        assert!(s["title"].as_str().unwrap().starts_with("Bushing | "));
+        assert_eq!(s["views"].as_array().unwrap().len(), 4);
+        assert!(s["results"].as_array().unwrap().iter().any(|c| c["id"] == "bushing-verdict"));
+        assert!(s["chips"].as_array().unwrap().iter().any(|c| c["text"].as_str().unwrap().starts_with("REVIEW")), "the default case fails edge sequencing");
+        assert!(b.tick().is_empty(), "nothing changed");
+        b.handle(&json!({"op": "ready"}));
+        assert_eq!(b.tick().len(), 1, "a reloaded page gets everything again");
+    }
+
+    #[test]
+    fn typing_into_an_input_is_one_undoable_edit_and_changes_the_verdict() {
+        let (mut b, _dir) = bridge();
+        let s = snap(&mut b);
+        let edge = input(&s, "Edge distance");
+        assert_eq!(edge["value"], "0.625");
+        b.handle(&json!({"op": "field", "g": s["g"], "i": edge["action"], "text": "1.2"}));
+        let s2 = snap(&mut b);
+        assert_eq!(input(&s2, "Edge distance")["value"], "1.200");
+        assert!(s2["chips"].as_array().unwrap().iter().any(|c| c["text"] == "PASS"), "{:?}", s2["chips"]);
+        assert!(s2["title"].as_str().unwrap().ends_with(" *"), "the case is unsaved now");
+        // Undo is in the actions and brings the old value back.
+        let undo = s2["actions"].as_array().unwrap().iter().find(|e| e["label"] == "Undo").unwrap();
+        assert_eq!(undo["enabled"], true);
+        click(&mut b, &s2, &undo["action"]);
+        assert_eq!(input(&snap(&mut b), "Edge distance")["value"], "0.625");
+    }
+
+    #[test]
+    fn typing_into_the_bore_goes_to_the_number_and_does_not_open_the_picker() {
+        let (mut b, _dir) = bridge();
+        let s = snap(&mut b);
+        let bore = input(&s, "Bore diameter");
+        b.handle(&json!({"op": "field", "g": s["g"], "i": bore["action"], "text": "0.5100"}));
+        let s2 = snap(&mut b);
+        assert_eq!(input(&s2, "Bore diameter")["value"], "0.5100");
+        assert!(s2["valueCard"].is_null(), "no picker opened");
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_number_changes_nothing_and_says_so() {
+        let (mut b, _dir) = bridge();
+        let s = snap(&mut b);
+        let load = input(&s, "Load");
+        b.handle(&json!({"op": "field", "g": s["g"], "i": load["action"], "text": "abc"}));
+        let s2 = snap(&mut b);
+        assert_eq!(input(&s2, "Load")["value"], input(&s, "Load")["value"]);
+        assert!(s2["status"].as_str().unwrap().contains("not changed"), "{}", s2["status"]);
+    }
+
+    #[test]
+    fn clicking_the_bore_row_opens_the_picker_as_a_value_card_and_escape_closes_it() {
+        let (mut b, _dir) = bridge();
+        let s = snap(&mut b);
+        click(&mut b, &s, &input(&s, "Bore diameter")["action"]);
+        let s2 = snap(&mut b);
+        assert!(!s2["valueCard"].is_null());
+        assert!(s2["valueCard"]["rows"].as_array().unwrap().iter().any(|r| r["k"] == "choice"));
+        b.handle(&json!({"op": "key", "key": "Escape"}));
+        assert!(snap(&mut b)["valueCard"].is_null());
+    }
+
+    #[test]
+    fn a_stale_or_unknown_action_number_is_ignored() {
+        let (mut b, _dir) = bridge();
+        let s = snap(&mut b);
+        let before = s.clone();
+        b.handle(&json!({"op": "act", "g": 9999, "i": 0}));
+        b.handle(&json!({"op": "act", "g": s["g"], "i": 99999}));
+        b.handle(&json!({"op": "nonsense"}));
+        assert!(b.tick().is_empty(), "{before:?}");
+    }
+
+    #[test]
+    fn the_action_tables_of_older_snapshots_still_answer() {
+        let (mut b, _dir) = bridge();
+        let old = snap(&mut b);
+        let bore_action = input(&old, "Edge distance")["action"].clone();
+        // The page edits twice from the same snapshot (the second message was sent before the host's reply arrived).
+        b.handle(&json!({"op": "field", "g": old["g"], "i": bore_action, "text": "0.9"}));
+        b.handle(&json!({"op": "field", "g": old["g"], "i": bore_action, "text": "1.1"}));
+        assert_eq!(input(&snap(&mut b), "Edge distance")["value"], "1.100");
+    }
+
+    #[test]
+    fn the_send_dialog_and_the_cross_check_are_in_the_snapshot() {
+        let (mut b, _dir) = bridge();
+        let s = snap(&mut b);
+        let send = s["actions"].as_array().unwrap().iter().find(|e| e["label"].as_str().unwrap().starts_with("Send joint")).unwrap();
+        click(&mut b, &s, &send["action"]);
+        let s2 = snap(&mut b);
+        assert_eq!(s2["dialog"]["options"].as_array().unwrap().len(), 3);
+        assert!(s["results"].as_array().unwrap().iter().any(|c| c["id"] == "bushing-edge-check"));
+        b.handle(&json!({"op": "key", "key": "Escape"}));
+        assert!(snap(&mut b)["dialog"].is_null());
+    }
+}
