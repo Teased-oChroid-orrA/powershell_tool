@@ -265,7 +265,8 @@ main{grid-template-columns:minmax(300px,336px) minmax(420px,1fr) minmax(330px,38
 .views.split .sk .ttl{top:6px}
 .views.split .sk:first-of-type .ttl{top:48px}
 .sk svg{width:100%;height:100%;display:block}
-.sk text{fill:var(--dim);font:10.5px -apple-system,"Segoe UI",system-ui,sans-serif}
+.sk text{fill:var(--dim);font:10.5px -apple-system,"Segoe UI",system-ui,sans-serif;paint-order:stroke;stroke:var(--view);stroke-width:3px;stroke-linejoin:round}
+.sk .load{stroke:var(--err);fill:var(--err)}.sk text.load{stroke:var(--view);font-weight:650}
 .dim line,.dim path{stroke:var(--muted);stroke-width:1;fill:none}
 .v3d canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
 .v3d canvas:active{cursor:grabbing}
@@ -278,7 +279,8 @@ main{grid-template-columns:minmax(300px,336px) minmax(420px,1fr) minmax(330px,38
 .vlegend .key label{display:flex;align-items:center;gap:7px;color:var(--dim)}
 .vlegend input[type=color]{width:16px;height:16px;padding:0;border:0;border-radius:4px;background:none}
 .viewfoot{left:14px;right:auto}
-.vstat{position:absolute;left:12px;bottom:34px;z-index:2;padding:6px 12px;font-size:12px;font-weight:650;display:flex;gap:8px;align-items:center}
+.vstat{position:absolute;left:12px;bottom:34px;z-index:2;padding:6px 12px;font-size:12px;font-weight:650;display:flex;gap:8px;align-items:center;max-width:calc(100% - 24px);white-space:nowrap}
+.vstat .vk{flex:none}.vstat .sub{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .vstat.ok{color:var(--ok)}.vstat.warn{color:var(--warn)}
 .empty3d{position:absolute;inset:0;display:none;place-items:center;color:var(--muted);text-align:center;padding:30px}
 .empty3d.on{display:grid}
@@ -364,7 +366,7 @@ aside.right{position:relative}
 .status .sp{flex:1}
 .app{height:calc(100vh - 26px)}
 /* mockup control */
-#mock{position:fixed;left:10px;bottom:34px;z-index:50;width:262px;font-size:11.5px;padding:8px 10px;border-radius:14px;max-height:calc(100vh - 80px);overflow:auto}
+#mock{position:fixed;right:290px;bottom:3px;z-index:50;width:262px;font-size:11.5px;padding:8px 10px;border-radius:14px;max-height:calc(100vh - 80px);overflow:auto}
 #mock summary{cursor:pointer;font-weight:650;list-style:none}
 #mock summary::-webkit-details-marker{display:none}
 #mock .g{display:grid;grid-template-columns:78px 1fr;gap:5px 6px;margin-top:8px;align-items:center}
@@ -808,28 +810,34 @@ function draw3d(){
   const lg=$('#vlegend');
   if(parts)lg.innerHTML=`<b>Parts</b><div class="key">${[['Housing','h'],['Support','s'],['Load','l'],['Bushing','b']].map(([n,k])=>`<label><input type="color" data-key="${k}" value="${S.key[k]}">${n}</label>`).join('')}</div><button class="ghost" data-act="keyreset" style="padding:2px 0">Reset colours</button>`;
   else{const stops=[0,.33,.66,1].map(x=>`rgb(${ramp(x)}) ${x*100}%`).join(',');lg.innerHTML=`<b>${fld==='hoop'?'Hoop stress':'Radial stress'}</b> <span class="sub">psi</span><div class="gb" style="background:linear-gradient(90deg,${stops})"></div><div class="row2"><span>${g0(lo)}</span><span>${g0(hi)}</span></div>`}
-  $('#vstat').className='glass vstat '+(c.fail.length?'warn':'ok');$('#vstat').innerHTML=(c.fail.length?`REVIEW · ${c.fail.length} check failing`:'PASS')+` <span class="sub">· governing ${esc(c.gov[0])} MS ${msTxt(c.gov[1])} · ${S.quarter?'three-quarter section':'whole joint'}</span>`;
+  $('#vstat').className='glass vstat '+(c.fail.length?'warn':'ok');$('#vstat').innerHTML='<span class="vk">'+(c.fail.length?`REVIEW · ${c.fail.length} check failing`:'PASS')+`</span> <span class="sub">· governing ${esc(c.gov[0])} MS ${msTxt(c.gov[1])} · ${S.quarter?'three-quarter section':'whole joint'}</span>`;
 }
 function dimH(x1,x2,y,txt,up){return `<g class="dim"><line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/><line x1="${x1}" y1="${y-4}" x2="${x1}" y2="${y+4}"/><line x1="${x2}" y1="${y-4}" x2="${x2}" y2="${y+4}"/><text x="${(x1+x2)/2}" y="${y+(up?-5:13)}" text-anchor="middle">${txt}</text></g>`}
 const hatch=`<defs><pattern id="hh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--muted)" stroke-width="1" opacity=".7"/></pattern><pattern id="hb" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--accent)" stroke-width="1.2" opacity=".9"/></pattern></defs>`;
 function drawAxial(){
-  const el=$('#svgAxial'),W=el.clientWidth||520,H=el.clientHeight||300;el.setAttribute('viewBox',`0 0 ${W} ${H}`);const v=S.v,c=S.c,a=c.a,ri=c.ri,t=v.len,e=v.edge,Lx=e+Math.max(e*1.5,.8),fl=S.type==='flanged'?v.flThk:0,sc=Math.min((W-110)/Lx,(H-84)/(t+fl)),X=x=>30+x*sc,y0=H-34,Y=y=>y0-y*sc;
+  const el=$('#svgAxial'),W=el.clientWidth||520,H=el.clientHeight||300;el.setAttribute('viewBox',`0 0 ${W} ${H}`);const v=S.v,c=S.c,a=c.a,ri=c.ri,t=v.len,e=v.edge,Lx=e+Math.max(e*1.5,.8),fl=S.type==='flanged'?v.flThk:0,sc=Math.min((W-120)/Lx,(H-104)/(t+fl)),X=x=>34+x*sc,y0=H-40,Y=y=>y0-y*sc;
   const R=(x1,x2,fill)=>`<rect x="${X(x1)}" y="${Y(t)}" width="${(x2-x1)*sc}" height="${t*sc}" fill="var(--soft)" stroke="var(--dim)"/><rect x="${X(x1)}" y="${Y(t)}" width="${(x2-x1)*sc}" height="${t*sc}" fill="url(#${fill})" stroke="none"/>`;
+  const top=Y(t+fl);
   $('#svgAxial').innerHTML=hatch+R(0,e-a,'hh')+R(e+a,Lx,'hh')+R(e-a,e-ri,'hb')+R(e+ri,e+a,'hb')
    +(fl?`<rect x="${X(e-v.flOd/2)}" y="${Y(t+fl)}" width="${(v.flOd/2-ri)*sc}" height="${fl*sc}" fill="url(#hb)" stroke="var(--dim)"/><rect x="${X(e+ri)}" y="${Y(t+fl)}" width="${(v.flOd/2-ri)*sc}" height="${fl*sc}" fill="url(#hb)" stroke="var(--dim)"/>`:'')
-   +`<line x1="${X(e)}" y1="${Y(t+fl)-18}" x2="${X(e)}" y2="${Y(0)+18}" stroke="var(--accent)" stroke-dasharray="8 3 2 3"/>`
-   +dimH(X(e-ri),X(e+ri),Y(t+fl)-12,f(v.id)+' ID',1)+dimH(X(e-a),X(e+a),Y(t+fl)-30,f(v.bore)+' bore',1)+dimH(X(0),X(e),Y(0)+22,'e '+f(e,3))
-   +`<g class="dim"><line x1="${X(Lx)+10}" y1="${Y(t)}" x2="${X(Lx)+10}" y2="${Y(0)}"/><text x="${X(Lx)+14}" y="${(Y(t)+Y(0))/2+4}">t ${f(t,3)}</text></g><text x="${X(0)+4}" y="${Y(t/2)}" font-style="italic">free edge</text>
-   <text x="${X(e+a)+6}" y="${Y(.3*t)+30}" fill="var(--accent)">fit ${f(v.interf)} in</text>`+(fl?`<text x="${X(e+v.flOd/2)+6}" y="${Y(t+fl/2)}">flange ${f(v.flOd,3)} x ${f(fl,3)}</text>`:'');
+   +`<line x1="${X(e)}" y1="${top-8}" x2="${X(e)}" y2="${Y(0)+12}" stroke="var(--accent)" stroke-dasharray="8 3 2 3"/>`
+   +dimH(X(e-ri),X(e+ri),top-10,f(v.id)+' ID',1)+dimH(X(e-a),X(e+a),top-28,f(v.bore)+' bore',1)+dimH(X(0),X(e),Y(0)+18,'e '+f(e,3))
+   +`<g class="dim"><line x1="${X(Lx)+10}" y1="${Y(t)}" x2="${X(Lx)+10}" y2="${Y(0)}"/><line x1="${X(Lx)+6}" y1="${Y(t)}" x2="${X(Lx)+14}" y2="${Y(t)}"/><line x1="${X(Lx)+6}" y1="${Y(0)}" x2="${X(Lx)+14}" y2="${Y(0)}"/><text x="${X(Lx)+18}" y="${(Y(t)+Y(0))/2+4}">t ${f(t,3)}</text></g>`
+   +`<text x="${X(0)-8}" y="${Y(t/2)}" text-anchor="middle" transform="rotate(-90 ${X(0)-8} ${Y(t/2)})" font-style="italic">free edge</text>`
+   +`<text x="${X(e+a)+8}" y="${Y(0)+18}" fill="var(--accent)">fit ${f(v.interf)} in</text>`+(fl?`<text x="${X(e+v.flOd/2)+6}" y="${Y(t+fl/2)}">flange ${f(v.flOd,3)} x ${f(fl,3)}</text>`:'');
 }
 function drawCross(){
-  const el=$('#svgCross'),W=el.clientWidth||520,H=el.clientHeight||300;el.setAttribute('viewBox',`0 0 ${W} ${H}`);const v=S.v,c=S.c,a=c.a,ri=c.ri,e=v.edge,Lx=e+Math.max(e*1.5,.8),Wd=v.width,sc=Math.min((W-120)/Lx,(H-70)/Wd),X=x=>30+x*sc,Y=y=>22+y*sc,cy=Wd/2;
+  const el=$('#svgCross'),W=el.clientWidth||520,H=el.clientHeight||300;el.setAttribute('viewBox',`0 0 ${W} ${H}`);const v=S.v,c=S.c,a=c.a,ri=c.ri,e=v.edge,Lx=e+Math.max(e*1.5,.8),Wd=v.width,sc=Math.min((W-130)/Lx,(H-96)/Wd),X=x=>34+x*sc,Y=y=>20+y*sc,cy=Wd/2,cx=X(e),cyp=Y(cy),ar=a*sc;
+  // The pin load acts through the bushing centre: the arrow starts on the centre mark and points at the free edge, on the plate's mid line.
+  const tipX=X(0)+3,lab=(cx-ar)-tipX>78;
   $('#svgCross').innerHTML=hatch+`<rect x="${X(0)}" y="${Y(0)}" width="${Lx*sc}" height="${Wd*sc}" fill="var(--soft)" stroke="var(--dim)"/><rect x="${X(0)}" y="${Y(0)}" width="${Lx*sc}" height="${Wd*sc}" fill="url(#hh)"/>
-   <circle cx="${X(e)}" cy="${Y(cy)}" r="${a*sc}" fill="var(--panel)" stroke="var(--dim)"/><circle cx="${X(e)}" cy="${Y(cy)}" r="${a*sc}" fill="url(#hb)" stroke="var(--dim)"/><circle cx="${X(e)}" cy="${Y(cy)}" r="${ri*sc}" fill="var(--view)" stroke="var(--dim)"/>
-   <line x1="${X(e)-a*sc-12}" y1="${Y(cy)}" x2="${X(e)+a*sc+12}" y2="${Y(cy)}" stroke="var(--accent)" stroke-dasharray="8 3 2 3"/>
-   <g stroke="var(--err)" fill="var(--err)"><line x1="${X(e)-a*sc*.2}" y1="${Y(cy)+a*sc*.5}" x2="${X(0)+8}" y2="${Y(cy)+a*sc*.5}" stroke-width="2"/><path d="M${X(0)+2} ${Y(cy)+a*sc*.5} l9 -5 v10z"/></g><text x="${X(0)+16}" y="${Y(cy)+a*sc*.5-8}" fill="var(--err)">P ${g0(v.load)} lbf</text>
-   ${dimH(X(0),X(e),Y(Wd)+22,'e '+f(e,3))}<g class="dim"><line x1="${X(Lx)+10}" y1="${Y(0)}" x2="${X(Lx)+10}" y2="${Y(Wd)}"/><text x="${X(Lx)+14}" y="${Y(cy)}">W ${f(Wd,3)}</text></g><text x="${X(0)+4}" y="${Y(0)-6}" font-style="italic">free edge ←</text>
-   <text x="${X(e)+a*sc+8}" y="${Y(cy)-a*sc-4}">Ø${f(v.bore)} bore · Ø${f(v.id)} ID</text>`;
+   <circle cx="${cx}" cy="${cyp}" r="${ar}" fill="var(--panel)" stroke="var(--dim)"/><circle cx="${cx}" cy="${cyp}" r="${ar}" fill="url(#hb)" stroke="var(--dim)"/><circle cx="${cx}" cy="${cyp}" r="${ri*sc}" fill="var(--view)" stroke="var(--dim)"/>
+   <line x1="${cx}" y1="${cyp-ar-10}" x2="${cx}" y2="${cyp+ar+10}" stroke="var(--accent)" stroke-dasharray="8 3 2 3"/>
+   <g class="load"><line x1="${cx}" y1="${cyp}" x2="${tipX+9}" y2="${cyp}" stroke-width="2.4"/><path d="M${tipX} ${cyp} l11 -6 v12z" stroke="none"/><circle cx="${cx}" cy="${cyp}" r="2.8" stroke="none"/></g>
+   <text class="load" x="${lab?(tipX+cx-ar)/2:cx}" y="${lab?cyp-8:cyp-ar-16}" text-anchor="middle">P ${g0(v.load)} lbf</text>
+   ${dimH(X(0),X(e),Y(Wd)+20,'e '+f(e,3))}<g class="dim"><line x1="${X(Lx)+10}" y1="${Y(0)}" x2="${X(Lx)+10}" y2="${Y(Wd)}"/><line x1="${X(Lx)+6}" y1="${Y(0)}" x2="${X(Lx)+14}" y2="${Y(0)}"/><line x1="${X(Lx)+6}" y1="${Y(Wd)}" x2="${X(Lx)+14}" y2="${Y(Wd)}"/><text x="${X(Lx)+18}" y="${cyp+4}">W ${f(Wd,3)}</text></g>
+   <text x="${X(0)-8}" y="${cyp}" text-anchor="middle" transform="rotate(-90 ${X(0)-8} ${cyp})" font-style="italic">free edge</text>
+   <text x="${X(Lx)}" y="${Y(Wd)+46}" text-anchor="end">Ø${f(v.bore)} bore · Ø${f(v.id)} ID</text>`;
 }
 function drawPlot(){
   const c=S.c,n=60,r0=c.ri,r1=c.b,pts=[],PW=Math.max(360,$('#plotBody').clientWidth-28),XR=PW-70;$('#svgPlot').setAttribute('viewBox',`0 0 ${PW} 178`);for(let i=0;i<=n;i++){const r=r0+(r1-r0)*i/n,s=lame(c,r);pts.push([r,s[0],s[1]])}
