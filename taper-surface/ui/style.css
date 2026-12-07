@@ -188,3 +188,4 @@ dialog li{margin:3px 0}
 .diff td,.diff th{padding:4px 8px;white-space:nowrap;position:static}
 .path{word-break:break-all;background:var(--field);border:1px solid var(--soft);border-radius:8px;padding:6px 9px;margin:4px 0;font-size:11.5px}
 .field{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
+number-flow{--number-flow-char-height:1em;font-variant-numeric:tabular-nums;line-height:1}

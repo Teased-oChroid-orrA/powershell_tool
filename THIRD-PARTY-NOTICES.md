@@ -38,3 +38,8 @@ package's `LICENSE.txt` (copied from version 1.0.4314.35, 2026-12-06) and must a
 package's `NOTICE.txt` covers its own build tooling, not the loader, and is not reproduced. The WebView2 runtime itself is not part of this program; a Fixed
 Version runtime placed beside it keeps Microsoft's own terms.
 
+The page of the same window animates its numbers with **number-flow 0.6.2** (<https://github.com/barvian/number-flow>,
+Copyright (c) 2024 Maxwell Barvian, MIT). Its `dist/` ES modules are vendored unmodified in `taper-surface/ui/vendor/` except
+for two edits: its `esm-env` import points at `vendor/esm-env.mjs` (a one-line stand-in for the **esm-env 1.2.2** package,
+Copyright 2022 Benjamin McCann, MIT) and two comments that quote web addresses were dropped. `licenses/number-flow-LICENSE-MIT.txt`
+and `licenses/esm-env-LICENSE-MIT.txt` retain the upstream notices.

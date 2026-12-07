@@ -271,7 +271,7 @@ mod tests {
         let (_, page) = taper_surface::ui::asset("/index.html").unwrap();
         let page = std::str::from_utf8(page).unwrap();
         assert!(page.contains("default-src 'none'"));
-        for name in ["app.js", "style.css", "index.html"] {
+        for name in ["app.js", "style.css", "index.html", "numberflow.js", "vendor/index.mjs", "vendor/lite.mjs", "vendor/ssr-DvIINv8w.mjs", "vendor/csp.mjs", "vendor/plugins.mjs", "vendor/esm-env.mjs"] {
             let (_, bytes) = taper_surface::ui::asset(name).unwrap();
             let text = std::str::from_utf8(bytes).unwrap();
             assert!(!text.contains("http://") && !text.contains("https://"), "{name} names a web address");
