@@ -62,7 +62,7 @@ pub struct LameSample {
     /// Plane-strain-style axial stress estimate at this radius -
     /// `axial_scale * nu * (sigma_r + sigma_theta)`, matching
     /// `buildLameRegionField`'s own per-sample formula (`solveEngine.ts:146`)
-    /// - NOT the same formula `solve.rs`'s boundary-level
+    /// but NOT the same formula `solve.rs`'s boundary-level
     /// `stress_axial_housing`/`stress_axial_bushing` use
     /// (`axial_scale * nu * stress_hoop`, hoop only, no radial term) -
     /// the TS source genuinely uses two different axial estimates for

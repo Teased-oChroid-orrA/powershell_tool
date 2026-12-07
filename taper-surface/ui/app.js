@@ -42,6 +42,28 @@ const draftResult = () => (ui.draft && draftRes && draftRes.key === pointKey(ui.
 const dec = () => (M.unit === 'mm' ? 3 : 4);
 const fmt = (v, d = dec()) => (Number.isFinite(v) ? v.toFixed(d) : '—');
 const short = v => (Number.isFinite(v) ? String(+v.toFixed(dec() + 1)) : '');
+/* Animated numbers. The panels are rebuilt through innerHTML, which would destroy a <number-flow> each time, so a flow is
+   written as a placeholder and swapped for a persistent element (kept by key) after the rebuild. The text is the plain
+   toFixed text, so the page reads the same before the library loads or if it is missing. The value handed to the element
+   is the already-rounded number, so Intl prints exactly the digits fmt() would: dec() stays the one precision policy. */
+const flowEls = new Map();
+let flowsReady = false;
+const flow = (key, v, d = dec()) => (Number.isFinite(v) ? `<span data-nf="${esc(key)}" data-d="${d}" data-v="${v.toFixed(d)}">${v.toFixed(d)}</span>` : '—');
+function mountFlows(root) {
+  if (!flowsReady) return;
+  const scope = root.id + ':', seen = new Set();
+  for (const ph of root.querySelectorAll('[data-nf]')) {
+    const key = scope + ph.dataset.nf, d = +ph.dataset.d;
+    let el = flowEls.get(key);
+    if (!el) { el = document.createElement('number-flow'); el.locales = 'en-US'; flowEls.set(key, el); }
+    if (el.format?.minimumFractionDigits !== d) el.format = { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false };
+    ph.replaceWith(el);
+    el.update(+ph.dataset.v);
+    seen.add(key);
+  }
+  for (const key of [...flowEls.keys()]) if (key.startsWith(scope) && !seen.has(key)) flowEls.delete(key);
+}
+document.addEventListener('numberflow-ready', () => { flowsReady = true; if (M) render(); });
 const numberOr = el => { const v = el.value.trim() === '' ? NaN : Number(el.value); return Number.isFinite(v) ? v : NaN; };
 const taperText = deg => { const r = Math.tan(deg * Math.PI / 180); return r < 1e-6 ? 'flat' : r > 100 ? 'upright' : '1 : ' + (1 / r).toFixed(1); };
 const nodeById = id => M.nodes.find(n => n.id === id);
@@ -275,7 +297,7 @@ function resultBlock(p, r, who) {
   if (!r) { const why = incomplete(p); return why ? `<div class="note warn">${esc(why)}</div>` : '<div class="sub">Solving…</div>'; }
   if (r.status === 'pending') return '<div class="sub">Solving…</div>';
   let h = '';
-  if (r.at) h += `<div class="xyz">${AXES.map((a, k) => `<div><small>${a} ${M.unit}</small><b>${fmt(r.at.xyz[k])}</b></div>`).join('')}</div>`;
+  if (r.at) h += `<div class="xyz">${AXES.map((a, k) => `<div><small>${a} ${M.unit}</small><b>${who === 'draft' ? fmt(r.at.xyz[k]) : flow(who + '.' + a, r.at.xyz[k])}</b></div>`).join('')}</div>`;
   if (r.row?.length) h += `<div class="sub" style="margin-top:5px">${r.row.length} points on a line ${fmt(r.row_length)} ${M.unit} long</div><div class="rowlist"><table><thead><tr><th>#</th><th>Along</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody>${r.row.map((q, i) => `<tr><td>${i + 1}</td><td>${fmt(q.along, 3)}</td>${q.at.xyz.map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const bad = r.status === 'none' || r.status === 'blocked' || r.status === 'disagree';
   h += (r.messages || []).map((m, i) => `<div class="note ${bad && i === 0 ? 'err' : 'warn'}">${esc(m)}</div>`).join('');
@@ -307,7 +329,7 @@ function renderRight() {
     h += `<div style="margin-top:8px"><b class="sub">Live preview</b>${resultBlock(d, r, 'draft')}</div>
     <div class="row savebar"><button class="primary" data-act="save" ${r && (r.at || r.row.length) ? '' : 'disabled'}>${ui.editing ? 'Update point' : d.method === 'row' ? 'Add row' : 'Add point'}</button></div></div>`;
   } else h += `<div class="row" style="margin-bottom:10px"><button class="primary" data-act="new" style="flex:1">+ New point</button></div>`;
-  h += `<div class="row between" style="margin:2px 0 7px"><b>Points (${M.points.length})</b><span><button class="ghost" data-act="showAll">show all</button><button class="ghost" data-act="hideAll">hide all</button></span></div>`;
+  h += `<div class="row between" style="margin:2px 0 7px"><b>Points (${flow('count', M.points.length, 0)})</b><span><button class="ghost" data-act="showAll">show all</button><button class="ghost" data-act="hideAll">hide all</button></span></div>`;
   if (!M.points.length) h += `<div class="note">No points yet. “New point” crosses two offset lines on the surface, spaces a row along one, or reads the surface at X, Y.</div>`;
   for (const p of M.points) {
     const r = res(p), st = STAT[r.status], sel = p.id === ui.sel;
@@ -317,7 +339,7 @@ function renderRight() {
     else if (r.row?.length) h += `<div class="mono">${r.row.length} points</div>`;
     h += '</div>';
   }
-  el.innerHTML = h; el.scrollTop = top;
+  el.innerHTML = h; mountFlows(el); el.scrollTop = top;
 }
 
 /* ---------- table, steps ---------- */
@@ -330,7 +352,8 @@ function renderTable() {
     const list = r.row?.length ? r.row.map((q, i) => [p.id + '.' + (i + 1), q.at]) : [[p.id, r.at]];
     for (const [id, at] of list) rows.push(`<tr data-point="${esc(p.id)}" class="${p.id === ui.sel ? 'hl' : ''}"><td><input type="checkbox" data-show="${esc(p.id)}" ${p.show ? 'checked' : ''} aria-label="show ${esc(p.id)}" style="width:auto"></td><td>${esc(id)}</td><td>${esc(p.name)}</td>${[0, 1, 2].map(k => `<td>${at ? fmt(at.xyz[k]) : '—'}</td>`).join('')}<td>${at ? at.slope.toFixed(2) + '°' : '—'}</td><td>${at ? esc(at.patch) : '—'}</td><td><span class="tag ${STAT[r.status][0]}">${STAT[r.status][1]}</span></td></tr>`);
   }
-  $('tableSum').textContent = M.points.length + ' points' + (flagged ? ' · ' + flagged + ' flagged' : '') + (ui.ms ? ' · last solve ' + (ui.ms / 1000).toFixed(2) + ' s' : '');
+  $('tableSum').innerHTML = flow('points', M.points.length, 0) + ' points' + (flagged ? ' · ' + flow('flagged', flagged, 0) + ' flagged' : '') + (ui.ms ? ' · last solve ' + flow('ms', ui.ms / 1000, 2) + ' s' : '');
+  mountFlows($('tableSum'));
   $('tableBody').hidden = !ui.table; $('tableToggle').textContent = ui.table ? 'Collapse' : 'Expand'; $('tableToggle').setAttribute('aria-expanded', ui.table);
   $('tableBody').innerHTML = ui.table ? `<table><thead><tr><th>Show</th><th>ID</th><th>Name</th><th>X ${M.unit}</th><th>Y ${M.unit}</th><th>Z ${M.unit}</th><th>Taper</th><th>Patch</th><th>Status</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '';
 }
@@ -991,6 +1014,14 @@ async function selftest() {
   check('sample solves', await settle(), ((performance.now() - started) / 1000).toFixed(2) + ' s');
   check('four points on the surface', M.points.every(p => ['ok', 'extrapolated'].includes(res(p).status)), M.points.map(p => p.id + ' ' + res(p).status).join(', '));
   check('fastener row has points', res(M.points[2]).row.length > 4);
+  check('NumberFlow element is defined', flowsReady && !!customElements.get('number-flow'));
+  ui.sel = M.points[0].id; render();
+  const flows = [...$('right').querySelectorAll('.xyz number-flow')], at0 = res(M.points[0]).at;
+  check('selected point shows three animated coordinates', flows.length === 3, flows.length + ' elements');
+  check('animated coordinates print exactly the fmt() digits', at0 && flows.every((el, k) => el._data?.valueAsString === fmt(at0.xyz[k])), flows.map(el => el._data?.valueAsString).join(' / ') + ' vs ' + (at0 ? at0.xyz.map(v => fmt(v)).join(' / ') : '-'));
+  const kept = flows[0]; render();
+  check('the same element survives a panel rebuild', $('right').querySelector('.xyz number-flow') === kept);
+  check('summary line is animated', $('tableSum').querySelector('number-flow') && $('tableSum').textContent.includes('points'));
   check('WebGL2 surface', !!gl && gl.getError() === 0);
   ui.view = '3d'; render(); check('3D view draws', gl && gl.getError() === 0); ui.view = 'plan'; render();
   startDraft(); await settle(); check('draft preview', draftResult()?.at, draftResult()?.status);
@@ -1001,7 +1032,11 @@ async function selftest() {
   check('edge picked on the map', ui.draft.offsets[0].source.type === 'path' && ui.draft.offsets[0].source.nodes.includes(edge.a) && ui.draft.offsets[0].source.nodes.includes(edge.b), ui.draft.offsets[0].source.nodes.join('-'));
   endDraft(); render();
   ui.section = { a: [0, 2], b: [24, 2] }; showSection(); await settle(); await pause(300); check('section profile', $('section').querySelector('path'));
-  $('unitSeg').querySelector('[data-unit=mm]').click(); await pause(200); await settle(); check('millimetres', M.unit === 'mm' && Math.abs(M.nodes[3].x - 609.6) < 1e-9);
+  let maxAnim = 0;
+  const sampler = setInterval(() => { maxAnim = Math.max(maxAnim, [...document.querySelectorAll('number-flow')].reduce((n, el) => n + (el.shadowRoot?.getAnimations().length || 0), 0)); }, 16);
+  $('unitSeg').querySelector('[data-unit=mm]').click(); await pause(200); await settle(); await pause(300); clearInterval(sampler);
+  check('numbers animate when the solve changes them', maxAnim > 0, maxAnim + ' running animations at the peak');
+  check('millimetres', M.unit === 'mm' && Math.abs(M.nodes[3].x - 609.6) < 1e-9);
   travel(undoStack, redoStack); await settle(); check('undo', M.unit === 'in');
   const { csv } = await call({ op: 'export', project: M }); check('CSV export', csv.includes('PT3.1'));
   openImport(); $('impFill').click(); await pause(600); check('import dialog accepts its own table', !$('impGo').disabled, $('impSum').textContent); $('importDlg').close();
