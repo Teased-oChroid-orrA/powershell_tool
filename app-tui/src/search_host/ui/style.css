@@ -190,3 +190,17 @@ footer .on{color:var(--ok)}footer .w{margin-left:auto;color:var(--warn);overflow
 .cap-actions{display:flex;gap:6px;align-items:center}
 button.off{opacity:.5}
 #pRes{flex:3 1 0}#pPrev{flex:2 1 0}
+
+/* P2: facets, sort, related, minimap */
+.facets{margin:10px 0 12px}
+.facets:empty{display:none}
+.mini{cursor:pointer;min-height:40px}.mini i{pointer-events:none}
+.related{display:grid;gap:5px}
+.related:empty{display:none}
+.related .hd{margin-top:4px;letter-spacing:.06em;text-transform:uppercase;font-size:10.5px}
+.rl[data-a]{cursor:pointer}.rl[data-a]:hover{border-color:var(--accent)}
+.tn-title{color:var(--accent)}.tn-warn{color:var(--warn)}.tn-dim{color:var(--muted)}
+.menu .mi.off{opacity:.5}
+#runBtns button{padding:9px 22px;border-radius:12px}
+#bSort{padding:3px 12px;border-radius:99px;white-space:nowrap}
+button.primary kbd{border-color:#fff5;color:#fffc}

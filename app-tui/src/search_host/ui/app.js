@@ -43,14 +43,37 @@ function btn(e, cls, label) {
   const tip = e.shortcut ? ` title="${esc(e.shortcut)}"` : '';
   return `<button class="${cls || ''}${e.enabled ? '' : ' off'}" data-a="${e.action}"${off}${pressed}${tip}>${label == null ? esc(e.label) : label}</button>`;
 }
-function marked(str, marks) {
-  let out = '', at = 0;
+// `cur` is the index (in the order drawn) of the mark that is the current match.
+function marked(str, marks, cur) {
+  let out = '', at = 0, k = 0;
   for (const [a, b] of (marks || []).slice().sort((x, y) => x[0] - y[0])) {
     if (a < at || b <= a) continue;
-    out += esc(str.slice(at, a)) + '<mark>' + esc(str.slice(a, b)) + '</mark>';
+    out += esc(str.slice(at, a)) + (k++ === cur ? '<mark class="cur">' : '<mark>') + esc(str.slice(a, b)) + '</mark>';
     at = b;
   }
   return out + esc(str.slice(at));
+}
+const RING = 2 * Math.PI * 17;
+// The relevance ring of a result card: `pct` is 0..100.
+function ring(pct) {
+  const p = Math.max(0, Math.min(100, pct));
+  return `<div class="ring" title="Relevance ${Math.round(p)}%"><svg width="42" height="42"><circle cx="21" cy="21" r="17" fill="none" stroke="var(--line)" stroke-width="4"/><circle cx="21" cy="21" r="17" fill="none" stroke="url(#ringGrad)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(RING * p / 100).toFixed(1)} ${RING.toFixed(1)}"/></svg><b>${Math.round(p)}</b></div>`;
+}
+// The "related" items of the selected file (rows with an action, notes, headings), as the program built them.
+function dock(items) {
+  return items.map((it) => {
+    if (it.k === 'heading') return `<div class="sub hd">${esc(it.text)}</div>`;
+    if (it.k === 'line') {
+      return it.action != null
+        ? `<div class="rl tn-${esc(it.tone)}" role="button" tabindex="0" data-a="${it.action}"><span class="sp">${esc(it.text)}</span></div>`
+        : `<div class="sub tn-${esc(it.tone)}">${esc(it.text)}</div>`;
+    }
+    if (it.k === 'field') return `<div class="sub"><b>${esc(it.label)}</b> ${esc(it.value)}</div>`;
+    if (it.k === 'chips') return `<div class="row">${it.label ? `<span class="sub">${esc(it.label)}</span>` : ''}${it.chips.map((e) => btn(e, 'p add')).join('')}</div>`;
+    if (it.k === 'segmented') return `<span class="seg">${it.items.map((e) => btn(e)).join('')}</span>`;
+    if (it.k === 'pills') return `<div class="row">${it.items.map((p) => `<span class="p ${p.tone === 'warn' ? 'warn' : ''}"${p.action != null ? ` data-a="${p.action}"` : ''}>${esc(p.text)}</span>`).join('')}</div>`;
+    return '';
+  }).join('');
 }
 const tile = (badge) => `<div class="ft t-${esc(String(badge || 'txt').toLowerCase().slice(0, 3))}">${esc(String(badge || 'TXT').toUpperCase().slice(0, 4))}</div>`;
 
@@ -101,12 +124,25 @@ $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
 
 // ---- menus ---------------------------------------------------------------------------------------------------
 function closeMenu() { $('menu').classList.remove('open'); }
+// What a menu lists: {a: action, label, count?, on?, off?: reason it cannot be used now}.
+function menuItems(kind) {
+  const e2i = (e) => ({ a: e.action, label: e.label, on: e.checked, off: e.enabled ? null : e.reason || 'Not available now' });
+  if (kind === 'folders') return (((snap.inputs.find((i) => i.id === 0) || {}).choices) || []).map(e2i);
+  if (kind === 'index') return ((snap.sidebar && snap.sidebar.indexActions) || []).map(e2i);
+  if (kind === 'sort') {
+    return snap.table.columns.filter((c) => c.sort != null).map((c) => ({ a: c.sort, label: c.title + (c.sorted === true ? ' ↑' : c.sorted === false ? ' ↓' : ''), on: c.sorted != null }));
+  }
+  if (kind.startsWith('facet:')) {
+    const sec = snap.sidebar && snap.sidebar.narrow && snap.sidebar.narrow.sections[Number(kind.slice(6))];
+    return sec ? sec.options.map((o) => ({ a: o.action, label: o.label, count: o.count, on: o.on })) : [];
+  }
+  return [];
+}
 function openMenu(anchor, kind) {
   if (!snap) return;
-  const list = kind === 'folders' ? (snap.inputs.find((i) => i.id === 0) || {}).choices : kind === 'index' ? snap.sidebar && snap.sidebar.indexActions : [];
-  const menu = $('menu');
-  if (!list || !list.length) { toast(kind === 'folders' ? 'No recent folders yet' : 'Nothing to show'); return closeMenu(); }
-  menu.innerHTML = list.map((e) => btn(e, 'mi ' + (e.checked ? 'on' : ''), `<span>${esc(e.label)}</span>`).replace('<button', '<div role="button"').replace('</button>', '</div>')).join('');
+  const list = menuItems(kind), menu = $('menu');
+  if (!list.length) { toast(kind === 'folders' ? 'No recent folders yet' : 'Nothing to show'); return closeMenu(); }
+  menu.innerHTML = list.map((m) => `<div role="button" tabindex="0" class="mi${m.on ? ' on' : ''}${m.off ? ' off' : ''}" data-a="${m.a}"${m.off ? ` data-off="${esc(m.off)}"` : ''}><span>${esc(m.label)}</span>${m.count != null ? `<span>${esc(m.count)}</span>` : ''}</div>`).join('');
   const r = anchor.getBoundingClientRect();
   menu.style.top = r.bottom + 6 + 'px';
   menu.style.left = Math.max(8, Math.min(r.left, innerWidth - 260)) + 'px';
@@ -125,7 +161,8 @@ function paintSpot(s) {
   $('reading').hidden = !s.reading.length;
   put($('runBtns'), s.buttons.map((e, i) => btn(e, i === 0 ? (/stop/i.test(e.label) ? 'stop' : 'primary') : '')).join(''));
   const choices = (find && find.choices) || [];
-  put($('sugg'), choices.map((e) => btn(e, 'p add')).join('') + (find && find.error ? `<span class="err">${esc(find.error)}</span>` : ''));
+  const fromHits = choices.some((e) => /related from hits/i.test(e.shortcut || ''));
+  put($('sugg'), (fromHits ? '<span class="sub">Related from hits</span>' : '') + choices.map((e) => btn(e, 'p add')).join('') + (find && find.error ? `<span class="err">${esc(find.error)}</span>` : '') + (find && find.note ? `<span class="fnote" style="margin-left:auto">${esc(find.note)}</span>` : ''));
   put($('browse'), folder && folder.trailing ? btn(folder.trailing, 'ghost') : '');
   put($('also'), s.sidebar && s.sidebar.alsoIndexed && s.sidebar.alsoIndexed.label ? btn(s.sidebar.alsoIndexed, 'p add') : '');
   const note = folder && (folder.error || folder.note);
@@ -184,17 +221,38 @@ function paintResults(s) {
   put($('sumbar'), s.stats.map((x, i) => (i ? '<span class="div"></span>' : '') + `<div class="stat"><b>${esc(x.value)}</b><span>${esc(x.label)}</span></div>`).join(''));
   put($('resTitle'), esc(s.table.title || 'Results'));
   put($('resChips'), s.table.chips.map((c) => `<span class="p">${esc(c.label)} <button class="ghost" data-a="${c.remove}" title="Remove">×</button></span>`).join(' '));
+  paintFacets(s);
+  paintSort(s);
   $('resEmpty').hidden = rows.length > 0;
   put($('resEmpty'), `<b>${esc(s.table.emptyTitle || '')}</b><span>${esc(s.table.emptyBody || '')}</span>`);
   $('feed').hidden = rows.length === 0;
   paintFeed();
   paintPreview(s);
 }
+// The Narrow row: one button per facet of the sidebar; each opens a menu of its options with their counts.
+function paintFacets(s) {
+  const n = s.sidebar && s.sidebar.narrow;
+  if (!n) { put($('facets'), rows.length ? '' : '<span class="sub">Narrowing opens when there are results. It filters what was found and never searches again.</span>'); return; }
+  put($('facets'), '<span class="sub">Narrow</span>' + n.sections.map((sec, k) => {
+    const on = sec.options.filter((o) => o.on).map((o) => o.label);
+    return `<button class="fbtn" data-menu="facet:${k}" aria-pressed="${on.length > 0}">${esc(sec.title)}${on.length ? ': <b>' + esc(on.join(', ')) + '</b>' : ' ▾'}</button>`;
+  }).join('') + (n.clear != null ? `<button class="ghost" data-a="${n.clear}">Clear all</button>` : '') + `<span class="sub">${esc(n.shown)} of ${esc(n.total)} ${esc(n.noun)}</span>`);
+}
+function paintSort(s) {
+  const cols = s.table.columns.filter((c) => c.sort != null), by = cols.find((c) => c.sorted != null);
+  $('bSort').hidden = !cols.length;
+  put($('bSort'), 'Sort' + (by ? ': ' + esc(by.title) + (by.sorted ? ' ↑' : ' ↓') : '') + ' ▾');
+}
 function card(r, i, top) {
-  const sel = snap && snap.table.selected === i;
-  const meta = r.cells.slice(1).map((c, k) => `<span title="${esc((snap.table.columns[k + 1] || {}).title || '')}">${esc(c)}</span>`).join('');
+  const sel = snap && snap.table.selected === i, cols = snap.table.columns;
+  const rel = cols.findIndex((c) => c.title === 'Relevance');
+  const pct = rel > 0 ? parseFloat(r.cells[rel]) : NaN;
+  const meta = r.cells.map((c, k) => [c, k]).filter(([c, k]) => k > 0 && k !== rel && c !== '').map(([c, k]) => {
+    const t = (cols[k] || {}).title || '';
+    return `<span title="${esc(t)}">${esc(c)}${t === 'Matches' ? (c === '1' ? ' matching line' : ' matching lines') : ''}</span>`;
+  }).join('');
   const snips = r.snippets.slice(0, 2).map((x) => `<div><i>${esc(x.line)}</i><span>${marked(x.text, x.marks)}</span></div>`).join('');
-  return `<div class="rc${sel ? ' sel' : ''}" data-row="${i}" style="top:${top}px">${tile(r.badge)}<div style="min-width:0"><div class="nm">${esc(r.cells[0])}${r.cue ? `<span class="cue" title="${esc(r.cue.hint)}">${esc(r.cue.text)}</span>` : ''}</div><div class="crumb">${esc(r.sub)}</div><div class="snip">${snips}</div><div class="meta">${meta}</div></div></div>`;
+  return `<div class="rc${sel ? ' sel' : ''}" data-row="${i}" style="top:${top}px">${tile(r.badge)}<div style="min-width:0"><div class="nm">${esc(r.cells[0])}${r.cue ? `<span class="cue" title="${esc(r.cue.hint)}">${esc(r.cue.text)}</span>` : ''}</div><div class="crumb">${esc(r.sub)}</div><div class="snip">${snips}</div><div class="meta">${meta}</div></div>${Number.isNaN(pct) ? '' : ring(pct)}</div>`;
 }
 function paintFeed() {
   const body = $('resBody'), feed = $('feed');
@@ -210,20 +268,25 @@ $('resBody').addEventListener('scroll', paintFeed);
 // ---- preview -------------------------------------------------------------------------------------------------
 let lines = [], lineStart = [], pvText = -1, pvScroll = null;
 function buildPreview() {
-  $('prevBody').innerHTML = '<div class="pv"><div id="pvHead"></div><div id="pvBlocks"></div><div class="docwrap" id="pvWrap" hidden><div class="doc" id="pvDoc"><div id="pvH" style="position:relative"></div></div></div></div>';
+  $('prevBody').innerHTML = '<div class="pv"><div id="pvHead"></div><div id="pvBlocks"></div><div id="pvRelated" class="related"></div><div class="docwrap" id="pvWrap" hidden><div class="doc" id="pvDoc"><div id="pvH" style="position:relative"></div></div><div class="mini" id="pvMini" title="Where the matches are"></div></div></div>';
   $('pvDoc').addEventListener('scroll', paintLines);
+  $('pvMini').addEventListener('click', (ev) => {
+    const r = $('pvMini').getBoundingClientRect(), doc = $('pvDoc');
+    doc.scrollTop = Math.max(0, (ev.clientY - r.top) / r.height * lines.length * LINE_H - doc.clientHeight / 2);
+  });
 }
 function paintPreview(s) {
   if (!$('pvHead')) buildPreview();
   const d = s.detail;
   const head = !d ? '<div class="empty"><b>Nothing selected</b><span>Pick a result to see its text here.</span></div>' : [
     `<div class="pvh">${tile((s.table.selected != null && rows[s.table.selected]) ? rows[s.table.selected].badge : '')}<div style="min-width:0"><h2>${esc(d.title)}</h2><div class="sub">${esc(d.subtitle)}</div></div></div>`,
-    `<div class="acts">${d.actions.map((e) => btn(e)).join('')}</div>`,
+    `<div class="acts">${d.actions.map((e) => /^open$/i.test(e.label) ? btn(e, 'primary', 'Open <kbd>Enter</kbd>') : btn(e)).join('')}</div>`,
     d.signals.length ? `<div class="meters">${d.signals.map((g) => `<div class="meter" title="${esc(g.hint)}"><small><span>${esc(g.label)}</span><span>${Math.round(g.fraction * 100)}%</span></small><div class="bar"><i style="width:${Math.round(g.fraction * 100)}%"></i></div></div>`).join('')}</div>` : '',
     d.notes.length ? `<div class="row">${d.notes.map((n) => `<span class="p warn" title="${esc(n.hint)}">${esc(n.text)}</span>`).join('')}</div>` : '',
   ].join('');
   put($('pvHead'), head);
-  put($('matchNav'), d && d.matches ? `<button class="ghost" data-a="${d.matches.previous}" title="Previous match">‹</button><span class="sub">${d.matches.total ? d.matches.current + 1 + ' of ' + d.matches.total : 'No matches'}</span><button class="ghost" data-a="${d.matches.next}" title="Next match">›</button>` : '');
+  put($('pvRelated'), d ? dock(d.related) : '');
+  put($('matchNav'), d && d.matches ? `<button class="ghost" data-a="${d.matches.previous}" title="Previous match">‹</button><span class="sub">${d.matches.total ? d.matches.current + ' of ' + d.matches.total : 'No matches'}</span><button class="ghost" data-a="${d.matches.next}" title="Next match">›</button>` : '');
   const wantText = d && d.text != null && text.id === d.text && text.content != null;
   if (wantText && pvText !== text.id) {
     pvText = text.id;
@@ -235,19 +298,43 @@ function paintPreview(s) {
   }
   if (!wantText) { pvText = -1; lines = []; }
   $('pvWrap').hidden = !wantText;
+  paintMini(wantText);
   put($('pvBlocks'), !wantText && d ? d.blocks.map((b) => `<div class="doc" style="margin-bottom:6px"><div class="l"><i>${esc(b.number)}</i><span>${marked(b.text, b.marks)}</span></div></div>`).join('') : '');
   if (wantText && d.scrollRequest !== pvScroll) {
     pvScroll = d.scrollRequest;
+    // The inner height must exist before scrollTop is set, or the browser clamps it to 0.
+    $('pvH').style.height = lines.length * LINE_H + 'px';
     if (d.scrollToLine != null) $('pvDoc').scrollTop = Math.max(0, d.scrollToLine * LINE_H - $('pvDoc').clientHeight / 3);
   }
   paintLines();
+}
+// One tick per place with matches on the minimap (the bar beside the text); a click on it scrolls there.
+let miniFor = null;
+function lineAt(offset) {
+  let lo = 0, hi = lineStart.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (lineStart[mid] <= offset) lo = mid + 1; else hi = mid; }
+  return Math.max(0, lo - 1);
+}
+function paintMini(on) {
+  if (!on) { miniFor = null; put($('pvMini'), ''); return; }
+  if (miniFor === text.marks) return;
+  miniFor = text.marks;
+  const seen = new Set();
+  let html = '';
+  for (const m of text.marks) {
+    const top = lineAt(m[0]) / Math.max(1, lines.length) * 100, key = Math.round(top * 5);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    html += `<i style="top:${top.toFixed(2)}%"></i>`;
+  }
+  put($('pvMini'), html);
 }
 function paintLines() {
   const doc = $('pvDoc'), h = $('pvH');
   if (!h) return;
   h.style.height = lines.length * LINE_H + 'px';
   const first = Math.max(0, Math.floor(doc.scrollTop / LINE_H) - 3), last = Math.min(lines.length, Math.ceil((doc.scrollTop + doc.clientHeight) / LINE_H) + 3);
-  const marks = text.marks;
+  const marks = text.marks, curLine = snap && snap.detail ? snap.detail.scrollToLine : null;
   let html = '';
   // The marks are in order, so the first one that can touch line `first` is found by bisection.
   let lo = 0, hi = marks.length;
@@ -259,7 +346,8 @@ function paintLines() {
       if (marks[lo][1] > b) break;
       lo++;
     }
-    html += `<div class="l${local.length ? ' hit' : ''}" style="top:${i * LINE_H}px"><i>${i + 1}</i><span>${marked(lines[i], local)}</span></div>`;
+    const here = local.length && curLine === i + 1;
+    html += `<div class="l${local.length ? ' hit' : ''}" style="top:${i * LINE_H}px"><i>${i + 1}</i><span>${marked(lines[i], local, here ? 0 : -1)}</span></div>`;
   }
   put(h, html);
 }
@@ -325,6 +413,12 @@ async function runSelftest() {
     document.querySelector('#feed .rc').click();
     check('selection shows the file', await until(() => snap.detail && $('pvHead').textContent.includes('note-'), 5000), snap.detail && snap.detail.title);
     check('preview text has a marked match', await until(() => document.querySelector('#pvH mark'), 5000));
+    check('the current match is marked', !!document.querySelector('#pvH mark.cur'));
+    check('minimap has a tick', await until(() => document.querySelectorAll('#pvMini i').length > 0, 3000), document.querySelectorAll('#pvMini i').length + ' ticks');
+    check('sort menu lists the sortable columns', (() => { $('bSort').click(); const n = document.querySelectorAll('#menu .mi').length; closeMenu(); return n >= 3; })());
+    const facetBtns = document.querySelectorAll('#facets .fbtn');
+    check('narrow row has facets', facetBtns.length > 0, facetBtns.length + ' facets');
+    if (facetBtns.length) { facetBtns[0].click(); check('a facet menu lists options with counts', document.querySelectorAll('#menu .mi').length > 0, document.querySelectorAll('#menu .mi').length + ' options'); closeMenu(); }
   } catch (e) {
     check('no script error', false, String(e));
   }

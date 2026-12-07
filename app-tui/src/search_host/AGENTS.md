@@ -36,3 +36,15 @@ marks}`, `snap {...document, g, status, title}`. Page -> program: `ready`, `act 
   `color-mix` of them, so themes and the circadian palette apply. Fixed colours are allowed only for the file-type
   tiles (categorical).
 - Selftest uses `SearchSession::open_scratch` (no settings file read or written, no report).
+- **P2 page parts and their sources.** Relevance ring: the cell of the column titled `Relevance` (only with the
+  `neural-search` feature; without it cards have no ring). Narrow row: `sidebar.narrow.sections`, one button per section
+  opening a menu of its options with counts (`menuItems('facet:k')`); `DocSlider`s are not drawn because Search has none.
+  Sort menu: `table.columns[].sort` (`sorted` true = ascending). Related list: `detail.related` dock items. Minimap: one
+  tick per line with a mark, built from the text message's marks.
+- `detail.matches.current` is already one-based; the page shows it as is. The current match is the mark on line
+  `detail.scrollToLine`.
+- Set `#pvH`'s height before `scrollTop` on `#pvDoc`, or the browser clamps the scroll to 0 (the match was not scrolled
+  into view on first paint in P1).
+- **Windows evidence:** `.github/workflows/search-html-windows.yml` builds `app-tui` release on hosted Windows and runs
+  `--gpu-search-html --selftest` in WebView2 (one job, installed runtime; pattern of `taper-surface-windows.yml`). Read its
+  log before changing an assertion: hosted-runner WebView2 differs from a desktop (animations, timing).
