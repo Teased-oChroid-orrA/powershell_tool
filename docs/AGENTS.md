@@ -81,6 +81,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Thread Workbench: Unified axial strength, helical-coil STI and Keensert evidence gates, damage comparison | `docs/thread-workbench.md` |
 | Taper Surface workbench: points on a multi-tapering surface, distance along the surface, HTML front end in a web view | `docs/taper-surface-workbench.md`; `docs/adr/ADR-025-html-workbench-window.md` |
 | Search workbench redesign (mockup B: spotlight start page, result feed, run capsule), native-vs-HTML decision | `docs/search-workbench-redesign.md`; `docs/adr/ADR-026-search-stays-native.md` (superseded), `docs/adr/ADR-027-search-html-window.md` |
+| Bushing workbench as an HTML window (host, bridge, page; inventory and mockup C) | `docs/bushing-workbench-redesign.md`; `docs/adr/ADR-028-bushing-html-window.md` |
 | Dimensionless-solve audit: per crate, where units enter, absolute floors, scaling probes, conversion plan | `docs/dimensionless-audit.md` |
 | FFI contract (native-search ⟷ app) | `docs/ffi.md` |
 | Benchmarking methodology/results | `docs/benchmarking.md` |

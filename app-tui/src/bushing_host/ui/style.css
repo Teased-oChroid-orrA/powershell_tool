@@ -482,3 +482,12 @@ button.tg[aria-pressed=true]{background:var(--select);border-color:var(--accent)
 .dlg .ch.cur{border-color:var(--accent);background:var(--select)}
 .dlg .ch small{display:block;color:var(--muted);font-size:11px}
 .dlg .optrow.off{opacity:.65;cursor:default}
+
+/* centre column: the view switches on top, the views under them (wraps when the column is narrow) */
+.stage{display:flex;flex-direction:column}
+.float{position:relative;left:auto;right:auto;top:auto;margin:8px 12px 0;flex-wrap:wrap;max-width:none;flex:none}
+.float button{white-space:nowrap}
+.float .spacer{display:none}
+.stage .views{position:relative;inset:auto;top:auto;flex:1;min-height:0}
+.app{grid-template-columns:minmax(0,1fr)}
+header{flex-wrap:wrap;row-gap:6px}

@@ -142,7 +142,7 @@ function dock(items, inputs) {
         if (inputs) return inputRow(it);
         return `<div class="stat${it.tone === 'warn' ? ' w' : ''}"><span class="l">${esc(it.label)}</span><span class="v${tn(it.tone)}"${it.action != null ? ` role="button" tabindex="0" data-a="${it.action}"` : ''}>${esc(it.value)}</span></div>`;
       case 'chips': return `<div class="keeps">${it.label ? `<span class="sm">${esc(it.label)}</span>` : ''}${it.chips.map((e) => btn(e)).join('')}</div>`;
-      case 'segmented': return `<span class="seg wide">${it.items.map((e) => btn(e)).join('')}</span>`;
+      case 'segmented': return `<span class="seg wide">${it.items.map((e) => btn(e, '', esc(inputs ? e.label.replace(/ Fit$/, '') : e.label))).join('')}</span>`;
       case 'pills': return `<div class="row">${it.items.map((p) => `<span class="chipc${tn(p.tone)}${p.selected ? ' sel' : ''}"${p.action != null ? ` role="button" tabindex="0" data-a="${p.action}"` : ''}>${esc(p.text)}</span>`).join('')}</div>`;
       case 'verdict': return `<div class="banner${it.tone === 'warn' ? ' warn' : ''}"><span><b>${esc(it.headline)}</b> ${esc(it.detail)}</span>${it.actions.map((e) => btn(e)).join('')}</div>`;
       case 'figures': return `<div class="figs">${it.items.map((f) => `<div class="fig"><small>${esc(f.label)}</small><b>${esc(f.value)}</b> <span>${esc(f.unit)}</span>${[].concat(f.detail || []).map((d) => `<span class="d">${esc(d)}</span>`).join('')}</div>`).join('')}</div>`;
@@ -377,7 +377,7 @@ async function runSelftest() {
   const lines = [];
   let ok = true;
   const check = (name, pass, detail) => { lines.push(`host.selftest ${name}: ${pass ? 'ok' : 'FAILED'}${detail ? ' (' + detail + ')' : ''}`); if (!pass) ok = false; };
-  const press = (key, extra) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key, bubbles: true, cancelable: true }, extra || {})));
+  const press = (key, target) => (target || document).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   try {
     check('page has the program\'s first snapshot', await until(() => snap, 20000));
     check('palette applied', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().startsWith('#'), getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
@@ -392,7 +392,7 @@ async function runSelftest() {
     const before = edge.value;
     box.focus();
     box.value = '1.2';
-    press('Enter');
+    press('Enter', box);
     check('typed value reached the program', await until(() => find(snap.inputs, 'Edge Distance').value.startsWith('1.2'), 5000), before + ' -> ' + find(snap.inputs, 'Edge Distance').value);
     const boxNow = () => [...document.querySelectorAll('#inputs input[data-f]')].find((b) => b.getAttribute('aria-label').includes('Edge Distance'));
     check('the box shows the program\'s value', await until(() => document.activeElement !== boxNow() && find(snap.inputs, 'Edge Distance').value.startsWith(boxNow().value), 3000), boxNow().value);
@@ -423,7 +423,8 @@ async function runSelftest() {
       check('Send dialog closes', await until(() => !snap.dialog, 5000));
     }
     // Layout: nothing spills sideways and the header does not wrap over the steps.
-    check('no sideways scroll', document.documentElement.scrollWidth <= innerWidth + 1, document.documentElement.scrollWidth + ' of ' + innerWidth);
+    const wide = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().right > innerWidth + 0.5).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.id}:${Math.round(e.getBoundingClientRect().right)}`);
+    check('no sideways scroll', document.documentElement.scrollWidth <= innerWidth + 1, document.documentElement.scrollWidth + ' of ' + innerWidth + (wide.length ? '; ' + wide.join(' ') : ''));
     const hb = document.querySelector('header').getBoundingClientRect(), sb = document.querySelector('.steps').getBoundingClientRect();
     check('header sits above the steps', hb.bottom <= sb.top + 1, Math.round(hb.bottom) + ' / ' + Math.round(sb.top));
     const clipped = [...document.querySelectorAll('#inputs .lab')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
