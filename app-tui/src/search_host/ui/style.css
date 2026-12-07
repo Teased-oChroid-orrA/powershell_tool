@@ -201,3 +201,6 @@ button.off{opacity:.5}
 .rl[data-a]{cursor:pointer}.rl[data-a]:hover{border-color:var(--accent)}
 .tn-title{color:var(--accent)}.tn-warn{color:var(--warn)}.tn-dim{color:var(--muted)}
 .menu .mi.off{opacity:.5}
+#runBtns button{padding:9px 22px;border-radius:12px}
+#bSort{padding:3px 12px;border-radius:99px;white-space:nowrap}
+button.primary kbd{border-color:#fff5;color:#fffc}

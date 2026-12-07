@@ -161,7 +161,8 @@ function paintSpot(s) {
   $('reading').hidden = !s.reading.length;
   put($('runBtns'), s.buttons.map((e, i) => btn(e, i === 0 ? (/stop/i.test(e.label) ? 'stop' : 'primary') : '')).join(''));
   const choices = (find && find.choices) || [];
-  put($('sugg'), choices.map((e) => btn(e, 'p add')).join('') + (find && find.error ? `<span class="err">${esc(find.error)}</span>` : ''));
+  const fromHits = choices.some((e) => /related from hits/i.test(e.shortcut || ''));
+  put($('sugg'), (fromHits ? '<span class="sub">Related from hits</span>' : '') + choices.map((e) => btn(e, 'p add')).join('') + (find && find.error ? `<span class="err">${esc(find.error)}</span>` : '') + (find && find.note ? `<span class="fnote" style="margin-left:auto">${esc(find.note)}</span>` : ''));
   put($('browse'), folder && folder.trailing ? btn(folder.trailing, 'ghost') : '');
   put($('also'), s.sidebar && s.sidebar.alsoIndexed && s.sidebar.alsoIndexed.label ? btn(s.sidebar.alsoIndexed, 'p add') : '');
   const note = folder && (folder.error || folder.note);
@@ -279,7 +280,7 @@ function paintPreview(s) {
   const d = s.detail;
   const head = !d ? '<div class="empty"><b>Nothing selected</b><span>Pick a result to see its text here.</span></div>' : [
     `<div class="pvh">${tile((s.table.selected != null && rows[s.table.selected]) ? rows[s.table.selected].badge : '')}<div style="min-width:0"><h2>${esc(d.title)}</h2><div class="sub">${esc(d.subtitle)}</div></div></div>`,
-    `<div class="acts">${d.actions.map((e) => btn(e)).join('')}</div>`,
+    `<div class="acts">${d.actions.map((e) => /^open$/i.test(e.label) ? btn(e, 'primary', 'Open <kbd>Enter</kbd>') : btn(e)).join('')}</div>`,
     d.signals.length ? `<div class="meters">${d.signals.map((g) => `<div class="meter" title="${esc(g.hint)}"><small><span>${esc(g.label)}</span><span>${Math.round(g.fraction * 100)}%</span></small><div class="bar"><i style="width:${Math.round(g.fraction * 100)}%"></i></div></div>`).join('')}</div>` : '',
     d.notes.length ? `<div class="row">${d.notes.map((n) => `<span class="p warn" title="${esc(n.hint)}">${esc(n.text)}</span>`).join('')}</div>` : '',
   ].join('');
