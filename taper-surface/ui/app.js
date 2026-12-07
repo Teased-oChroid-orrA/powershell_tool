@@ -1035,7 +1035,15 @@ async function selftest() {
   let maxAnim = 0;
   const sampler = setInterval(() => { maxAnim = Math.max(maxAnim, [...document.querySelectorAll('number-flow')].reduce((n, el) => n + (el.shadowRoot?.getAnimations().length || 0), 0)); }, 16);
   $('unitSeg').querySelector('[data-unit=mm]').click(); await pause(200); await settle(); await pause(300); clearInterval(sampler);
-  check('numbers animate when the solve changes them', maxAnim > 0, maxAnim + ' running animations at the peak');
+  /* The library skips animation when the system asks for reduced motion (a hosted Windows runner may), when the browser lacks
+     what it needs, or when the document is hidden. Report which, and assert what that state means: no animation and the
+     right digits when motion is off, running animations when it is on. */
+  const mo = window.numberFlowMotion, reduced = !!mo?.reduce?.matches;
+  lines.push('info NumberFlow environment · canAnimate ' + mo?.canAnimate + ' · prefers-reduced-motion ' + reduced + ' · ' + matchMedia('(prefers-reduced-motion: reduce)').matches + ' · visibility ' + document.visibilityState);
+  if (reduced) {
+    const q = res(M.points[0]).at, shown = [...$('right').querySelectorAll('.xyz number-flow')].map(el => el._data?.valueAsString);
+    check('reduced motion: no animation, digits still right', maxAnim === 0 && q && shown.length === 3 && shown.every((t, k) => t === fmt(q.xyz[k])), maxAnim + ' animations · ' + shown.join(' / '));
+  } else check('numbers animate when the solve changes them', mo?.canAnimate === true && document.visibilityState === 'visible' && maxAnim > 0, maxAnim + ' running animations at the peak');
   check('millimetres', M.unit === 'mm' && Math.abs(M.nodes[3].x - 609.6) < 1e-9);
   travel(undoStack, redoStack); await settle(); check('undo', M.unit === 'in');
   const { csv } = await call({ op: 'export', project: M }); check('CSV export', csv.includes('PT3.1'));
