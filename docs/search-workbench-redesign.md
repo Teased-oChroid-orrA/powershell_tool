@@ -49,6 +49,7 @@ Owner decision 2026-12-06: the native egui page did not look like mockup B, so S
 Taper Surface (`app-tui/src/search_host/`, `--gpu-search-html [folder]`; `docs/adr/ADR-027-search-html-window.md`). The
 `SearchSession`, `SearchAct` and `Document` stay the one backend; the page only draws snapshots. Phases: P1 shell,
 start page, Find / Search / Stop, folder, run capsule (done: the `--selftest` driver passes on macOS WebKit); P2 result
-feed, stats strip, facets, preview and minimap; P3 notices, insight card, popovers, Exclude row details, types modal,
+feed (relevance ring, match counts), stats strip, Narrow facets, sort menu, preview related list, minimap and
+current-match mark (done; selftest checks them in the real window; Windows by CI only); P3 notices, insight card, popovers, Exclude row details, types modal,
 movable cards; P4 dashboard tile opens the window, the native page and parked tab go, docs rewritten. Until P4 the
 egui Search page above still works and is the reference for every feature.
