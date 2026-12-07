@@ -473,6 +473,55 @@ async function runSelftest() {
     const facetBtns = document.querySelectorAll('#facets .fbtn');
     check('narrow row has facets', facetBtns.length > 0, facetBtns.length + ' facets');
     if (facetBtns.length) { facetBtns[0].click(); check('a facet menu lists options with counts', document.querySelectorAll('#menu .mi').length > 0, document.querySelectorAll('#menu .mi').length + ' options'); closeMenu(); }
+    // ---- P3: NumberFlow, popovers, value card, types modal, context menu, layout, status strip ----
+    const printed = () => { const el = document.querySelector('#sumbar number-flow'); return el && el._data && el._data.valueAsString; };
+    check('the stats strip prints the program\'s number through NumberFlow', await until(() => printed() === String(snap.stats[0].value), 4000), printed() + ' vs ' + snap.stats[0].value);
+    check('the status strip carries the ribbon text', snap.ribbon ? $('status').textContent.includes(snap.ribbon.state) : $('status').textContent.length > 0, $('status').textContent.slice(0, 60));
+    $('bOptions').click();
+    const optionsPanel = snap.panels.find((p) => p.label === 'Options');
+    check('Options opens a popover', await until(() => $('pop').classList.contains('open'), 2000));
+    check('Options tabs list the program\'s cards', document.querySelectorAll('#optTabs [data-tab]').length === optionsPanel.cards.length, optionsPanel.cards.length + ' cards');
+    const proxOf = () => [...document.querySelectorAll('#pop .fld')].find((r) => r.querySelector('.sp').textContent === 'Proximity lines');
+    const proxRow = proxOf();
+    check('a typed setting is a clickable row', !!proxRow);
+    if (proxRow) {
+      proxRow.click();
+      check('clicking it opens the value card', await until(() => $('vcard').open, 4000), proxRow.outerHTML.slice(0, 160) + ' | vc=' + JSON.stringify(snap.valueCard).slice(0, 120));
+      const inp = $('vcard').querySelector('[data-vc]');
+      check('the value card has an input holding the current value', !!inp && inp.value !== '', inp && inp.value);
+      if (inp) {
+        inp.value = '7';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        $('vcFoot').querySelector('.primary').click();
+        check('Apply closes the card', await until(() => !$('vcard').open, 4000));
+        check('Apply stored the typed value', await until(() => { const r = proxOf(); return r && /7/.test(r.textContent); }, 4000));
+        proxOf().click();
+        await until(() => $('vcard').open, 4000);
+        $('vcFoot').querySelector('.ghost').click();
+        check('Cancel closes the card', await until(() => !$('vcard').open, 4000));
+      }
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check('Escape closes the popover', await until(() => !$('pop').classList.contains('open'), 2000));
+    $('bHelp').click();
+    check('Help opens the Find guide', await until(() => $('pop').classList.contains('open') && /Find|SEARCH/i.test($('pop').textContent), 2000));
+    closePop();
+    const typesChip = [...document.querySelectorAll('button')].find((b) => /^Types:/.test(b.textContent));
+    check('the Types chip is on the page', !!typesChip);
+    if (typesChip) {
+      typesChip.click();
+      check('the Types chip opens the file-types modal', await until(() => $('typesDlg').open && $('typesDlg').querySelectorAll('.typegrid label').length > 0, 4000), $('typesDlg').querySelectorAll('.typegrid label').length + ' types ' + (snap.modal ? snap.modal.card.items.length + ' items, ' + snap.modal.card.items.filter((i) => i.k === 'field').length + ' fields' : 'no modal'));
+      $('tyClose').querySelector('button').click();
+      check('Close closes the file-types modal', await until(() => !$('typesDlg').open, 4000));
+    }
+    const rowEl = document.querySelector('#feed [data-row]');
+    rowEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));
+    check('a right-click opens the result menu', await until(() => $('menu').classList.contains('open') && $('menu').querySelectorAll('[data-a]').length > 0, 4000), $('menu').querySelectorAll('[data-a]').length + ' entries');
+    closeMenu();
+    applyLayout({ detailFirst: true, stacked: false, split: 0.4 });
+    check('a stored layout puts the preview first', $('pPrev').style.order === '0' && $('pRes').style.order === '2');
+    $('split').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    check('double-clicking the splitter resets the layout', $('pRes').style.order === '0' && $('pPrev').style.order === '2');
   } catch (e) {
     check('no script error', false, String(e));
   }
