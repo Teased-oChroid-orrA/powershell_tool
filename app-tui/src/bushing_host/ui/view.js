@@ -15,8 +15,9 @@ const View = (() => {
   const DEFAULT_KEY = [0, 1, 2, 3].map((k) => colormap(k / 3));
 
   // What the person chose for the picture: kept between sessions, like the native window's display settings.
-  const ui = { style: store.get('style', 'shaded'), bg: store.get('bg', 'theme'), mesh: store.get('mesh', false), key: store.get('key', null) || DEFAULT_KEY, yaw: 0, pitch: 0, zoom: 1, px: 0, py: 0, dark: true };
+  const ui = { style: store.get('style', 'shaded'), bg: store.get('bg', 'theme'), mesh: store.get('mesh', false), legend: store.get('legend', 'tr'), key: store.get('key', null) || DEFAULT_KEY, yaw: 0, pitch: 0, zoom: 1, px: 0, py: 0, dark: true };
   const STYLES = [['shaded', 'Shaded'], ['edges', 'Shaded + edges'], ['hlv', 'Hidden lines visible'], ['hlr', 'Hidden lines removed'], ['wire', 'Wireframe']];
+  const CORNERS = [['tr', 'Top right'], ['tl', 'Top left'], ['br', 'Bottom right'], ['bl', 'Bottom left']];
   const BACKS = [['theme', 'Theme'], ['black', 'Black'], ['white', 'White'], ['grey', 'Grey'], ['g2w', 'Grey to white'], ['b2g', 'Black to grey']];
   const GROUND = { black: [[0, 0, 0], [0, 0, 0]], white: [[1, 1, 1], [1, 1, 1]], grey: [[0.5, 0.5, 0.5], [0.5, 0.5, 0.5]], g2w: [[0.5, 0.5, 0.5], [1, 1, 1]], b2g: [[0, 0, 0], [0.5, 0.5, 0.5]] };
   const VIEWS = { front: [0, 0], back: [Math.PI, 0], left: [-Math.PI / 2, 0], right: [Math.PI / 2, 0], top: [0, -Math.PI / 2], bottom: [0, Math.PI / 2], isometric: [-Math.PI / 4, -0.6155] };
@@ -216,12 +217,13 @@ void main(){ o=vec4(uColor,1.); }`;
     } else {
       html = `<div><b>Colour key</b></div><div class="key">${keyLabels.map((l, i) => `<label><input type="color" data-key="${i}" value="${hex(ui.key[i])}" aria-label="${esc(l)} colour">${esc(l)}</label>`).join('')}</div><button class="ghost" data-keyreset="1">Reset colours</button>`;
     }
+    el.dataset.pos = ui.legend;
     if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
   }
 
   function controls() {
     const opt = (list, v) => list.map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('');
-    return `<label>Style <select data-pic="style">${opt(STYLES, ui.style)}</select></label><label>Background <select data-pic="bg">${opt(BACKS, ui.bg)}</select></label>`
+    return `<label>Style <select data-pic="style">${opt(STYLES, ui.style)}</select></label><label>Background <select data-pic="bg">${opt(BACKS, ui.bg)}</select></label><label>Legend <select data-pic="legend">${opt(CORNERS, ui.legend)}</select></label>`
       + `<div class="seg wide">${['front', 'back', 'left', 'right'].map((n) => `<button data-std="${n}">${n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div>`
       + `<div class="seg wide">${['top', 'bottom', 'isometric'].map((n) => `<button data-std="${n}">${n === 'isometric' ? 'Isometric' : n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div>`;
   }
@@ -287,7 +289,7 @@ void main(){ o=vec4(uColor,1.); }`;
     scene(m) { scene = m; keys = m.keys || keys; $('empty3d').classList.toggle('on', !!m.empty); $('empty3d').textContent = m.empty ? m.label : ''; upload(); legend(keys); later(); },
     hasScene: () => !!scene,
     setDark(d) { ui.dark = d; later(); },
-    set(k, v) { ui[k] = v; if (k === 'style' || k === 'bg' || k === 'mesh') store.set(k, v); later(); },
+    set(k, v) { ui[k] = v; if (k === 'style' || k === 'bg' || k === 'mesh' || k === 'legend') store.set(k, v); if (k === 'legend') legend(keys); later(); },
     key(i, hexValue) { ui.key[i] = unhex(hexValue); store.set('key', ui.key); later(); },
     resetKey() { ui.key = DEFAULT_KEY.map((c) => c.slice()); store.set('key', ui.key); legend(keys); later(); },
     // Draw now and say what share of the canvas has something on it (the self test's proof that the picture is not blank).

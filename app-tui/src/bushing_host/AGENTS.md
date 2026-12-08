@@ -40,6 +40,13 @@ program asked for, lowercase `StandardView`). The snapshot carries `show` (`spli
   native window. The page sends only the number, never the unit text shown in the value ("0.5000 in").
 - **Never rebuild an input under the caret.** `paintInputs` and `paintOverlay` skip while a text box has focus and
   repaint on `focusout`; `commit` also repaints after 600 ms in case the program rejected the value and sent no change.
+- **The picker's list follows the search as it is typed.** `paintOverlay` keeps the focused row (`patchOverlay`) and replaces
+  the rest; returning early while a box has focus freezes the list. A newly opened card puts the caret in its first box.
+- **The CV fields are result-card inputs**: `dock()` draws a `number`/`text` field with an action as an edit box in any
+  card, and the right-pane tabs are not rebuilt while one has focus.
+- **Narrow windows**: below 1100 px the results are a drawer behind `#edgeTab` (below 700 px the inputs behind `#leftTab`);
+  the steps open them; `--dtop` (set from the header's height) is where they start. The late `max-width:1100px` block in
+  `style.css` supersedes the older stacked layout above it.
 - **One action table per snapshot generation** (`TABLES_KEPT` = 8). Never keep an action number past its snapshot.
 - **A label starting `! ` marks an input a failing check points at**; the page strips it and flags the row.
 - **The right pane is split by card id**: `bushing-verdict` = hero, `bushing-fixes` = Ways to fix tab,

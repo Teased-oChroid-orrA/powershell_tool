@@ -1,6 +1,6 @@
 # Bushing workbench redesign (HTML window)
 
-Status: inventory + mockup for owner approval (2026-12-07). Nothing is built yet.
+Status: mockup C approved 2026-12-07; P1-P2 built (PRs 442, 443). P3 audit (this branch): every inventory id is reachable through the page; gaps found and fixed were A13 (edge tabs), the picker search not updating while typing (C1-C5), the CV fields without edit boxes (G3), legend position (H1) and the header wrapping at 1280 px. Bridge tests `a_picker_reaches_its_library...`, `the_inputs_hold_the_advanced_sections...`, `the_cross_check_cv_fields...`, `the_quick_check_runs...`, `save_and_export...` cover the flows; the engineering behind them is `editor/bushing/tests.rs`.
 Request (owner, 2026-12-07): "make it modern and aesthetically pleasing like the taper workbench. Do not remove any
 existing feature. Transition to the new UI/UX platform."
 
