@@ -35,6 +35,8 @@ pub fn scene_message(s: &Scene) -> Value {
         "n": s.positions.len(), "triangles": s.triangles.len() / 3,
         "pos": floats(s.positions.iter().flatten().copied()),
         "val": floats(s.samples.iter().map(|v| v[3])),
+        // The other nodal fields of a solved model (the page offers them to colour by); the bridge adds each one's unit.
+        "fields": s.fields.iter().map(|f| json!({"label": f.label, "range": f.range, "val": floats(f.values.iter().copied())})).collect::<Vec<_>>(),
         "tri": base64(&s.triangles.iter().flat_map(|i| i.to_le_bytes()).collect::<Vec<u8>>()),
     })
 }

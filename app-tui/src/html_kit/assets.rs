@@ -19,6 +19,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         "kit.css" => (CSS, include_bytes!("ui/kit.css")),
         "workbench.css" => (CSS, include_bytes!("ui/workbench.css")),
         "kit.js" => (JS, include_bytes!("ui/kit.js")),
+        "panes.css" => (CSS, include_bytes!("ui/panes.css")),
+        "panes.js" => (JS, include_bytes!("ui/panes.js")),
+        "view.js" => (JS, include_bytes!("ui/view.js")),
         "numberflow.js" => (JS, include_bytes!("ui/numberflow.js")),
         "vendor/index.mjs" => (JS, include_bytes!("ui/vendor/index.mjs")),
         "vendor/lite.mjs" => (JS, include_bytes!("ui/vendor/lite.mjs")),
@@ -89,7 +92,7 @@ mod tests {
 
     #[test]
     fn the_shared_files_are_built_in_and_name_no_web_address() {
-        for name in ["kit.css", "workbench.css", "kit.js", "numberflow.js", "vendor/index.mjs", "vendor/lite.mjs", "vendor/ssr-DvIINv8w.mjs", "vendor/csp.mjs", "vendor/plugins.mjs", "vendor/esm-env.mjs"] {
+        for name in ["kit.css", "workbench.css", "panes.css", "kit.js", "panes.js", "view.js", "numberflow.js", "vendor/index.mjs", "vendor/lite.mjs", "vendor/ssr-DvIINv8w.mjs", "vendor/csp.mjs", "vendor/plugins.mjs", "vendor/esm-env.mjs"] {
             let (kind, bytes) = asset(name).unwrap_or_else(|| panic!("{name}"));
             let text = std::str::from_utf8(bytes).unwrap();
             assert!(!text.contains("http://") && !text.contains("https://"), "{name} names a web address");
