@@ -464,6 +464,44 @@ async function runSelftest() {
       press('Escape');
       check('Send dialog closes', await until(() => !snap.dialog, 5000));
     }
+    // The drawings: WebGL2 draws the 3D joint, and the sketches carry text that does not run into each other.
+    check('WebGL2 is available', View.webgl());
+    check('the program sent the 3D scene', await until(() => View.hasScene(), 10000));
+    const cover = View.probe();
+    check('the 3D picture is not blank', cover > 0.02, 'coverage ' + cover.toFixed(3));
+    const overlaps = (id) => {
+      const boxes = [...document.querySelectorAll(`#${id} svg text`)].map((t) => { const b = t.getBBox(); return { t: t.textContent, x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height }; });
+      const clash = [];
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a.x0 < b.x1 - 0.5 && b.x0 < a.x1 - 0.5 && a.y0 < b.y1 - 0.5 && b.y0 < a.y1 - 0.5) clash.push(a.t + ' / ' + b.t);
+      }
+      return { n: boxes.length, clash };
+    };
+    for (const id of ['skAxial', 'skCross']) {
+      check(`${id} has its labels`, await until(() => overlaps(id).n > 0, 10000), overlaps(id).n + ' labels');
+      const o = overlaps(id);
+      check(`${id} labels do not overlap`, o.clash.length === 0, o.clash.slice(0, 3).join('; '));
+    }
+    const shown = () => $('views').dataset.show;
+    for (const [name, want] of [['axial', 'sketch0'], ['cross', 'sketch1'], ['3d', 'model'], ['split', 'split']]) {
+      const b = [...document.querySelectorAll('#float button[data-label]')].find((e) => e.dataset.label.toLowerCase().includes(name));
+      check(`a ${name} view button is there`, !!b);
+      if (b) {
+        b.click();
+        check(`${name} view shows`, await until(() => shown() === want, 5000), shown());
+      }
+    }
+    const yaw = View.ui.yaw, canvas = $('gl3d'), at = canvas.getBoundingClientRect();
+    const ptr = (type, dx) => canvas.dispatchEvent(new PointerEvent(type, { clientX: at.left + 40 + dx, clientY: at.top + 40, pointerId: 7, bubbles: true, button: 0, buttons: 1 }));
+    ptr('pointerdown', 0); ptr('pointermove', 30); ptr('pointerup', 30);
+    check('dragging the 3D picture orbits it', View.ui.yaw !== yaw, yaw.toFixed(3) + ' -> ' + View.ui.yaw.toFixed(3));
+    if (!$('drawer').hidden) {
+      $('plotHead').click();
+      check('the through-wall drawer opens', await until(() => !$('under').hidden && $('under').children.length > 0, 3000));
+      $('plotHead').click();
+      check('the through-wall drawer closes', await until(() => $('under').hidden, 3000));
+    }
     // Layout: nothing spills sideways and the header does not wrap over the steps.
     const wide = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().right > innerWidth + 0.5).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.id}:${Math.round(e.getBoundingClientRect().right)}`);
     check('no sideways scroll', document.documentElement.scrollWidth <= innerWidth + 1, document.documentElement.scrollWidth + ' of ' + innerWidth + (wide.length ? '; ' + wide.join(' ') : ''));

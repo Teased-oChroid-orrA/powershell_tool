@@ -304,6 +304,65 @@ mod tests {
         assert_eq!(input(&snap(&mut b), "Edge Distance")["value"], "1.1000 in");
     }
 
+    fn sketch_of(b: &mut Bridge) -> Value {
+        b.tick().into_iter().find(|m| m["t"] == "sketch").expect("a sketch message")
+    }
+
+    #[test]
+    fn the_page_size_message_lays_each_drawing_out_in_its_room() {
+        let (mut b, _dir) = bridge();
+        assert!(b.tick().iter().any(|m| m["t"] == "sketch"));
+        b.handle(&json!({"op": "size", "panes": [{"w": 420.0, "h": 360.0}, {"w": 420.0, "h": 360.0}], "charW": 6.0, "lineH": 13.0}));
+        let m = sketch_of(&mut b);
+        assert_eq!(m["any"], true);
+        let panes = m["panes"].as_array().unwrap();
+        assert_eq!(panes.len(), 2);
+        for p in panes {
+            assert_eq!((p["w"].as_f64(), p["h"].as_f64()), (Some(420.0), Some(360.0)));
+            assert!(!p["labels"].as_array().unwrap().is_empty(), "a drawing carries its labels");
+            assert!(!p["strokes"].as_array().unwrap().is_empty());
+            assert!(p["title"].as_str().is_some());
+        }
+        assert!(b.tick().iter().all(|m| m["t"] != "sketch"), "the same room lays nothing out again");
+    }
+
+    #[test]
+    fn a_drawing_that_is_not_on_show_has_no_room_and_no_layout() {
+        let (mut b, _dir) = bridge();
+        b.tick();
+        b.handle(&json!({"op": "size", "panes": [{"w": 420.0, "h": 360.0}, {}], "charW": 6.0, "lineH": 13.0}));
+        let panes = sketch_of(&mut b)["panes"].clone();
+        assert!(panes[0].is_object() && panes[1].is_null());
+        // A room too small to draw in is no room.
+        b.handle(&json!({"op": "size", "panes": [{"w": 10.0, "h": 10.0}, {}], "charW": 6.0, "lineH": 13.0}));
+        assert!(sketch_of(&mut b)["panes"][0].is_null());
+    }
+
+    #[test]
+    fn an_absurd_text_size_is_ignored() {
+        let (mut b, _dir) = bridge();
+        b.tick();
+        b.handle(&json!({"op": "size", "panes": [{"w": 420.0, "h": 360.0}, {}], "charW": 0.0, "lineH": 1e9}));
+        assert_eq!(b.text, draw::Text::default());
+    }
+
+    #[test]
+    fn the_scene_is_sent_once_with_its_colour_key_labels_and_reset_view_asks_for_isometric() {
+        let (mut b, _dir) = bridge();
+        let first = b.tick();
+        let scene = first.iter().find(|m| m["t"] == "scene").unwrap();
+        assert!(scene["triangles"].as_u64().unwrap() > 0);
+        assert_eq!(scene["pos"].as_str().unwrap().len(), scene["n"].as_u64().unwrap() as usize * 16, "12 bytes a vertex in base64");
+        assert!(scene["keys"].is_array());
+        let s = first.iter().find(|m| m["t"] == "snap").unwrap().clone();
+        let reset = s["switches"].as_array().unwrap().iter().find(|e| e["label"] == "Reset view").unwrap();
+        click(&mut b, &s, &reset["action"]);
+        let out = b.tick();
+        let view = out.iter().find(|m| m["t"] == "view").expect("a view message");
+        assert_eq!(view["name"], "isometric");
+        assert!(out.iter().all(|m| m["t"] != "scene"), "a view change is not a new scene");
+    }
+
     #[test]
     fn the_send_dialog_and_the_cross_check_are_in_the_snapshot() {
         let (mut b, _dir) = bridge();
