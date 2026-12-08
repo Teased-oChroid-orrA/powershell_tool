@@ -440,11 +440,6 @@ impl Gui {
     pub(crate) fn nudge(&self) -> Option<&str> {
         self.nudge.as_deref()
     }
-    /// Open a page popover by its key (a panel's label, `help:<input id>`), as a click would.
-    #[cfg(test)]
-    pub(crate) fn open_doc_popover(&mut self, key: &str) {
-        self.doc.open = Some(key.to_string());
-    }
     #[cfg(test)]
     pub(crate) fn palette_open(&self) -> bool {
         self.palette.is_some()

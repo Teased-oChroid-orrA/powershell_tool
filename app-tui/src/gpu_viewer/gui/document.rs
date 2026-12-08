@@ -5,7 +5,6 @@
 //! by `page_layout`: a card dragged by its grip to a side of the room goes there and the other makes room, the
 //! splitter between them sets their shares, and both are kept between sessions (`PageLayout` in the display settings).
 mod rail;
-mod search;
 mod stackup;
 use super::{
     page_layout,
@@ -89,8 +88,6 @@ pub(super) struct DocState {
     room: Option<Rect>,
     /// The extra inputs drawn last frame: one that appears empty takes the keyboard.
     extra_seen: Vec<u8>,
-    /// The Search page's look (rounder cards, pill buttons) is being drawn: shared helpers follow it.
-    modern: bool,
 }
 
 fn card_frame(p: &Palette) -> egui::Frame {
@@ -236,18 +233,9 @@ impl Gui {
             }
             return;
         }
-        let search_shell = doc.sidebar.is_some();
-        self.doc.modern = search_shell;
-        if search_shell {
-            ui.painter().rect_filled(area, 0.0, p.bg);
-        }
         // The basket tray takes the page's bottom edge and the Refine rail its left edge; the page keeps the rest.
         let area = self.rail_and_basket(ui, area, doc, p, out, hint);
-        let inner = area.shrink2(if search_shell {
-            Vec2::new(26.0, 12.0)
-        } else {
-            Vec2::new(16.0, 6.0)
-        });
+        let inner = area.shrink2(Vec2::new(16.0, 6.0));
         // A press outside the open popover (and outside the control that opened it) closes it, as a menu does.
         if self.doc.open.is_some() {
             let pressed = ui.input(|i| {
@@ -267,13 +255,6 @@ impl Gui {
         }
         if doc.modal.is_some() {
             self.doc.open = None;
-        }
-        if search_shell {
-            self.search_page(ui, area, inner, doc, p, out, hint);
-            if let Some(m) = &doc.modal {
-                self.modal(ui.ctx(), m, p, out);
-            }
-            return;
         }
         ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("document"), |ui| {
             egui::ScrollArea::vertical()
@@ -442,13 +423,9 @@ impl Gui {
             });
     }
 
-    /// The frame of a page card: the Search page's rounder, softer one, or the classic one.
+    /// The frame of a page card.
     fn page_card(&self, p: &Palette) -> egui::Frame {
-        if self.doc.modern {
-            search::card(p, 18, 14)
-        } else {
-            card_frame(p)
-        }
+        card_frame(p)
     }
 
     /// The handle a card is moved by: six dots before its title (the title is part of the handle). Dropped near a side
@@ -1217,7 +1194,7 @@ impl Gui {
                     p.line
                 },
             );
-            let radius = if self.doc.modern { 17 } else { 8 };
+            let radius = 8;
             ui.painter().rect(
                 rect,
                 CornerRadius::same(radius),
@@ -1543,7 +1520,7 @@ impl Gui {
         hint: &mut Option<String>,
     ) -> Rect {
         let big = height >= 48.0;
-        let radius = if big { 16 } else if self.doc.modern { 12 } else { 8 };
+        let radius = if big { 16 } else { 8 };
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let bg = ui.painter().add(Shape::Noop);
         let trailing_w = input

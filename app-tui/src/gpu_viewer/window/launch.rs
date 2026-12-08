@@ -68,23 +68,20 @@ pub(super) fn build_workbench(kind: EditorKind, path: &std::path::Path) -> Resul
         EditorKind::PlateEdge => model(ed::plate_edge::PlateEdgeSession::open(path)?),
         EditorKind::Thread => model(ed::thread_workbench::ThreadSession::open(path)?),
         EditorKind::Assembly => model(ed::assembly::AssemblySession::open(path)?),
-        EditorKind::Search => {
-            // The search and index stages are logged like the terminal toolbox's (no paths or terms, see debug_log).
-            crate::debug_log::init();
-            Ok(page(ed::search::SearchSession::open(Some(path))?, "search"))
-        }
         EditorKind::Materials => Ok(page(ed::materials::MaterialsSession::open(Some(path))?, "materials")),
         EditorKind::PressureVessel => model(ed::vessel::VesselSession::open(path)?),
         EditorKind::Preload => model(ed::preload::PreloadSession::open(path)?),
         EditorKind::Lug => model(ed::lug::LugSession::open(path)?),
-        EditorKind::Taper => Err("Taper Surface opens in a window of its own".into()),
+        EditorKind::Taper | EditorKind::Search => Err("this workbench opens in a window of its own".into()),
     }
 }
 
 /// Open `kind` on `path` in a window of its own (`--gpu-solid [file]`, ...).
 pub fn run_workbench(kind: EditorKind, path: &std::path::Path) -> Result<(), String> {
-    if kind == EditorKind::Taper {
-        return crate::taper_host::run(path);
+    match kind {
+        EditorKind::Taper => return crate::taper_host::run(path),
+        EditorKind::Search => return crate::search_host::run(path),
+        _ => {}
     }
     let built = build_workbench(kind, path)?;
     let _lease = built.lease;

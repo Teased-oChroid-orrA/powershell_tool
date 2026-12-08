@@ -2899,21 +2899,6 @@ fn clicking_the_suggestions_badge_opens_the_pills() {
     assert!(gui.target_labels().contains(&pill), "the badge did not open the pills: {:?}", gui.target_labels());
 }
 
-/// Clicks the control the page labelled `label` (press and release, then a few settling frames); returns what the two
-/// click frames reported.
-#[cfg(feature = "gpu-viewer")]
-fn click_label(gui: &mut crate::gpu_viewer::gui::Gui, s: &SearchSession, label: &str) -> Vec<crate::gpu_viewer::menu::Outcome> {
-    let (x, y) = gui.find_target(label).unwrap_or_else(|| panic!("no control {label:?}: {:?}", gui.target_labels()));
-    let at = egui::pos2(x as f32, y as f32);
-    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-    let mut out = gui_frame(gui, s, vec![egui::Event::PointerMoved(at), button(true)]);
-    out.extend(gui_frame(gui, s, vec![button(false)]));
-    for _ in 0..3 {
-        gui_frame(gui, s, Vec::new());
-    }
-    out
-}
-
 /// Before the first run the page is the spotlight start page; a search that has run replaces it with the stats strip
 /// and the result cards.
 #[test]
@@ -2924,74 +2909,49 @@ fn the_start_page_shows_only_before_the_first_run() {
     assert!(!view::document(&ran).sidebar.as_ref().expect("a Search sidebar").idle);
 }
 
-#[cfg(feature = "gpu-viewer")]
 #[test]
-fn the_idle_page_offers_the_cards_and_the_finished_page_the_result_feed() {
-    use crate::gpu_viewer::gui::Gui;
-    let mut gui = Gui::new();
-    let idle = SearchSession::in_memory();
-    for _ in 0..4 {
-        gui_frame(&mut gui, &idle, Vec::new());
-    }
-    let labels = gui.target_labels();
-    assert!(labels.iter().any(|l| l == "Save current settings"), "idle cards missing: {labels:?}");
-    assert!(!labels.iter().any(|l| l.starts_with("row ")), "result cards on the start page: {labels:?}");
-
-    let ran = with_results();
-    let mut gui = Gui::new();
-    for _ in 0..4 {
-        gui_frame(&mut gui, &ran, Vec::new());
-    }
-    let labels = gui.target_labels();
-    assert!(!labels.iter().any(|l| l == "Save current settings"), "idle cards after a run: {labels:?}");
-    assert!(labels.iter().any(|l| l.starts_with("row ")), "no result cards: {labels:?}");
+fn the_idle_page_has_no_result_rows_and_the_finished_page_has_them() {
+    let idle = view::document(&SearchSession::in_memory());
+    assert!(idle.table.rows.is_empty());
+    assert!(idle.sidebar.as_ref().expect("a Search sidebar").idle);
+    let ran = view::document(&with_results());
+    assert!(!ran.table.rows.is_empty());
+    assert!(!ran.sidebar.as_ref().expect("a Search sidebar").idle);
 }
 
 /// The run capsule names every file still being read (the hard progress requirement) and carries Stop.
-#[cfg(feature = "gpu-viewer")]
 #[test]
 fn the_run_capsule_lists_every_in_flight_file_and_stops_the_run() {
-    use crate::gpu_viewer::{controller::UiAction, gui::Gui, menu::Outcome};
+    use crate::gpu_viewer::controller::UiAction;
     let mut s = SearchSession::in_memory();
     s.st.config.search_path = "/w".into();
     s.state_mut_for_snapshot();
-    let doc = view::document(&s);
-    let active = doc.progress.as_ref().expect("a running search has progress").active.clone();
-    assert_eq!(active.len(), 3);
-    let mut gui = Gui::new();
-    for _ in 0..4 {
-        gui_frame(&mut gui, &s, Vec::new());
-    }
-    let labels = gui.target_labels();
-    for (name, _) in &active {
-        assert!(labels.contains(&format!("in flight {name}")), "{name} missing: {labels:?}");
-    }
-    let out = click_label(&mut gui, &s, "Stop");
-    assert!(
-        out.iter().any(|o| matches!(o, Outcome::Action(UiAction::Editor(EditorAction::Search(SearchAct::Cancel))))),
-        "{out:?}"
-    );
+    let progress = view::document(&s).progress.expect("a running search has progress");
+    assert_eq!(progress.active.len(), 3);
+    assert!(progress.active.iter().all(|(name, status)| !name.is_empty() && !status.is_empty()), "{:?}", progress.active);
+    let stop = progress.cancel.expect("a running search can be stopped");
+    assert!(matches!(stop.action, UiAction::Editor(EditorAction::Search(SearchAct::Cancel))), "{stop:?}");
 }
 
-/// A facet menu lists its options and picking one reports that option's action.
-#[cfg(feature = "gpu-viewer")]
+/// A facet lists its options, each with the action that narrows to it.
 #[test]
-fn a_facet_menu_narrows_the_results_through_its_option() {
-    use crate::gpu_viewer::{gui::Gui, menu::Outcome};
+fn a_facet_lists_options_that_each_narrow_the_results() {
+    use crate::gpu_viewer::controller::UiAction;
     let s = with_results();
     let doc = view::document(&s);
     let section = &doc.sidebar.as_ref().unwrap().narrow.as_ref().expect("narrowing offered").sections[0];
-    let option = section.options[0].clone();
-    let mut gui = Gui::new();
-    for _ in 0..4 {
-        gui_frame(&mut gui, &s, Vec::new());
+    assert!(!section.options.is_empty());
+    for option in &section.options {
+        assert!(
+            matches!(
+                option.action,
+                UiAction::Editor(EditorAction::Search(
+                    SearchAct::NarrowType(_) | SearchAct::NarrowFolder(_) | SearchAct::NarrowModified(_) | SearchAct::NarrowQuality(_)
+                ))
+            ),
+            "{option:?}"
+        );
     }
-    // The menu is closed: its options are not drawn until the facet is opened.
-    assert!(!gui.target_labels().contains(&option.label));
-    let facet = gui.target_labels().into_iter().find(|l| l.eq_ignore_ascii_case(&section.title)).expect("the facet button");
-    click_label(&mut gui, &s, &facet);
-    let out = click_label(&mut gui, &s, &option.label);
-    assert!(out.iter().any(|o| matches!(o, Outcome::Action(a) if *a == option.action)), "{out:?}");
 }
 
 /// Each result carries up to two matching lines, with the matched words marked.

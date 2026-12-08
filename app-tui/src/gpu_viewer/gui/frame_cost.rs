@@ -91,7 +91,7 @@ fn editor_case(name: &str, size: (f32, f32), editor: &dyn Authoring, scenes: &[S
 #[test]
 #[ignore = "timing harness: run with --ignored --nocapture"]
 fn frame_cost() {
-    use crate::gpu_viewer::editor::{search::SearchSession, stackup::StackupSession};
+    use crate::gpu_viewer::editor::stackup::StackupSession;
     let only = std::env::var("CASE").unwrap_or_default();
     let want = |n: &str| n.contains(&only);
     let scene = scene();
@@ -99,7 +99,6 @@ fn frame_cost() {
     let scenes = [scene.clone()];
     super::theme::set_hour(Some(12.0));
 
-    let search = SearchSession::in_memory();
     let stackup = StackupSession::open(std::path::Path::new("/tmp/frame-cost-stackup-unused.json")).unwrap();
     for size in SIZES {
         if want("dashboard") {
@@ -110,9 +109,6 @@ fn frame_cost() {
             let ctx = gui.ctx().clone();
             let cost = measure(&ctx, || gui.run_dashboard(raw(size.0, size.1), &mut dash).0);
             report("dashboard", size, cost);
-        }
-        if want("search") {
-            editor_case("search (empty)", size, &search, &scenes, &view);
         }
         if want("stackup") {
             editor_case("stackup", size, &stackup, &scenes, &view);

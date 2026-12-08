@@ -52,7 +52,8 @@ Thread Workbench,
 Pressure Vessel Analyzer, Preload Analysis, Lug Analysis, Taper Surface (points on a multi-tapering surface), an FEA Workbench
 (define a 2D / extruded / imported-mesh problem, solve it on `fea-core`, contour
 the result) and Material Lookup
-(placeholders remain for Dupes/Rename/Logs). Every workbench opens in the dashboard's
+(placeholders remain for Dupes/Rename/Logs). Search and Taper Surface are HTML
+windows, each a process of its own started from the dashboard tile (ADR-025, ADR-027); the other workbenches open in the dashboard's
 native window (ADR-024: parked tabs behind a nav strip; Shift-click or New window gives it a process of its own); Pressure Vessel, Preload, Lug and Material Lookup
 have no terminal toolbox any more (removed 2026-11-03).
 
@@ -83,7 +84,7 @@ nodes.
 |------|----------|------|--------|
 | Search/matching/extraction core | `search-core/` | `search-core/AGENTS.md` | Active. Zero GUI deps. |
 | Fast re-search index engine | `native-search/` | `native-search/AGENTS.md` | Active. Tantivy-backed. |
-| ratatui GUI head | `app-tui/` | `app-tui/AGENTS.md` + per-toolbox `app-tui/src/toolboxes/{search,fastener_hole,eccentric_bushing,fea_workbench}/AGENTS.md` (terminal toolboxes) and `{bushing,pressure_vessel,preload_analysis,lug_analysis,material_lookup}/AGENTS.md` (window models; windows under `app-tui/src/gpu_viewer/editor/`) | Active. Sole GUI head (terminal + native windows). |
+| ratatui GUI head | `app-tui/` | `app-tui/AGENTS.md` + per-toolbox `app-tui/src/toolboxes/{search (terminal Search Files),fastener_hole,eccentric_bushing,fea_workbench}/AGENTS.md` (terminal toolboxes) and `{bushing,pressure_vessel,preload_analysis,lug_analysis,material_lookup}/AGENTS.md` (window models; windows under `app-tui/src/gpu_viewer/editor/`) | Active. Sole GUI head (terminal + native windows). |
 | Bushing press-fit solver | `bushing-solver/` | `bushing-solver/AGENTS.md` | Active. Consumed by `app-tui`. |
 | Fastened joint preload solver | `fastened-joint-solver/` | `fastened-joint-solver/AGENTS.md` | Active. Consumed by `app-tui` Preload Analysis. |
 | Edge-distance cross-checks (stress superposition / FE / allowables) | `edge-check/` | `edge-check/AGENTS.md` | Active on `main` (the contact FE is merged). Consumed by `app-tui` Bushing `c`/`C`. |
@@ -95,6 +96,7 @@ nodes.
 | Eccentric bushing spin capacity (offset bore: friction torque of the fit vs F e sin(angle); maximum offset / load; meshed elastic pin, direct spin simulation, round boss or edge-limited plate) | `eccentric-bushing/` | `eccentric-bushing/AGENTS.md` + `app-tui/src/toolboxes/eccentric_bushing/AGENTS.md` | Active. Plane contact FE on `fea-core`; the terminal toolbox currently uses a default Bushing case until #242 restores case handoff. Plan/evidence: `docs/eccentric-bushing.md`. |
 | B-rep solids (ADR-019, ADR-023): face-tagged surface mesh with BVH signed distance, tetrahedral volume meshing, native STEP import and modelling (OpenCascade was retired, ADR-023) | `solid-kernel/` | `solid-kernel/AGENTS.md` | Active. No CAD library is linked. Volume mesher: `fea-core/src/tetmesh.rs`. |
 | Pressure vessel solver (Lame, failure margins, UG-27 heads, shell-to-head junction FE on `fea-core`, supported-tube line run) | `pressure-vessel-solver/` | `pressure-vessel-solver/AGENTS.md` | Active. Sibling pattern to `bushing-solver`; line run: `docs/pressure-vessel-line-run.md`; heads and junction: `docs/pressure-vessel-heads.md`. |
+| Search workbench window (HTML page over the one `SearchSession` backend; dashboard tile starts it as its own process) | `app-tui/src/search_host/` | `app-tui/src/search_host/AGENTS.md` + `app-tui/src/gpu_viewer/editor/search/AGENTS.md` (backend) | Active. WebView2 / WebKit (ADR-027, supersedes ADR-026); the native egui page was removed. Design: `docs/search-workbench-redesign.md`. |
 | Taper Surface solver and HTML front end (points located by distance along a multi-tapering surface) | `taper-surface/` | `taper-surface/AGENTS.md` | Active. No GUI dependency; window host `app-tui/src/taper_host` (WebView2 / WebKit, ADR-025). |
 | Shared math (Lamé, materials) | `engineering-math/`, `mechanics-core/` | *(no node)* | No re-export shim; import directly. |
 | Vendored OCR engine (`ocrs` 0.12.2 plus per-character confidence) | `third_party/ocrs/` | `third_party/ocrs/NOTICE.md` | Active. Excluded from the workspace (own `[workspace]`); `search-core` uses it as a path dependency. Keep the `rten =0.24.0` pin. Standalone tests: `cargo test --release --manifest-path third_party/ocrs/Cargo.toml` (delete the `target/` and `Cargo.lock` it creates). To update: re-vendor upstream, re-apply the `TextChar::confidence` change in `recognition.rs`, rerun `ocr_confidence_eval` (`docs/search-benchmarks.md`). |
@@ -251,12 +253,12 @@ The app writes `toolbench-debug.log` into the folder it was launched from (`app-
 
 ## Architecture Decisions
 
-Formal ADRs live in `docs/adr/` (ADR-001 through ADR-026: ADR-001..011
+Formal ADRs live in `docs/adr/` (ADR-001 through ADR-027: ADR-001..011
 cover the Rust/native-search boundary, Tantivy, extraction and index
 location; ADR-012..024 cover the FEA kernel, eigen/transient methods,
 native CAD, sketch history, mesh lifecycle, front end/layout, the
 OpenCascade solid kernel, failure guidance, thermal studies and hybrid
-meshing, OpenCascade retirement, in-window workbenches, the HTML workbench window). See `docs/AGENTS.md` for the
+meshing, OpenCascade retirement, in-window workbenches, the HTML workbench window, the Search HTML window). See `docs/AGENTS.md` for the
 full index mapping decision topics to ADR numbers.
 
 ## Entry Points
@@ -264,6 +266,7 @@ full index mapping decision topics to ADR numbers.
 | Task | Start Here |
 |------|------------|
 | Change search/matching/extraction logic | `search-core/AGENTS.md` |
+| Change the Search window (page, popovers, run capsule, selftest) | `app-tui/src/search_host/AGENTS.md`, `app-tui/src/gpu_viewer/editor/search/AGENTS.md` |
 | Change the fast re-search index | `native-search/AGENTS.md` |
 | Change the terminal (app-tui) GUI | `app-tui/AGENTS.md` |
 | Change bushing/pressure-vessel solvers | `bushing-solver/AGENTS.md` |

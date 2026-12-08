@@ -123,4 +123,3 @@ mod analysis_workbenches;
 mod chrome;
 mod fit_workbenches;
 mod model_pages;
-mod search;

@@ -14,8 +14,8 @@ tab model (2026-12-06), so there is no longer a platform without a web view to s
 
 ## Decision
 
-Search becomes an HTML window, `app-tui/src/search_host/`, started with `--gpu-search-html [folder]` (P1-P3; the
-dashboard tile opens it in P4). The page (`ui/index.html`, `style.css`, `app.js`) is built into the program and
+Search becomes an HTML window, `app-tui/src/search_host/`, started with `--gpu-search-html [folder]` (the dashboard
+tile opens it as a process of its own since P4). The page (`ui/index.html`, `style.css`, `app.js`) is built into the program and
 served over a private protocol, exactly like Taper's.
 
 The backend does not change and is not copied. The window owns one `SearchSession` on its main thread and talks to
@@ -30,8 +30,9 @@ the page through `search_host::bridge::Bridge`:
   with its match ranges converted to UTF-16 offsets; the page virtualises the feed and the text.
 - Colours are the app's palette (`theme::palette`) sent as base colours; the page derives the rest, so themes and the
   circadian drift still apply.
-- Materials and Stackup keep the shared egui `Document` path. The egui Search page and its parked tab are removed in
-  P4, once the HTML window has every feature (`docs/search-workbench-redesign.md`, "Every feature stays").
+- Materials and Stackup keep the shared egui `Document` path. The egui Search page and its parked tab were removed
+  in P4 (2026-12-07), once the HTML window had every feature (`docs/search-workbench-redesign.md`, "Every feature
+  stays").
 
 Linux keeps building: the window is `cfg(all(feature = "gpu-viewer", any(windows, target_os = "macos")))` and `run`
 returns an error elsewhere, as Taper's does. No Linux CI job or other platform code is removed.
@@ -45,3 +46,17 @@ returns an error elsewhere, as Taper's does. No Linux CI job or other platform c
   and reads the page back (macOS locally; Windows through the hosted job that builds the exe).
 - Phases: P1 shell, start page, run capsule; P2 results; P3 popovers, notices, movable cards; P4 dashboard tile,
   removal of the native page, docs.
+
+## P4 (2026-12-07): what changed in the tree
+
+- `EditorKind::Search` has the flag `--gpu-search-html` and `EditorKind::own_window()` (Search and Taper Surface):
+  such a workbench is never built in the dashboard window. The tile (and Shift-click, Recents, "New window") calls
+  `Dashboard::launch`, which starts `app-tui --gpu-search-html [folder]`; `run_workbench` hands the kind to
+  `search_host::run`. A tile click on the dashboard does not park a Search tab any more.
+- Removed: `gui/document/search.rs` and `search/feed.rs` (the egui page, capsule and feed), the `doc.sidebar`
+  branch of `Gui::document`, the page's snapshot and window-input tests and their test-only session helpers.
+  Kept: `editor/search` (`SearchSession`, `SearchAct`, `Document` builder: the backend the page draws), the
+  classic `Document` drawing used by Materials, `PageLayout` (stored in `display.json`, now read by the HTML page).
+- The terminal Search toolbox (`toolboxes/search`, `--toolbox search`) is separate and unchanged.
+- Linux: the window needs WebView2 or WebKit (Windows, macOS). Linux keeps compiling and the terminal toolbox runs
+  there; the dashboard Search tile starts a process that reports the missing window.
