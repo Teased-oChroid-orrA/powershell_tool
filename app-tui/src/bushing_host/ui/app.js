@@ -392,6 +392,8 @@ function step(where) {
     if (e) { if (e.enabled) act(e.action); else toast(e.reason || 'Not available now'); }
   }
 }
+$('bHelp').addEventListener('click', () => $('helpDlg').showModal());
+document.addEventListener('click', (ev) => { const d = ev.target.closest && ev.target.closest('dialog'); if (d && ev.target.closest('[data-close]')) d.close(); });
 $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
 
 window.__bushing = {
@@ -502,6 +504,11 @@ async function runSelftest() {
       $('plotHead').click();
       check('the through-wall drawer closes', await until(() => $('under').hidden, 3000));
     }
+    // Help is a dialog the page owns.
+    $('bHelp').click();
+    check('Help opens', $('helpDlg').open && $('helpDlg').querySelectorAll('kbd').length >= 5);
+    $('helpDlg').querySelector('[data-close]').click();
+    check('Help closes', !$('helpDlg').open);
     // Layout: nothing spills sideways and the header does not wrap over the steps.
     const wide = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().right > innerWidth + 0.5).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.id}:${Math.round(e.getBoundingClientRect().right)}`);
     check('no sideways scroll', document.documentElement.scrollWidth <= innerWidth + 1, document.documentElement.scrollWidth + ' of ' + innerWidth + (wide.length ? '; ' + wide.join(' ') : ''));

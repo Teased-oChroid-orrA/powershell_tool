@@ -16,6 +16,7 @@
   <span class="spacer"></span>
   <span id="actions" class="row"></span>
   <span id="menus" class="row"></span>
+  <button id="bHelp" title="Keyboard and how the pictures work">Help</button>
   <button id="bTheme" title="Light or dark">Light</button>
 </header>
 <nav class="steps" aria-label="Workflow" id="steps">
@@ -68,6 +69,21 @@
 <div class="menu" id="menu" hidden></div>
 <div class="overlay" id="overlay" hidden></div>
 <div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<dialog id="helpDlg" aria-labelledby="hlpTitle">
+  <div class="dh"><strong id="hlpTitle">Keyboard and help</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><table class="tbl">
+    <tr><td><kbd>Ctrl/Cmd+S</kbd></td><td>Save the case</td></tr>
+    <tr><td><kbd>Ctrl/Cmd+Z</kbd> · <kbd>Shift+Ctrl/Cmd+Z</kbd> · <kbd>Ctrl+Y</kbd></td><td>Undo · Redo</td></tr>
+    <tr><td><kbd>Ctrl/Cmd+Enter</kbd></td><td>Quick FE check</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Cancel an edit, close a dialog or picker, cancel a running edge check</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Apply a typed value, send in the Send dialog</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Mesh edges on the 3D view</td></tr>
+    <tr><td>Drag · wheel · Shift-drag · double-click</td><td>Orbit · zoom · pan · reset the 3D view</td></tr></table>
+    <ul><li><b>The inputs are the model.</b> The pictures follow them; the closed-form results are the verdict. The edge-distance table and the quick FE check are cross-checks and never change PASS / REVIEW.</li>
+    <li><b>Ways to fix</b> opens whenever a check fails: every option was verified by solving a copy. Nothing applies unasked.</li>
+    <li>A <b>!</b> before an input marks one a failing check points at.</li></ul></div>
+  <div class="df"><button class="primary" data-close>Close</button></div>
+</dialog>
 <script src="view.js"></script>
 <script src="app.js"></script>
 </body>
