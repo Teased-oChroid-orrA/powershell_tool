@@ -491,3 +491,28 @@ button.tg[aria-pressed=true]{background:var(--select);border-color:var(--accent)
 .stage .views{position:relative;inset:auto;top:auto;flex:1;min-height:0}
 .app{grid-template-columns:minmax(0,1fr)}
 header{flex-wrap:wrap;row-gap:6px}
+
+/* P2: the 3D picture, the drawings and the through-wall drawer */
+.center{grid-template-rows:minmax(0,1fr) auto auto}
+.float .spacer{display:block;flex:1}
+.stage .views{min-height:240px}
+.views[data-show=model] .sk,.views[data-show=sketch0] .v3d,.views[data-show=sketch0] #skCross,.views[data-show=sketch1] .v3d,.views[data-show=sketch1] #skAxial{display:none}
+.views[data-show=model],.views[data-show=sketch0],.views[data-show=sketch1]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.views[data-show=model] .v3d{grid-row:auto;grid-column:auto}
+.sk{position:relative;padding:0}
+.sk .ttl{left:14px;top:8px;z-index:1}
+.sk .svgbox{position:absolute;left:0;right:0;top:26px;bottom:2px;overflow:hidden}
+.sk .svgbox svg{width:auto;height:auto;display:block}
+.sk text.ghost{fill:var(--warn)}.sk text.load{fill:var(--err)}
+.nodraw{display:grid;place-items:center;height:100%;color:var(--muted);text-align:center;padding:20px}
+.ttl3{position:absolute;left:14px;top:8px;font-size:11px;color:var(--muted);letter-spacing:.04em;pointer-events:none;z-index:1}
+.v3d{overflow:hidden}
+.vlegend{top:10px}
+.vlegend .sub{color:var(--muted)}
+.vlegend button.ghost{margin-top:6px;padding:2px 4px;font-size:11px}
+.viewfoot{left:14px;right:auto;max-width:calc(100% - 28px);bottom:8px}
+.drawer>.head{cursor:pointer;user-select:none}
+.drawer .ghostbtn{color:var(--muted);font-size:12px;border:1px solid var(--soft);border-radius:8px;padding:2px 8px}
+.drawer .body .card{margin:0;border:0;background:transparent;padding:0}
+.drawer .body .card>h3{display:none}
+.popbody select{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:3px 6px}
