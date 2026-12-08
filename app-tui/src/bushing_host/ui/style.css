@@ -521,3 +521,18 @@ header{flex-wrap:wrap;row-gap:6px}
 .vlegend[data-pos=tl]{left:12px;right:auto}
 .vlegend[data-pos=br]{top:auto;bottom:34px}
 .vlegend[data-pos=bl]{left:12px;right:auto;top:auto;bottom:34px}
+/* P3: at ordinary widths the header stays on one line; the chips give way (ellipsis) before the buttons wrap */
+@media(min-width:1081px){header{flex-wrap:nowrap}#chips{flex:0 1 auto;min-width:0;overflow:hidden}#chips .chip2{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header #actions,header #menus{flex:none}}
+/* P3: narrow windows keep the full-height layout (inputs | views) and the results drawer; the old stacked layout above is superseded */
+@media(max-width:1100px){
+  body{overflow:hidden}.app{height:calc(100vh - 26px)}
+  main{grid-template-columns:minmax(280px,320px) minmax(0,1fr)}
+  aside.left{grid-column:1;grid-row:1;max-height:none}
+  .center{grid-column:2;grid-row:1;height:auto;grid-template-rows:minmax(0,1fr) auto auto}
+  aside.right{grid-column:auto;grid-row:auto;max-height:none}
+}
+@media(max-width:700px){
+  main{display:block;overflow:hidden}
+  .center{height:100%}
+}
+@media(max-width:1100px){aside.right,aside.left{top:var(--dtop,94px)}}

@@ -584,5 +584,9 @@ async function runSelftest() {
 
 View.init(sendSize);
 new ResizeObserver(sendSize).observe($('views'));
+// The drawers open under the header and the steps, however many lines those take at this width.
+const dockTop = () => document.documentElement.style.setProperty('--dtop', Math.round(document.querySelector('.steps').getBoundingClientRect().bottom) + 'px');
+new ResizeObserver(dockTop).observe(document.querySelector('header'));
+dockTop();
 if (!View.webgl()) { $('empty3d').classList.add('on'); $('empty3d').textContent = 'WebGL2 is not available here, so the 3D picture cannot be shown. The drawings and every number are unaffected.'; }
 host({ op: 'ready' });
