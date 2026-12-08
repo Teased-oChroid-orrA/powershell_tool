@@ -18,7 +18,7 @@ fn snap(b: &mut B) -> Value {
     b.tick().into_iter().find(|m| m["t"] == "snap").expect("a snapshot")
 }
 
-fn items<'a>(cards: &'a Value) -> impl Iterator<Item = &'a Value> {
+fn items(cards: &Value) -> impl Iterator<Item = &Value> {
     cards.as_array().unwrap().iter().flat_map(|c| c["items"].as_array().unwrap())
 }
 

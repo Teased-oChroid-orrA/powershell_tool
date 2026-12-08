@@ -40,7 +40,6 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 pub enum EccentricAct {
     /// An input row: edit the number, flip the choice, open or close the advanced rows, or start a run.
     Row(FieldRow),
-    Step(&'static str),
     /// Analyse this offset (the solved model is drawn afterwards).
     Analyse,
     Cancel,
@@ -112,7 +111,6 @@ pub struct EccentricSession {
     export_fields: bool,
     version: u64,
     built: Option<u64>,
-    step: &'static str,
     /// Modification times of the case file and of the Bushing case when this window last read or wrote them.
     stamp: Option<std::time::SystemTime>,
     saved_revision: Option<String>,
@@ -130,14 +128,6 @@ impl Drop for EccentricSession {
 const UNDO_LIMIT: usize = 100;
 
 impl EccentricSession {
-    #[cfg(test)]
-    pub(crate) fn show_bracket_for_snapshot(&mut self) {
-        self.st.start(&self.bushing, Task::MaxOffset);
-        self.st.job.as_ref().unwrap().control.progress.as_ref().unwrap().set(eccentric_bushing::ProgressState {
-            stage: "loaded margin".into(), solves_done: 5, bracket: Some((0.032, 0.048)), bracket_design_basis: true, ..Default::default()
-        });
-    }
-
     pub fn new(file: &EccentricFile, path: PathBuf) -> Self {
         let mut st = EccentricState::default();
         st.ui = file.ui();
@@ -170,7 +160,6 @@ impl EccentricSession {
             export_fields: false,
             version: 1,
             built: None,
-            step: "Inputs",
             stamp: None,
             saved_revision: None,
             bushing_stamp: None,
@@ -386,7 +375,7 @@ impl EccentricSession {
                 let effects = self.st.start(&self.bushing, task);
                 self.after_start(effects);
             }
-            // The switches work whether or not the Advanced rows are open (the ribbon offers some of them).
+            // The switches work whether or not the Advanced rows are open (a menu offers some of them).
             switch => {
                 let before = self.st.ui.clone();
                 let ui = &mut self.st.ui;
@@ -482,7 +471,6 @@ impl EccentricSession {
         self.status.clear();
         match a {
             EccentricAct::Row(r) => self.activate_row(r),
-            EccentricAct::Step(s) => self.step = s,
             EccentricAct::Analyse => self.analyse(),
             EccentricAct::Cancel => self.cancel(),
             EccentricAct::AcceptBracket => self.st.accept_bracket(),
@@ -741,35 +729,25 @@ impl Authoring for EccentricSession {
             self.fea.overlay(cam, size)
         }
     }
-    fn focus_step(&self) -> Option<&'static str> {
-        Some(self.step)
-    }
+    // Three fixed panes instead of the tree, ribbon and inspector.
     fn tree(&self) -> Vec<TreeNode> {
-        self.tree_nodes()
+        Vec::new()
     }
     fn properties(&self) -> Vec<DockItem> {
-        super::authoring::flatten(self.inspector())
+        super::authoring::flatten([self.input_cards(), vec![self.bushing_card()], self.result_cards()].concat())
     }
     fn inspector(&self) -> Vec<Card> {
-        self.inspector_cards()
+        Vec::new()
     }
     fn ribbon(&self) -> Vec<RibbonTab> {
-        self.ribbon_tabs()
-    }
-    fn step_state(&self, tab: &str) -> Option<super::authoring::StepState> {
-        use super::authoring::StepState::{Done, Todo};
-        Some(match tab {
-            "Inputs" => Done,
-            "Analysis" if self.analysis_is_current() => Done,
-            "Analysis" => Todo,
-            _ => return None,
-        })
+        Vec::new()
     }
     fn workbench(&self) -> Option<crate::gpu_viewer::ui::Workbench> {
         Some(self.workbench_data())
     }
-    // `has_workbench` stays false: the native window keeps its ribbon until the HTML window replaces it (the page reads
-    // `workbench()` directly).
+    fn has_workbench(&self) -> bool {
+        true
+    }
     fn menus(&self) -> Vec<Menu> {
         self.menu_bar()
     }

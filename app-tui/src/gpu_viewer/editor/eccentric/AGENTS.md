@@ -1,16 +1,16 @@
-# gpu_viewer/editor/eccentric/ - the Eccentric Bushing workbench in the native window
+# gpu_viewer/editor/eccentric/ - the Eccentric Bushing session behind the HTML window (`eccentric_host`)
 
 > TL;DR: `EccentricSession` is an `Authoring` over the terminal toolbox's own `EccentricState` (inputs, runs, queue, history, report; `eccentric-bushing` solver). The bushing inputs are read from a Bushing case file, never entered twice. Before an analysis the picture is a derived FEA `Problem`; after it, the solver's own solved model (housing, bushing and pin) read back from its `.vtu` text.
 
 ## Purpose
-Owns: the window front end (inspector cards for Inputs and Analysis, tree, ribbon, menus, undo, the case file, exports beside the case) and the two derived pictures: `fe.rs` (inputs -> `Problem`) and `vtu.rs` (the solver's `.vtu` -> `SceneSource`).
+Owns: the window front end (the input and result cards and menus that `page_host` turns into the HTML page, `workbench()`; undo, the case file, exports beside the case) and the two derived pictures: `fe.rs` (inputs -> `Problem`) and `vtu.rs` (the solver's `.vtu` -> `SceneSource`).
 Does not own: any mechanics (`eccentric-bushing/AGENTS.md`), the Bushing inputs (`gpu_viewer/editor/bushing`, `toolboxes/bushing`), the window or the cards' drawing.
 
 ## Code Map
 | Looking for... | Go to |
 |---|---|
 | Session, `EccentricAct`, `Authoring` impl, runs on worker threads, exports | `mod.rs` |
-| Cards, tree, ribbon, menus | `cards.rs` |
+| Input and result cards, workbench data, menus | `cards.rs` |
 | Inputs -> picture before an analysis (boss or plate, offset bore, bushing, pin load arrow) | `fe.rs` |
 | The solver's `.vtu` text -> mesh + von Mises, displacement magnitude, stress components | `vtu.rs` |
 | The case (`EccentricFile`: own inputs + path of the Bushing case) | `file.rs` |
@@ -22,7 +22,7 @@ Does not own: any mechanics (`eccentric-bushing/AGENTS.md`), the Bushing inputs 
 - The Bushing case file is read at open and on Reload; changing it elsewhere does not change an open session. A missing or unusable case leaves the Bushing workbench's defaults and says so in the card.
 - The picture is read-only (no picking). Its mesh is its own (`fe.rs`), not the solver's: do not compare its stresses with an analysis. The solved scene opens at true size (`gain = 1`).
 - **FEA hand-off** (`handoff.rs`, `EccentricAct::OpenInFea`): like the Bushing window's; the FEA workbench's Send also writes the Bushing case this one reads (the offset, load angle and boss go to this case file, everything shared to the Bushing case), and `watch` reloads both.
-- Switches (axial condition, housing, capacity basis, direct spin check, Advanced) work whether or not the Advanced rows are open: the ribbon offers some of them.
+- Switches (axial condition, housing, capacity basis, direct spin check, Advanced) work whether or not the Advanced rows are open: a menu offers some of them.
 - While Max offset runs, the Run card plots the live bracket. A fit-only bracket is labelled preliminary when pin-load credit is selected. Accept verified bound appears only after the selected capacity basis has verified it; it stops the search and retains the conservative lower and upper bounds.
 
 ## Pitfalls

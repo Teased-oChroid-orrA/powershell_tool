@@ -1,5 +1,4 @@
-//! What the Eccentric Bushing workbench shows: inspector cards for the Inputs and Analysis steps, the tree, the ribbon and
-//! the menus. Plain data built from the toolbox's state; the numbers and wording are the terminal toolbox's.
+//! What the Eccentric Bushing workbench shows: the input and result cards, the three panes of the window and the menus. Plain data built from the toolbox's state; the numbers and wording are the terminal toolbox's.
 use super::super::authoring::slug;
 use super::{EccentricAct, EccentricSession};
 use crate::gpu_viewer::ui::{Bar, Look, Mark, Plot, Series, Workbench, WorkbenchView};
@@ -10,10 +9,10 @@ use crate::gpu_viewer::{
         session::{EditorAction, Tone},
     },
     menu::{Entry, Item, Menu},
-    ui::{DockItem, RibbonTab, TreeNode},
+    ui::DockItem,
 };
 use crate::toolboxes::eccentric_bushing::{
-    model::{self, FieldRow, NumberTarget, Task},
+    model::{self, FieldRow, Task},
     view::display_value,
 };
 
@@ -38,14 +37,7 @@ fn plain(s: &str) -> String {
 }
 
 impl EccentricSession {
-    pub(super) fn inspector_cards(&self) -> Vec<Card> {
-        let mut cards = self.input_cards();
-        cards.push(self.bushing_card());
-        cards.extend(self.result_cards());
-        cards
-    }
-
-    fn input_cards(&self) -> Vec<Card> {
+    pub(super) fn input_cards(&self) -> Vec<Card> {
         let mut sections: Vec<(String, Vec<DockItem>)> = Vec::new();
         for row in self.rows() {
             match row {
@@ -84,7 +76,7 @@ impl EccentricSession {
     }
 
     /// What is read from the Bushing case, and the two actions around it.
-    fn bushing_card(&self) -> Card {
+    pub(super) fn bushing_card(&self) -> Card {
         let b = &self.bushing;
         let o = &b.output;
         let items = vec![
@@ -349,83 +341,51 @@ impl EccentricSession {
         }
     }
 
-    // ------------------------------------------------------------------ tree
+    // ------------------------------------------------------------------ menus
 
-    pub(super) fn tree_nodes(&self) -> Vec<TreeNode> {
-        let step = |s: &'static str| act(EccentricAct::Step(s));
-        let mut out = vec![TreeNode::new(1, 0, 'B', format!("Eccentric bushing: {}", self.name)).on_click(step("Inputs"))];
-        out.push(TreeNode::new(2, 1, '+', "Inputs").folder().selected(self.step == "Inputs").on_click(step("Inputs")));
-        for (k, r) in self.rows().into_iter().enumerate() {
-            if let FieldRow::Header(h) = r {
-                if h != "Run" {
-                    out.push(TreeNode::new(10 + k as u32, 2, '#', h).on_click(step("Inputs")));
-                }
-            }
-        }
-        out.push(TreeNode::new(3, 2, 'R', "From the Bushing case").on_click(step("Inputs")));
-        out.push(TreeNode::new(4, 1, '+', "Analysis").folder().selected(self.step == "Analysis").on_click(step("Analysis")));
-        if let Some((_, a)) = &self.st.analysis {
-            let bad = !a.wall_ok || (a.margin.is_finite() && a.margin < 0.0);
-            let label = if a.margin.is_finite() { format!("{} {:+.0} %", if a.margin < 0.0 { "Spins" } else { "Holds" }, a.margin * 100.0) } else { "No spin torque".to_string() };
-            out.push(TreeNode::new(5, 2, if bad { '!' } else { '^' }, label).tone(if bad { Tone::Warn } else { Tone::On }).on_click(step("Analysis")));
-        }
-        if let Some((_, l)) = &self.st.max_offset {
-            out.push(TreeNode::new(6, 2, 'f', format!("Max offset {:.4} in", l.value)).on_click(step("Analysis")));
-        }
-        if let Some((_, l)) = &self.st.max_load {
-            out.push(TreeNode::new(7, 2, 'f', if l.value.is_finite() { format!("Max load {:.0} lbf", l.value) } else { "Max load: any".to_string() }).on_click(step("Analysis")));
-        }
-        if self.st.sweep.is_some() {
-            out.push(TreeNode::new(8, 2, 'f', "Margin sweep").on_click(step("Analysis")));
-        }
-        out
-    }
-
-    // ------------------------------------------------------------------ ribbon and menus
-
-    pub(super) fn ribbon_tabs(&self) -> Vec<RibbonTab> {
-        let row = |label: &str, r: FieldRow| entry(label, "", EccentricAct::Row(r));
+    pub(super) fn menu_bar(&self) -> Vec<Menu> {
         let ready = || -> Result<(), String> { model::build_input(&self.bushing, &self.st.ui).map(|_| ()) };
-        let run = |label: &str, shortcut: &str, a: EccentricAct| entry(label, shortcut, a).when(ready());
+        let run = |label: &str, shortcut: &str, a: EccentricAct| Item::Entry(entry(label, shortcut, a).when(ready()));
+        let export = || {
+            vec![
+                Item::Entry(entry("Report", "", EccentricAct::ExportReport)),
+                Item::Entry(entry("CSV", "", EccentricAct::ExportCsv)),
+                Item::Entry(entry("FE fields (.vtu)", "", EccentricAct::ExportFields).when(ready())),
+            ]
+        };
         let result_shown = self.result_is_current();
         vec![
-            RibbonTab::new("Inputs")
-                .group("Eccentricity", vec![row("Offset", FieldRow::Number(NumberTarget::Offset)), row("Load angle", FieldRow::Number(NumberTarget::LoadAngle))])
-                .group("Housing and pin", vec![row("Boss OD / bore", FieldRow::Number(NumberTarget::BossFactor)), row("Housing", FieldRow::ToggleHousing), row("Pin clearance", FieldRow::Number(NumberTarget::PinClearance)), row("Pin friction", FieldRow::Number(NumberTarget::PinFriction))])
-                .group("Bushing case", vec![entry("Choose case", "", EccentricAct::PickCase), entry("Reload", "", EccentricAct::ReloadBushing), entry("Edit in the Bushing workbench", "", EccentricAct::OpenBushing)])
-                .group("FEA workbench", vec![entry("Edit in the FEA workbench", "", EccentricAct::OpenInFea).when(model::build_input(&self.bushing, &self.st.ui).map(|_| ()))])
-                .group("Edit", vec![entry("Undo", "Ctrl/Cmd+Z", EccentricAct::Undo).when(if self.undo.is_empty() { Err("nothing to undo".to_string()) } else { Ok(()) }), entry("Redo", "Ctrl/Cmd+Shift+Z", EccentricAct::Redo).when(if self.redo.is_empty() { Err("nothing to redo".to_string()) } else { Ok(()) }), entry("Save", "Ctrl/Cmd+S", EccentricAct::Save)]),
-            RibbonTab::new("Analysis")
-                .group(
-                    "Run",
+            Menu {
+                title: "File".into(),
+                items: [
+                    vec![Item::Entry(entry("Save", "Ctrl/Cmd+S", EccentricAct::Save)), Item::Entry(entry("Edit in the FEA workbench", "", EccentricAct::OpenInFea).when(ready()))],
+                    export(),
+                ]
+                .concat(),
+            },
+            Menu {
+                title: "Edit".into(),
+                items: vec![
+                    Item::Entry(entry("Undo", "Ctrl/Cmd+Z", EccentricAct::Undo).when(if self.undo.is_empty() { Err("nothing to undo".to_string()) } else { Ok(()) })),
+                    Item::Entry(entry("Redo", "Ctrl/Cmd+Shift+Z", EccentricAct::Redo).when(if self.redo.is_empty() { Err("nothing to redo".to_string()) } else { Ok(()) })),
+                ],
+            },
+            Menu {
+                title: "Analysis".into(),
+                items: [
                     vec![
                         run("Analyse", "Ctrl/Cmd+Enter", EccentricAct::Analyse),
                         run("Maximum offset", "", EccentricAct::Row(FieldRow::Run(Task::MaxOffset))),
                         run("Maximum load", "", EccentricAct::Row(FieldRow::Run(Task::MaxLoad))),
                         run("Sweep", "", EccentricAct::Row(FieldRow::Run(Task::Sweep))),
-                        entry("Cancel", "Esc", EccentricAct::Cancel).when(if self.st.job.is_some() { Ok(()) } else { Err("nothing is running".to_string()) }),
+                        Item::Entry(entry("Cancel", "Esc", EccentricAct::Cancel).when(if self.st.job.is_some() { Ok(()) } else { Err("nothing is running".to_string()) })),
+                        Item::Entry(entry(if self.show_result { "Inputs picture" } else { "Solved model" }, "", EccentricAct::ToggleResult).when(if result_shown { Ok(()) } else { Err("analyse these inputs first".to_string()) })),
+                        Item::Entry(entry("Pressure profile", "", EccentricAct::ToggleProfile).checked(self.st.show_profile)),
                     ],
-                )
-                .group(
-                    "Show",
-                    vec![
-                        entry(if self.show_result { "Inputs picture" } else { "Solved model" }, "", EccentricAct::ToggleResult).when(if result_shown { Ok(()) } else { Err("analyse these inputs first".to_string()) }),
-                        entry("Pressure profile", "", EccentricAct::ToggleProfile).checked(self.st.show_profile),
-                    ],
-                )
-                .group("Export", vec![entry("Report", "", EccentricAct::ExportReport), entry("CSV", "", EccentricAct::ExportCsv), entry("FE fields (.vtu)", "", EccentricAct::ExportFields).when(ready())]),
-        ]
-    }
-
-    pub(super) fn menu_bar(&self) -> Vec<Menu> {
-        let tabs = self.ribbon_tabs();
-        let all = |tab: &str, group: Option<&str>| tabs.iter().find(|t| t.title == tab).map(|t| t.groups.iter().filter(|g| group.is_none_or(|n| g.title == n)).flat_map(|g| g.buttons.clone()).map(Item::Entry).collect::<Vec<_>>()).unwrap_or_default();
-        let save: Vec<Item> = all("Inputs", Some("Edit")).into_iter().filter(|i| matches!(i, Item::Entry(e) if e.label == "Save")).collect();
-        let undo: Vec<Item> = all("Inputs", Some("Edit")).into_iter().filter(|i| matches!(i, Item::Entry(e) if e.label != "Save")).collect();
-        vec![
-            Menu { title: "File".into(), items: [save, all("Inputs", Some("FEA workbench")), all("Analysis", Some("Export"))].concat() },
-            Menu { title: "Edit".into(), items: undo },
-            Menu { title: "Analysis".into(), items: all("Analysis", None) },
+                    export(),
+                ]
+                .concat(),
+            },
         ]
     }
 }
