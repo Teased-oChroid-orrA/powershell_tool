@@ -259,7 +259,9 @@ mod tests {
         let fea = Workbench::find("fea").unwrap();
         assert_eq!(fea.args(Some(Path::new("/x/a.json"))), ["--gpu-solid", "/x/a.json"]);
         assert_eq!(fea.args(None), ["--gpu-solid"]);
-        assert_eq!(Workbench::find("search").unwrap().args(None), ["--gpu-search"]);
+        assert_eq!(Workbench::find("search").unwrap().args(None), ["--gpu-search-html"]);
+        assert!(Workbench::find("search").unwrap().kind.own_window() && Workbench::find("taper").unwrap().kind.own_window());
+        assert!(!fea.kind.own_window());
         assert_eq!(Workbench::find("bushing-stackup").unwrap().args(None), ["--gpu-bushing-stackup"]);
         assert!(Workbench::find("fastener-hole").unwrap().default_file().unwrap().ends_with("fastener-hole-case.json"));
         assert_eq!(Workbench::find("fastener-hole").unwrap().args(Some(Path::new("c.json"))), ["--gpu-fastener", "c.json"]);

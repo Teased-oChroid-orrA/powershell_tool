@@ -6,7 +6,6 @@ use crate::gpu_viewer::{
     editor::{handoff, stackup::WindowLease},
     gui::PageState,
     nav::{NavAct, NavStrip, NavTab},
-    EditorKind,
 };
 use std::path::PathBuf;
 
@@ -166,7 +165,7 @@ impl Viewer {
             return;
         }
         // Not a dashboard tab: its page needs a window and a process of its own.
-        if w.kind == EditorKind::Taper {
+        if w.kind.own_window() {
             if let Some(d) = self.home_mut() {
                 d.launch(w.id, file);
             }

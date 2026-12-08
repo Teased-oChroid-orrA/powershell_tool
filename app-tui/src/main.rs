@@ -38,11 +38,6 @@ fn main() -> io::Result<()> {
         app_tui::console::release_own_console();
         return app_tui::gpu_viewer::run_dashboard().map_err(io::Error::other);
     }
-    if first_arg.as_deref() == Some("--gpu-search-html") {
-        app_tui::console::release_own_console();
-        let path = std::env::args_os().nth(2).map(std::path::PathBuf::from).unwrap_or_default();
-        return app_tui::search_host::run(&path).map_err(io::Error::other);
-    }
     if first_arg.as_deref() == Some("--gpu-bushing-html") {
         app_tui::console::release_own_console();
         let path = std::env::args_os().nth(2).map(std::path::PathBuf::from).unwrap_or_default();

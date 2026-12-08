@@ -793,89 +793,6 @@ impl SearchSession {
         s.st.config.export_html = false;
         s
     }
-    /// Look for gaps from `source` and wait for the answer, as the gaps button does.
-    #[cfg(test)]
-    pub(crate) fn gaps_for_snapshot(&mut self, source: fn() -> Result<Vec<Gap>, String>) {
-        self.gaps_source = source;
-        self.act_search(SearchAct::FindGaps);
-        while self.gaps.is_none() {
-            self.poll();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-    /// Give the open preview these related-file reasons (the window reads them from the user's catalog, which tests never touch).
-    #[cfg(test)]
-    pub(crate) fn related_for_snapshot(&mut self, reasons: Vec<search_core::catalog_edges::Reason>) {
-        self.preview.as_mut().expect("a selected result has a preview").related = reasons;
-    }
-    /// Read the finished run's row cues from `source` and wait for a non-empty answer (a read already in flight from the
-    /// default source may land first, empty), as the window does after a run (the real
-    /// source reads the user's catalog, which tests never touch).
-    #[cfg(test)]
-    pub(crate) fn cues_for_snapshot(&mut self, source: fn(Vec<String>) -> Result<Cues, String>) {
-        self.cues_source = source;
-        self.cues_key = None;
-        self.cues.clear();
-        let started = Instant::now();
-        while self.cues.is_empty() {
-            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the cues did not arrive");
-            self.poll();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-    /// Look for projects from `source` and wait for the answer, as the Projects popover's button does.
-    #[cfg(test)]
-    pub(crate) fn projects_for_snapshot(&mut self, source: fn() -> Result<Vec<ProjectSuggestion>, String>) {
-        self.projects_source = source;
-        self.act_search(SearchAct::FindProjects);
-        while self.projects.is_none() {
-            self.poll();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-    /// Search `folder` for `words` exactly and semantically with the Index on, and wait for both, as the window does.
-    #[cfg(all(test, feature = "semantic-search"))]
-    pub(crate) fn words_for_snapshot(&mut self, folder: &Path, words: &str) {
-        self.st.config.search_path = folder.to_string_lossy().into_owned();
-        self.st.config.index.semantic = true;
-        self.find_as = find::FindAs::Words;
-        self.document_field(INPUT_FIND, words.into());
-        self.act_on_for_snapshot(SearchAct::Run);
-        self.act_on_for_snapshot(SearchAct::SemanticSearch);
-        let started = Instant::now();
-        while self.semantic_running || self.st.run.is_running {
-            assert!(started.elapsed() < std::time::Duration::from_secs(60));
-            self.poll();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        self.poll();
-    }
-    /// Natural-language Find: understand `sentence` (stopping at the chips when `find` is false), as the window does.
-    #[cfg(all(test, feature = "nl-find"))]
-    pub(crate) fn nl_for_snapshot(&mut self, folder: &Path, sentence: &str, find: bool) {
-        self.st.config.search_path = folder.to_string_lossy().into_owned();
-        self.st.config.index.semantic = true;
-        self.nl.sentence = sentence.into();
-        self.nl.reset();
-        let mut steps = vec![SearchAct::NlUnderstand];
-        if find {
-            steps.push(SearchAct::NlFind);
-        }
-        for step in steps {
-            self.act(crate::gpu_viewer::editor::session::EditorAction::Search(step));
-            let started = Instant::now();
-            while self.nl.stage != nl::Stage::Idle {
-                assert!(started.elapsed() < std::time::Duration::from_secs(60));
-                self.poll();
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            self.poll();
-        }
-    }
-    #[cfg(all(test, feature = "semantic-search"))]
-    fn act_on_for_snapshot(&mut self, act: SearchAct) {
-        self.act(crate::gpu_viewer::editor::session::EditorAction::Search(act));
-    }
     /// Show the index as 60 percent built, as a running build would.
     #[cfg(test)]
     pub(crate) fn building_for_snapshot(&mut self, percent: f64) {
@@ -1096,11 +1013,6 @@ impl SearchSession {
         &self.st
     }
 
-    /// Whether the neural ordering of the Find chips has arrived (the chip snapshot waits for it).
-    #[cfg(all(test, feature = "neural-search"))]
-    pub(crate) fn neural_order_ready_for_snapshot(&self) -> bool {
-        self.neural_order.is_some()
-    }
 
     /// Put the session in the middle of a run (for the snapshot of the progress card): a quarter done, three files
     /// being read, one of them slow.
