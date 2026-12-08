@@ -516,3 +516,8 @@ header{flex-wrap:wrap;row-gap:6px}
 .drawer .body .card{margin:0;border:0;background:transparent;padding:0}
 .drawer .body .card>h3{display:none}
 .popbody select{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:3px 6px}
+
+/* P3: the legend takes the corner the person chose (View menu) */
+.vlegend[data-pos=tl]{left:12px;right:auto}
+.vlegend[data-pos=br]{top:auto;bottom:34px}
+.vlegend[data-pos=bl]{left:12px;right:auto;top:auto;bottom:34px}

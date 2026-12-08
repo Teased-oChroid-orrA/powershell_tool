@@ -140,7 +140,8 @@ function dock(items, inputs) {
           ? `<div class="rl optsel${tn(it.tone)}" role="button" tabindex="0" data-a="${it.action}">${esc(it.text.replace(/^>\s*/, ''))}</div>`
           : `<button class="lbtn" data-a="${it.action}">${esc(it.text)}</button>`;
       case 'field':
-        if (inputs) return inputRow(it);
+        // A result card's typed field (the cross-check's CV percent) is an edit box too: the program takes its text as keys.
+        if (inputs || (it.action != null && (it.kind === 'number' || it.kind === 'text'))) return inputRow(it);
         return `<div class="stat${it.tone === 'warn' ? ' w' : ''}"><span class="l">${esc(it.label)}</span><span class="v${tn(it.tone)}"${it.action != null ? ` role="button" tabindex="0" data-a="${it.action}"` : ''}>${esc(it.value)}</span></div>`;
       case 'chips': return `<div class="keeps">${it.label ? `<span class="sm">${esc(it.label)}</span>` : ''}${it.chips.map((e) => btn(e)).join('')}</div>`;
       case 'segmented': return `<span class="seg wide">${it.items.map((e) => btn(e, '', esc(inputs ? e.label.replace(/ Fit$/, '') : e.label))).join('')}</span>`;
@@ -239,10 +240,17 @@ function paintResults(s) {
     const bad = v && v.tone === 'warn';
     hero = `<div class="hero ${bad ? 'warn' : 'ok'}"><div class="eyebrow">${esc(verdict.title.toUpperCase())}</div>${v ? `<div class="big"><h2>${esc(v.headline)}</h2></div><div class="gov">${esc(v.detail)}</div><div class="acts">${v.actions.map((e) => btn(e, e.label.toLowerCase().startsWith('fix') ? 'primary' : '')).join('')}</div>` : ''}${more.length ? `<div class="whylist">${dock(more, false)}</div>` : ''}</div>`;
   }
+  // The narrow-window tab carries the verdict, so it can be read with the results closed.
+  const bad = verdict && verdict.items.some((i) => i.k === 'verdict' && i.tone === 'warn');
+  const chip = $('edgeChip');
+  chip.className = 'chip2' + (verdict ? (bad ? ' tn-warn' : ' tn-on') : '');
+  chip.textContent = verdict ? (bad ? 'REVIEW' : 'PASS') : '';
   put($('hero'), hero);
-  put($('tab-results'), rest.map((c) => card(c, false)).join(''));
-  put($('tab-fixes'), fixes ? card(fixes, false) : '<p class="sm">Nothing to fix.</p>');
-  put($('tab-cross'), cross.map((c) => card(c, false)).join(''));
+  // A box being typed into is never rebuilt under the caret (the cross-checks hold the CV fields).
+  const pane = (el, html) => { if (typing(el)) repaintLater = true; else put(el, html); };
+  pane($('tab-results'), rest.map((c) => card(c, false)).join(''));
+  pane($('tab-fixes'), fixes ? card(fixes, false) : '<p class="sm">Nothing to fix.</p>');
+  pane($('tab-cross'), cross.map((c) => card(c, false)).join(''));
   const fb = $('fixBadge');
   fb.hidden = !(fixes && fixes.tag);
   fb.textContent = fixes ? fixes.tag : '';
@@ -262,9 +270,25 @@ function paintStatus(s) {
 }
 
 // ---- modals: the Send dialog and the value picker ------------------------------------------------------------
+// The box being typed into keeps its element (and the caret) while everything around it is replaced: the picker's list
+// follows the search text as it is typed, which is what the native window does.
+function patchOverlay(ov, html) {
+  const live = document.activeElement, index = live.dataset.card;
+  const next = document.createElement('div');
+  next.innerHTML = html;
+  const row = index != null && live.closest('.frow'), fresh = row && next.querySelector(`[data-card="${index}"]`);
+  const list = row && row.parentElement, nlist = fresh && fresh.closest('.frow').parentElement;
+  if (!list || !nlist || next.querySelector('.dlg').getAttribute('aria-label') !== ov.querySelector('.dlg').getAttribute('aria-label')) return false;
+  const mine = fresh.closest('.frow'), kids = [...nlist.children], at = kids.indexOf(mine);
+  [...list.children].forEach((k) => { if (k !== row) k.remove(); });
+  row.before(...kids.slice(0, at));
+  row.after(...kids.slice(at + 1));
+  lastHtml.set(ov, html);
+  return true;
+}
+let overlayTitle = '';
 function paintOverlay(s) {
   const ov = $('overlay');
-  if (typing(ov)) return;
   const d = s.dialog, c = s.valueCard;
   let html = '';
   if (c) {
@@ -280,8 +304,13 @@ function paintOverlay(s) {
     const opts = d.options.map((o) => `<div class="optrow${o.on ? ' on' : ''}${o.enabled ? '' : ' off'}"${o.action != null && o.enabled ? ` role="button" tabindex="0" data-a="${o.action}"` : ''}><i></i><span><b>${esc(o.label)}</b><br><span class="sm">${esc(o.detail)}</span></span></div>`).join('');
     html = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(d.title)}"><div class="dh"><strong>${esc(d.title)}</strong></div><div class="db">${d.intro ? `<p class="sub">${esc(d.intro)}</p>` : ''}<div class="kv">${d.rows.map((r) => `<b>${esc(r.label)}</b><span>${esc(r.text)}</span>`).join('')}</div>${opts}${d.note ? `<p class="sm">${esc(d.note)}</p>` : ''}</div><div class="df">${btn(d.cancel)}${btn(d.confirm, 'primary')}</div></div>`;
   }
+  if (typing(ov) && html && patchOverlay(ov, html)) return;
   ov.hidden = !html;
   put(ov, html);
+  // A picker or form that has just opened takes the caret in its first box (the search field), as a person expects.
+  const title = c ? c.title : '';
+  if (title && title !== overlayTitle) { const first = ov.querySelector('input[data-card]'); if (first) { first.focus(); first.setSelectionRange(first.value.length, first.value.length); } }
+  overlayTitle = title;
 }
 
 function paint() {
@@ -378,20 +407,30 @@ document.addEventListener('click', (ev) => {
   const m = t.closest('[data-menu]');
   if (m) { openMenu(m, Number(m.dataset.menu)); return; }
   if (!t.closest('#menu')) closeMenu();
+  if (t.closest('#edgeTab')) { const on = $('rightPane').classList.toggle('open'); $('edgeTab').setAttribute('aria-expanded', String(on)); return; }
+  if (t.closest('#leftTab')) { const on = $('leftPane').classList.toggle('open'); $('leftTab').setAttribute('aria-expanded', String(on)); return; }
   const tab = t.closest('[data-rtab]');
   if (tab) { rtab = tab.dataset.rtab; tabs(); return; }
   const go = t.closest('[data-go]');
   if (go) step(go.dataset.go);
 });
+// Below 1100 px the results are a drawer behind an edge tab, below 700 px the inputs are too: a step opens the one it names.
+function drawer(id, on) { $(id).classList.toggle('open', on); $(id === 'rightPane' ? 'edgeTab' : 'leftTab').setAttribute('aria-expanded', String(on)); }
 function step(where) {
-  if (where === 'inputs') { const i = document.querySelector('#inputs input'); if (i) i.focus(); }
-  else if (where === 'results') { rtab = 'results'; tabs(); }
-  else if (where === 'cross') { rtab = 'cross'; tabs(); }
+  document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', b.dataset.go === where));
+  if (where === 'inputs') { drawer('leftPane', true); const i = document.querySelector('#inputs input'); if (i) i.focus(); }
+  else if (where === 'results') { rtab = 'results'; tabs(); drawer('rightPane', true); }
+  else if (where === 'cross') { rtab = 'cross'; tabs(); drawer('rightPane', true); }
   else if (where === 'send') {
     const e = (snap.actions || []).find((x) => x.label.toLowerCase().startsWith('send'));
     if (e) { if (e.enabled) act(e.action); else toast(e.reason || 'Not available now'); }
   }
 }
+// A tap outside an open drawer closes it.
+document.addEventListener('pointerdown', (ev) => {
+  if (!ev.target.closest('#rightPane,#edgeTab')) drawer('rightPane', false);
+  if (!ev.target.closest('#leftPane,#leftTab')) drawer('leftPane', false);
+});
 $('bHelp').addEventListener('click', () => $('helpDlg').showModal());
 document.addEventListener('click', (ev) => { const d = ev.target.closest && ev.target.closest('dialog'); if (d && ev.target.closest('[data-close]')) d.close(); });
 $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
@@ -451,12 +490,33 @@ async function runSelftest() {
     if (pick) {
       pick.click();
       check('picker opens', await until(() => snap.valueCard && !$('overlay').hidden && document.querySelector('#overlay .ch'), 5000));
+      // The search box has the caret, and the list follows what is typed into it without the box losing it.
+      const search = document.querySelector('#overlay input[data-card]');
+      check('the picker\'s search box has the caret', !!search && document.activeElement === search);
+      const listed = document.querySelectorAll('#overlay .ch').length;
+      if (search) {
+        search.value = 'zzzzqq';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        check('typing in the search narrows the list', await until(() => document.querySelectorAll('#overlay .ch').length < listed, 5000), listed + ' -> ' + document.querySelectorAll('#overlay .ch').length);
+        check('the search box keeps the caret while the list changes', document.activeElement === document.querySelector('#overlay input[data-card]') && document.querySelector('#overlay input[data-card]').value === 'zzzzqq');
+      }
       press('Escape');
       check('Escape closes the picker', await until(() => !snap.valueCard && $('overlay').hidden, 5000));
     }
     // The tabs switch.
     document.querySelector('[data-rtab="cross"]').click();
     check('cross-checks tab shows', !$('tab-cross').hidden && $('tab-results').hidden);
+    // The uncertainty fields are edit boxes whose text the program takes as keys.
+    const cv = () => [...document.querySelectorAll('#tab-cross input[data-f]')].find((b) => /CV/.test(b.getAttribute('aria-label')));
+    check('the CV fields are edit boxes', !!cv());
+    if (cv()) {
+      const was = cv().value, want = was === '17' ? '18' : '17';
+      cv().focus();
+      cv().value = want;
+      press('Enter', cv());
+      check('a typed CV reaches the program', await until(() => cv() && cv().value === want && document.activeElement !== cv(), 5000), was + ' -> ' + (cv() || {}).value);
+    }
+    check('the edge tab names the verdict', $('edgeChip').textContent === 'PASS' || $('edgeChip').textContent === 'REVIEW', $('edgeChip').textContent);
     document.querySelector('[data-rtab="results"]').click();
     // The Send dialog opens and cancels.
     const send = document.querySelector('#actions button[data-label^="Send"]');
