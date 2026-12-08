@@ -14,11 +14,14 @@ Bushing page's shell.
   (`EditorKind::Eccentric.own_window()`). The egui window and its ribbon, tree and inspector were removed.
 - The page is `eccentric_host/ui/` on the shared `html_kit/ui/{panes.js,panes.css,view.js}`; the snapshot and the bridge
   moved from `bushing_host` to `page_host` and are generic over `Authoring`, so both pages use the same code.
-- The backend is unchanged: `EccentricSession::workbench()` builds the `ui::Workbench` the bridge turns into a snapshot.
-  The session keeps its `has_workbench() == false` default only until the egui window is gone; after that it is moot.
+- The backend is unchanged in kind: `EccentricSession::workbench()` builds the `ui::Workbench` the bridge turns into a
+  snapshot (`has_workbench()` is true).
 - The `.vtu` of the solved model is the only data for the solved picture; it is rendered by `view.js` like Bushing's scene.
 
 ## Consequences
 
+- Reachability of the 47 inventory ids is proved by named tests, not by the port itself: the map is in
+  `docs/eccentric-workbench-redesign.md` ("Reachability"). Three are proved with synthetic results (EC-25, EC-29..31)
+  because the real solves take minutes in a debug build.
 - One shared page shell: a change to it must pass both the Bushing and the Eccentric window self tests.
 - A Windows job `eccentric-html-windows.yml` runs `--gpu-eccentric-html --selftest`.

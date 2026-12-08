@@ -51,9 +51,29 @@ profile. Right: the spin check as the hero, then the Analyses card (runs, export
 | EC-41 | Tree | Not drawn: the left pane's cards and the right pane's cards are the same list (rows with tones) |
 | EC-42 | Ribbon groups with reasons | Header actions, menus, chips; a disabled one still takes the click and says why |
 | EC-43 / 45 | Menus File / Edit / Analysis, context menu | Header menus (`menus()` of the session) |
-| EC-44 | Step bar Todo / Done | Steps 1 and 2 |
+| EC-44 | Step bar Todo / Done | Steps 1 and 2: Inputs always done, Analysis done when the spin check is current (found missing in the walk, added) |
 | EC-46 | Undo / Redo, Save with conflict refusal, recovery, dirty mark | Header, Ctrl/Cmd+Z, Shift, Y, S; the session's own recovery file |
 | EC-47 | Status line, Esc cancels | Status bar |
+
+## Reachability: where each id is proved
+
+Reachable means a test drives the id through the page's bridge (`page_host::Bridge` over a real `EccentricSession`: the
+snapshot the page paints, and the messages it sends back) or, where marked, through the session or the page's own
+self test. Tests: `eccentric_host/tests.rs` (host) and `gpu_viewer/editor/eccentric/tests.rs` (session).
+
+| Ids | Proved by |
+|---|---|
+| EC-01..13 | host `ec01_to_ec13_...` (typed values with clamps and units, fold, six advanced rows, typed-number rules) |
+| EC-14..17, 19 | host `ec14_to_ec19_...` (case card rows, picker open and Esc, Reload takes in a changed case, Edit row present, FEA link chip) |
+| EC-15 (list, "Other file", refusal, relative path) | session `the_picker_lists_...`, `a_typed_path_must_be_...`, `a_case_outside_the_folder_...` |
+| EC-18 | session `a_case_file_that_changes_on_disk_while_there_are_unsaved_edits_...` (`EccentricSession::poll` calls `watch`, once a second; the bridge's `tick` calls `poll`) |
+| EC-20..24, 26 | host `ec20_to_ec26_...` (four runs offered, each starts, run card with seconds, Cancel stops it) |
+| EC-25, 26 (bracket) | session `ec25_ec26_...` (bracket bar, accept offered only when verified on the loaded basis, accept marks and stops the run) and toolbox `accepting_a_live_offset_bracket_keeps_the_verified_lower_bound` (what the accepted run keeps) |
+| EC-27, 28, 32..40 | host `ec27_to_ec40_...` (verdict current / stale, history, basis note, solved model switch, profile plot, report, CSV, `.vtu`, scene keys) |
+| EC-29..31 | session `ec29_to_ec31_...` (answer cards from synthetic results: wall-governs, halted, any-load-held, sweep bars, stale on an input change). The real Maximum offset / Maximum load / Sweep solves take minutes in a debug build; the toolbox tests and the release `--selftest` run them. |
+| EC-42..43, 45..47 | host `ec42_to_ec47_...` (three menus, reasons on refused entries, dirty mark, Save and its status line, Undo / Redo), `ec01_...` (the not-a-number status), `ec20_...` (Esc cancels the Maximum load run); the toast that shows a reason is page code (`data-off` in `panes.js`); the self test clicks the disabled Solved model entry and reads the toast |
+| EC-44 | page code (`paintResults` marks Inputs done, Analysis done when the spin check is current); the self test checks both marks before and after an analysis |
+| EC-41 | removed on purpose: the tree is the left and right cards (see the table above) |
 
 ## Findings fixed with the port
 
