@@ -23,7 +23,7 @@ fn input<'a>(s: &'a Value, label: &str) -> &'a Value {
     s["inputs"].as_array().unwrap().iter().flat_map(|c| c["items"].as_array().unwrap()).find(|i| i["label"].as_str().is_some_and(|l| l.contains(label))).unwrap_or_else(|| panic!("no input {label}"))
 }
 
-fn click(b: &mut Bridge, s: &Value, action: &Value) {
+fn click(b: &mut Bridge<BushingSession>, s: &Value, action: &Value) {
     b.handle(&json!({"op": "act", "g": s["g"], "i": action}));
 }
 
@@ -117,7 +117,7 @@ fn the_action_tables_of_older_snapshots_still_answer() {
     assert_eq!(input(&snap(&mut b), "Edge Distance")["value"], "1.1000 in");
 }
 
-fn sketch_of(b: &mut Bridge) -> Value {
+fn sketch_of(b: &mut Bridge<BushingSession>) -> Value {
     b.tick().into_iter().find(|m| m["t"] == "sketch").expect("a sketch message")
 }
 
