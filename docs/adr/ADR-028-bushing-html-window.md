@@ -30,7 +30,20 @@ the page through `bushing_host::bridge::Bridge`:
 - Phases: P1 host, shell, inputs, verdict and results, undo / redo / save, pickers and the Send dialog; P2 the 3D
   view, drawings and plot; P3 library, files, edge matrix and Quick FE controls; P4 dashboard tile and removal of the
   native Bushing window, docs.
-- Until P4 the native window and the terminal routes stay; nothing is removed in P1-P3.
+- Until P4 the native window stayed; nothing was removed in P1-P3.
+
+## P4 (2026-12-07): what changed in the tree
+
+- `EditorKind::Bushing` has the flag `--gpu-bushing-html` and `EditorKind::own_window()` (Search, Taper Surface and
+  Bushing): such a workbench is never built in the dashboard window. The tile (and Shift-click, Recents, "New window",
+  and a send-to-Bushing hand-off from Solid, Fastener Hole or Eccentric) starts `app-tui --gpu-bushing-html [case]`;
+  `run_workbench` hands the kind to `bushing_host::run`. The old flag `--gpu-bushing` is gone. The special case in
+  `main.rs` went too: the generic flag route reaches the same function.
+- Removed: the egui Bushing window's launch arm (`build_workbench`) and its window and snapshot tests
+  (`window/tests/workbenches.rs`, `snapshot_tests/fit_workbenches.rs`). Kept: `editor/bushing` (`BushingSession`, its
+  `Authoring` impl, cards, pickers, library, `fe.rs`: the backend the page draws), the generic workbench renderer used by
+  Thread, Plate Edge and the other windows, and the shared model code Eccentric Bushing uses.
+- Linux: the window needs WebView2 or WebKit (Windows, macOS); see ADR-029.
 
 ## Consequences
 
