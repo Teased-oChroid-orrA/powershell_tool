@@ -160,6 +160,16 @@ fn runs_asked_for_while_one_is_going_wait_in_order_and_start_when_it_finishes() 
 }
 
 #[test]
+fn a_failed_run_names_the_task_in_words() {
+    let b = bushing();
+    let mut s = EccentricState::default();
+    let first = s.start(&b, Task::MaxOffset);
+    let [Effect::RunEccentric { id, .. }] = first.as_slice() else { panic!("{first:?}") };
+    s.finish(*id, Err("cancelled".into()), &b);
+    assert_eq!(s.error.as_deref(), Some("The maximum offset failed: cancelled"));
+}
+
+#[test]
 fn s_v_and_x_start_the_sweep_and_the_field_export_and_write_the_csv_in_either_case() {
     for (c, task) in [('s', Task::Sweep), ('S', Task::Sweep), ('v', Task::Fields), ('V', Task::Fields)] {
         let mut s = EccentricState::default();

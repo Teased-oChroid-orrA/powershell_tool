@@ -192,7 +192,7 @@ impl EccentricState {
                 self.analysis = Some((job.sig, *a));
                 effects.extend(crate::paths::app_data_dir().map(|dir| Effect::WriteTextFile { path: dir.join("reports").join("eccentric-bushing-fields.vtu").to_string_lossy().into_owned(), contents: vtu }));
             }
-            Err(why) => self.error = Some(format!("{:?} failed: {why}", job.task)),
+            Err(why) => self.error = Some(format!("The {} failed: {why}", model::task_name(job.task))),
         }
         if self.error.as_deref().is_some_and(|e| !e.contains("failed")) {
             self.error = None;

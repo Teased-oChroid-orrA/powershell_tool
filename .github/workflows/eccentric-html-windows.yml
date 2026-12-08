@@ -1,0 +1,51 @@
+name: Eccentric Bushing window on Windows
+# Builds app-tui on hosted Windows x64 and drives the real Eccentric Bushing window (`--gpu-eccentric-html --selftest`) in WebView2 with
+# the installed runtime. Evidence for the host that ran it; not a Windows 10, Fixed Version, offline or no-admin test.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app-tui/src/eccentric_host/**'
+      - 'app-tui/src/html_kit/**'
+      - 'app-tui/src/page_host/**'
+      - 'app-tui/src/gpu_viewer/editor/bushing/**'
+      - 'app-tui/src/gpu_viewer/editor/eccentric/**'
+      - 'eccentric-bushing/**'
+      - 'bushing-solver/**'
+      - 'edge-check/**'
+      - 'fea-problem/**'
+      - 'app-tui/Cargo.toml'
+      - '.github/workflows/eccentric-html-windows.yml'
+      - '!**/*.md'
+concurrency:
+  group: eccentric-html-windows-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  window:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the application
+        run: cargo build -p app-tui --release --locked
+      - name: Self test in the window
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $report = "$PWD\evidence\eccentric.txt"
+          $p = Start-Process -FilePath target\release\app-tui.exe -ArgumentList '--gpu-eccentric-html', '--selftest', "`"$report`"" -PassThru
+          $null = $p.Handle  # keeps ExitCode readable after exit
+          if (-not $p.WaitForExit(400000)) { $p.Kill(); Write-Error 'the Eccentric Bushing self test did not finish' }
+          if (Test-Path $report) { Get-Content $report; Add-Content $env:GITHUB_STEP_SUMMARY ("### Eccentric Bushing window`n``````n" + ((Get-Content $report) -join "`n") + "`n``````") }
+          if ($p.ExitCode -ne 0) { throw "the Eccentric Bushing self test failed with exit code $($p.ExitCode)" }
+          if (-not (Select-String -Path $report -Pattern '^SELFTEST PASSED$' -Quiet)) { throw 'the Eccentric Bushing self test did not pass' }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: eccentric-html-windows
+          path: evidence

@@ -161,7 +161,7 @@ impl BushingSession {
         let mut st = BushingState::default();
         let skipped = file.apply(&mut st.model);
         let status = if skipped.is_empty() { String::new() } else { format!("Not applied from the file: {}.", skipped.join("; ")) };
-        let blank = fea_problem::templates::templates().remove(4).1;
+        let blank = fea_problem::templates::by_name(fea_problem::templates::BUSHED_LUG).expect("the bushed-lug template exists");
         let fea = SolidSession::new(blank, path.with_extension("fe.json"));
         let mut s = Self {
             stackup: file.stackup.clone(),

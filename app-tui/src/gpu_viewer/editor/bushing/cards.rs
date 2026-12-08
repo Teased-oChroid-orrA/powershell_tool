@@ -1,6 +1,7 @@
 //! What the Bushing workbench shows: the three panes (`ui::Workbench`: inputs, views, results), the Send dialog and the
 //! menus. Plain data built from the model; the window draws it. The numbers and wording come from the workbench's own
 //! model, checks and edge-check report; only the layout is new.
+use super::super::authoring::slug;
 use super::{drawing::Field, fe, sketch, BushingAct, BushingSession};
 use crate::gpu_viewer::{
     controller::{Command, UiAction},
@@ -29,9 +30,6 @@ fn entry(label: &str, shortcut: &str, a: BushingAct) -> Entry {
 /// Text of the model, the advice and the edge check, for a window font that lacks arrows and a few symbols.
 pub(super) fn plain(s: &str) -> String {
     s.replace('\u{2192}', "->").replace('\u{2265}', ">=").replace('\u{2264}', "<=").replace('\u{2248}', "~").replace('\u{26a0}', "!").replace('\u{2717}', "x").replace('\u{2713}', "ok").replace('\u{25b8}', ">")
-}
-fn slug(t: &str) -> String {
-    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
 }
 fn margin(m: f64) -> String {
     if m.is_finite() {

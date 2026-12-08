@@ -100,10 +100,14 @@ impl Card {
     }
 }
 
+/// A card id from a title: lower case words joined by hyphens.
+pub fn slug(t: &str) -> String {
+    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
+}
+
 /// Split a flat property list at its headings into cards: the first is primary, the rest context. Gaps only
 /// separated sections in the old fixed dock and are dropped.
 pub fn cards_from(items: Vec<DockItem>) -> Vec<Card> {
-    let slug = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-");
     let mut cards: Vec<Card> = Vec::new();
     for item in items {
         match item {

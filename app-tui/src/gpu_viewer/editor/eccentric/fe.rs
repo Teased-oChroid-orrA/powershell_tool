@@ -4,7 +4,7 @@
 use crate::gpu_viewer::editor::bushing::fe::material;
 use crate::toolboxes::bushing::model::BushingModel;
 use crate::toolboxes::eccentric_bushing::model::{build_input, EccentricUi};
-use fea_problem::{templates::templates, Analysis, Bushing, Geometry, Load, MeshSpec, Problem, Shape};
+use fea_problem::{templates::{by_name, BUSHED_LUG}, Analysis, Bushing, Geometry, Load, MeshSpec, Problem, Shape};
 
 pub fn preview_problem(bushing: &BushingModel, ui: &EccentricUi) -> Result<Problem, String> {
     let i = build_input(bushing, ui)?;
@@ -16,7 +16,7 @@ pub fn preview_problem(bushing: &BushingModel, ui: &EccentricUi) -> Result<Probl
             Shape::Rect { x0: -ed, y0: -far, x1: far, y1: far }
         }
     };
-    let mut p = templates().remove(4).1; // the lug with an eccentric bushing: everything below is replaced
+    let mut p = by_name(BUSHED_LUG).expect("the bushed-lug template exists"); // the lug with an eccentric bushing: everything below is replaced
     p.name = "Eccentric bushing".into();
     p.analysis = Analysis::PlaneStress;
     p.thickness = i.thickness;

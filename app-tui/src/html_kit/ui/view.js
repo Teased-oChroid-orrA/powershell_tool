@@ -22,6 +22,7 @@ const View = (() => {
   const GROUND = { black: [[0, 0, 0], [0, 0, 0]], white: [[1, 1, 1], [1, 1, 1]], grey: [[0.5, 0.5, 0.5], [0.5, 0.5, 0.5]], g2w: [[0.5, 0.5, 0.5], [1, 1, 1]], b2g: [[0, 0, 0], [0.5, 0.5, 0.5]] };
   const VIEWS = { front: [0, 0], back: [Math.PI, 0], left: [-Math.PI / 2, 0], right: [Math.PI / 2, 0], top: [0, -Math.PI / 2], bottom: [0, Math.PI / 2], isometric: [-Math.PI / 4, -0.6155] };
 
+  let fieldIx = 0; // 0: the scene's own field, k: its k-th alternative
   let keys = [], scene = null, gl = null, glc = null, prog = {}, bufs = null, dirty = false, onSize = () => {};
   const stdView = (name) => { const v = VIEWS[name] || VIEWS.isometric; [ui.yaw, ui.pitch] = v; ui.zoom = 1; ui.px = 0; ui.py = 0; draw(); };
   stdView('isometric');
@@ -108,10 +109,15 @@ void main(){ o=vec4(uColor,1.); }`;
     return { feature: new Uint32Array(feature), mesh: new Uint32Array(mesh) };
   }
 
+  // The field the picture is coloured by: the scene's own, or one of its alternatives (a solved model has several).
+  const current = () => {
+    const f = fieldIx > 0 && scene.fields && scene.fields[fieldIx - 1];
+    return f ? { label: f.label, range: f.range, val: f.val, unit: f.unit || '', parts: false } : { label: scene.field, range: scene.range, val: scene.val, unit: scene.unit || '', parts: !!scene.parts };
+  };
   function upload() {
     if (!gl || !scene || scene.empty) { bufs = null; return; }
     if (bufs) { gl.deleteVertexArray(bufs.vao); for (const b of bufs.b) gl.deleteBuffer(b); }
-    const pos = new Float32Array(bytes(scene.pos)), val = new Float32Array(bytes(scene.val)), tri = new Uint32Array(bytes(scene.tri));
+    const pos = new Float32Array(bytes(scene.pos)), val = new Float32Array(bytes(current().val)), tri = new Uint32Array(bytes(scene.tri));
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     const mk = (target, data) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
     const bp = mk(gl.ARRAY_BUFFER, pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
@@ -147,12 +153,12 @@ void main(){ o=vec4(uColor,1.); }`;
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!bufs || W < 2 || H < 2) return;
     const base = (0.85 / bufs.radius) * Math.min(1, W / H), ky = base * ui.zoom, kx = ky * H / W;
-    const parts = scene.field !== 'Hoop stress' && scene.field !== 'Radial stress';
+    const parts = current().parts;
     const cam = [Math.cos(ui.yaw), Math.sin(ui.yaw), Math.cos(ui.pitch), Math.sin(ui.pitch)];
     const use = (pr, bias) => {
       gl.useProgram(pr.p);
       gl.uniform4f(pr.u.uCam, ...cam); gl.uniform4f(pr.u.uView, kx, ky, ui.px, ui.py);
-      gl.uniform1f(pr.u.uBias, bias); gl.uniform2f(pr.u.uRange, scene.range[0], scene.range[1]);
+      gl.uniform1f(pr.u.uBias, bias); gl.uniform2f(pr.u.uRange, current().range[0], current().range[1]);
     };
     const key = ui.key.flat();
     gl.bindVertexArray(bufs.vao);
@@ -204,16 +210,16 @@ void main(){ o=vec4(uColor,1.); }`;
   }
 
   // ---- legend and the controls that belong to the picture ----------------------------------------------------
-  const fmt = (v) => (Math.abs(v) >= 1e5 ? v.toExponential(2) : Math.round(v).toLocaleString('en-US'));
+  const fmt = (v) => (Math.abs(v) >= 1e5 ? v.toExponential(2) : Math.abs(v) >= 100 || v === 0 ? Math.round(v).toLocaleString('en-US') : Number(v.toPrecision(3)).toString());
   function legend(keyLabels) {
     const el = $('vlegend');
     if (!scene || scene.empty) { el.hidden = true; return; }
     el.hidden = false;
-    const parts = scene.field !== 'Hoop stress' && scene.field !== 'Radial stress';
+    const cur = current(), parts = cur.parts;
     let html;
     if (!parts) {
       const stops = [0, 0.25, 0.5, 0.75, 1].map((t) => hex(colormap(t))).join(',');
-      html = `<div><b>${esc(scene.field)}</b> <span class="sub">psi</span></div><div class="gb" style="background:linear-gradient(90deg,${stops})"></div><div class="row2"><span>${fmt(scene.range[0])}</span><span>${fmt(scene.range[1])}</span></div>`;
+      html = `<div><b>${esc(cur.label)}</b> ${cur.unit ? `<span class="sub">${esc(cur.unit)}</span>` : ''}</div><div class="gb" style="background:linear-gradient(90deg,${stops})"></div><div class="row2"><span>${fmt(cur.range[0])}</span><span>${fmt(cur.range[1])}</span></div>`;
     } else {
       html = `<div><b>Colour key</b></div><div class="key">${keyLabels.map((l, i) => `<label><input type="color" data-key="${i}" value="${hex(ui.key[i])}" aria-label="${esc(l)} colour">${esc(l)}</label>`).join('')}</div><button class="ghost" data-keyreset="1">Reset colours</button>`;
     }
@@ -286,7 +292,11 @@ void main(){ o=vec4(uColor,1.); }`;
     ui, STYLES, BACKS, controls, sketches, sizes, stdView, draw: later,
     init(sizeCallback) { onSize = sizeCallback; setup(); if (gl) attach(); },
     webgl: () => !!gl,
-    scene(m) { scene = m; keys = m.keys || keys; $('empty3d').classList.toggle('on', !!m.empty); $('empty3d').textContent = m.empty ? m.label : ''; upload(); legend(keys); later(); },
+    // The fields the picture can be coloured by, the current one first-selected: [label,...] (empty without a scene).
+    fieldNames: () => (scene && !scene.empty && !scene.parts ? [scene.field, ...(scene.fields || []).map((f) => f.label)] : []),
+    fieldIndex: () => fieldIx,
+    setField(k) { if (!scene || k === fieldIx || k < 0 || k > (scene.fields || []).length) return; fieldIx = k; upload(); legend(keys); later(); },
+    scene(m) { scene = m; if (fieldIx > (m.fields || []).length) fieldIx = 0; keys = m.keys || keys; $('empty3d').classList.toggle('on', !!m.empty); $('empty3d').textContent = m.empty ? m.label : ''; upload(); legend(keys); later(); },
     hasScene: () => !!scene,
     setDark(d) { ui.dark = d; later(); },
     set(k, v) { ui[k] = v; if (k === 'style' || k === 'bg' || k === 'mesh' || k === 'legend') store.set(k, v); if (k === 'legend') legend(keys); later(); },

@@ -2,6 +2,7 @@
 //! from the model; the window draws it. Row labels, values, margins and their tones are the model's
 //! (`model::row_label`, `report::display_value`, `theme::{fmt_margin, tone_for_margin}`), every number comes from
 //! `pressure-vessel-solver`.
+use super::super::authoring::slug;
 use super::{drawing, VesselAct, VesselSession};
 use crate::gpu_viewer::{
     controller::UiAction,
@@ -32,9 +33,6 @@ fn act(a: VesselAct) -> UiAction {
 }
 fn entry(label: &str, shortcut: &str, a: VesselAct) -> Entry {
     Entry::new(label, shortcut, act(a))
-}
-fn slug(t: &str) -> String {
-    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
 }
 fn line(text: impl Into<String>, tone: Tone) -> DockItem {
     DockItem::text(text, tone)

@@ -2,7 +2,7 @@
 //! 100 ms poll picks up what finishes in the background (edge checks and the FE solve, the case file changing on disk)
 //! and every change is pushed to the page as a message (`Bridge::tick`).
 
-use super::bridge::Bridge;
+use crate::page_host::bridge::Bridge;
 use super::Launch;
 use crate::gpu_viewer::editor::bushing::BushingSession;
 use crate::html_kit::window::{self, Cx, Spec, Workbench};
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 struct Bushing {
-    bridge: Bridge,
+    bridge: Bridge<BushingSession>,
     /// Kept so the self test's scratch folder is deleted when the window closes.
     _scratch: Option<tempfile::TempDir>,
 }

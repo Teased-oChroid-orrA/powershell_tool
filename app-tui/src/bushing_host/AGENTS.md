@@ -7,20 +7,17 @@ the approved mockup: `docs/bushing-workbench-redesign.md`, `.audit/bushing-workb
 
 ## Map
 
-- `model.rs`: `Workbench` + menus + `ValueCard` + status -> JSON (`snapshot`). Reuses `search_host::model::{Actions,
-  dock_item, entry, entries, opt, tone}` (made `pub(crate)` for this). Adds the result kinds Bushing uses (verdict,
-  figures, stat, bars, plot, table, compare) and `field_kind`: `number|text|pick|cycle|advanced|static` plus `pick`.
-- `bridge.rs`: `Bridge` wraps `BushingSession` (not `Send`; stays on the window's main thread). `tick()` polls the
-  session and returns a `snap` when the JSON changed; `handle(msg)` applies one page message (`ready`, `act`, `field`,
-  `card`, `key`, `theme`, `size`). Headless; tested in `bridge.rs`. It also sends the drawings (below).
-- `draw.rs`: JSON for the drawings. `scene_message` (3D scene: `pos`/`val` base64 f32, `tri` base64 u32, `range`, `field`,
-  `empty` when the label starts "Nothing to draw") and `sketches_message` (each `gpu_viewer::sketch::Sketch` laid out
-  with the REAL `sketch::layout` for the pane size the page reports, so the label placement tested without a window,
-  `sketch::clashes`, is the one shown).
-- `window.rs`: a `Spec` + `Workbench` over `html_kit::window` (ADR-030), formerly adapted from `search_host/window.rs` (protocol `bushing://`, `window.__bushing.recv`).
-- `ui/`: `index.html`, `style.css` (the mockup's CSS; colours only through variables set from `pal`), `app.js`
-  (renders snapshots, no engineering), `view.js` (`View`: WebGL2 3D joint and SVG sketches; no engineering either).
-  Embedded by `ui.rs`.
+- `page_host/` (shared with `eccentric_host`): `model.rs` (`Workbench` + menus + `ValueCard` + status -> JSON `snapshot`;
+  reuses `search_host::model::{Actions, dock_item, entry, entries, opt, tone}`; `field_kind` says `number|text|pick|cycle|
+  advanced|static`; `typing(action)` maps a page edit to the session's prompt action), `bridge.rs` (`Bridge<S: Authoring>`:
+  `tick()` polls the session and returns a `snap` when the JSON changed, `handle(msg)` applies one page message; also
+  sends the drawings), `draw.rs` (`scene_message`: 3D scene with `fields`; `sketches_message`: the sketches laid out with
+  the REAL `sketch::layout`). Headless; the Bushing tests are `bushing_host/tests.rs` (`Bridge<BushingSession>`).
+- `window.rs`: a `Spec` + `Workbench` over `html_kit::window` (ADR-030) (protocol `bushing://`, `window.__bushing.recv`).
+- `ui/`: `index.html`, `app.js` (what is specific to Bushing: the views with two sketches, the through-wall drawer, the
+  hero verdict, the Ways-to-fix / Cross-checks tabs, the self test). The shell, the renderers and the input handling are
+  `html_kit/ui/panes.js` (+ `panes.css`), the 3D picture and sketches `html_kit/ui/view.js`; a page defines the hooks
+  `paintCenter`, `paintResults`, `pageClick`, `pageKey`, `pageStep` and the `PAGE` constant. Embedded by `ui.rs`.
 
 ## Protocol
 

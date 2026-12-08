@@ -33,6 +33,14 @@ pub fn imported(path: &str) -> Problem {
     base(name, Analysis::PlaneStress, Geometry::Imported { path: path.into(), scale: Default::default() })
 }
 
+/// The template titled `name` (by title, not list position: the list is reordered when a template is added).
+pub fn by_name(name: &str) -> Option<Problem> {
+    templates().into_iter().find(|(title, _)| *title == name).map(|(_, p)| p)
+}
+
+/// The lug with an eccentric bushing, the starting point of the bushing windows' pictures.
+pub const BUSHED_LUG: &str = "Lug with an eccentric bushing";
+
 /// `(title, problem)` pairs; the first is the default.
 pub fn templates() -> Vec<(&'static str, Problem)> {
     let mut plate = base("Plate with a hole", Analysis::PlaneStress, sketch(Shape::Rect { x0: 0.0, y0: 0.0, x1: 12.0, y1: 4.0 }, vec![Shape::Circle { cx: 6.0, cy: 2.0, r: 0.5 }]));
@@ -67,12 +75,25 @@ pub fn templates() -> Vec<(&'static str, Problem)> {
     bracket.loads = vec![Load::Force { edge: "edge2".into(), fx: 0.0, fy: -500.0, fz: 0.0 }];
 
     // A lug with an eccentric steel bushing pressed into its hole (interference fit, then the pin load on its bore).
-    let mut bushed = base("Lug with an eccentric bushing", Analysis::PlaneStress, sketch(Shape::Rect { x0: 0.0, y0: 0.0, x1: 4.0, y1: 2.0 }, vec![Shape::Circle { cx: 1.0, cy: 1.0, r: 0.5 }]));
+    let mut bushed = base(BUSHED_LUG, Analysis::PlaneStress, sketch(Shape::Rect { x0: 0.0, y0: 0.0, x1: 4.0, y1: 2.0 }, vec![Shape::Circle { cx: 1.0, cy: 1.0, r: 0.5 }]));
     bushed.material = MaterialSpec { name: "Aluminium 7075 (generic)".into(), e: 10.3e6, nu: 0.33, alpha: 12.9e-6, yield_stress: Some(60_000.0), density: 0.101 / 386.089, plastic: false, hardening: 0.0, ftu: None, fsu: None, fbru: None };
     bushed.mesh = MeshSpec { size: 0.3, hole_factor: 0.2, ..MeshSpec::default() };
     bushed.supports = vec![Support::fixed("right")];
     bushed.loads = vec![Load::Bearing { hole: 1, fx: -1500.0, fy: 0.0 }];
     bushed.bushings = vec![Bushing { hole: 1, inner_diameter: 0.75, offset: [0.03, 0.0], interference: 0.002, friction: 0.15, material: steel() }];
 
-    vec![("Plate with a hole", plate), ("Cantilever beam", beam), ("Thick cylinder (axisymmetric)", cyl), ("Pin-loaded lug", lug), ("Lug with an eccentric bushing", bushed), ("Extruded plate with a hole (3D)", block), ("L-bracket (adaptive mesh)", bracket)]
+    vec![("Plate with a hole", plate), ("Cantilever beam", beam), ("Thick cylinder (axisymmetric)", cyl), ("Pin-loaded lug", lug), (BUSHED_LUG, bushed), ("Extruded plate with a hole (3D)", block), ("L-bracket (adaptive mesh)", bracket)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_template_is_found_by_its_title() {
+        let p = by_name(BUSHED_LUG).expect("the bushed lug is a template");
+        assert_eq!(p.bushings.len(), 1);
+        assert!(by_name("no such template").is_none());
+        assert!(templates().iter().all(|(title, _)| by_name(title).is_some()));
+    }
 }

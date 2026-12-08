@@ -2,7 +2,7 @@ use super::*;
 use crate::gpu_viewer::editor::authoring::Authoring;
 use crate::gpu_viewer::editor::bushing::file::BushingFile;
 use crate::gpu_viewer::editor::session::{EditorAction, Key, Mods};
-use crate::toolboxes::eccentric_bushing::model::NumberTarget;
+use crate::toolboxes::eccentric_bushing::model::{EccentricUi, NumberTarget};
 use std::time::{Duration, Instant};
 
 fn dir(tag: &str) -> PathBuf {
@@ -38,7 +38,7 @@ fn wait(s: &mut EccentricSession, what: &str, done: impl Fn(&EccentricSession) -
     }
 }
 fn texts(s: &EccentricSession) -> String {
-    s.inspector().iter().flat_map(|c| c.items.iter()).filter_map(|i| i.plain_text()).collect::<Vec<_>>().join("\n")
+    s.properties().iter().filter_map(|i| i.plain_text()).collect::<Vec<_>>().join("\n")
 }
 
 #[test]
@@ -47,12 +47,13 @@ fn it_opens_with_inputs_the_bushing_case_and_two_steps() {
     assert_eq!(s.title(), "Eccentric bushing | ecc");
     assert!(s.benches().is_empty());
     assert_eq!(s.key_labels()[3], "Bushing");
-    assert_eq!(s.ribbon().into_iter().map(|t| t.title).collect::<Vec<_>>(), ["Inputs", "Analysis"]);
+    assert!(s.ribbon().is_empty() && s.tree().is_empty() && s.has_workbench(), "three fixed panes, no ribbon or tree");
+    assert_eq!(s.menus().into_iter().map(|m| m.title).collect::<Vec<_>>(), ["File", "Edit", "Analysis"]);
     let t = texts(&s);
     assert!(t.contains("Bore Offset e  0.0200 in") && t.contains("Boss OD / Bore  2.50 x"), "{t}");
     assert!(t.contains("no Bushing case at") && t.contains("Bore  0.5000 in"), "defaults stand, and it says so: {t}");
-    assert!(!t.contains("Analyse this offset  Enter"), "the run rows are ribbon buttons, not inputs");
-    assert!(s.step_state("Analysis") == Some(crate::gpu_viewer::editor::authoring::StepState::Todo));
+    assert!(!t.contains("Analyse this offset  Enter"), "the run rows are buttons of the results pane, not inputs");
+    assert!(!s.analysis_is_current());
 }
 
 #[test]
@@ -109,10 +110,9 @@ fn an_analysis_runs_off_the_ui_thread_and_the_solved_housing_bushing_and_pin_are
     let a = &s.st.analysis.as_ref().unwrap().1;
     assert!(a.margin.is_finite() && a.torque_required > 0.0);
     let t = texts(&s);
-    assert!(t.contains("HOLDS") || t.contains("SPINS"), "{t}");
+    assert!(t.contains("HOLDS") || t.contains("SPINS") || t.contains("THIN WALL"), "{t}");
     assert!(t.contains("Capacity, fit alone") && t.contains("Design capacity"), "{t}");
     assert!(s.result_is_current() && s.analysis_is_current());
-    assert_eq!(s.step_state("Analysis"), Some(crate::gpu_viewer::editor::authoring::StepState::Done));
     // The window rebuilds its scene: it is the solved model now, with the pin, in psi.
     assert!(s.needs_scene());
     let scene = s.scene().unwrap();
@@ -228,4 +228,35 @@ fn a_typed_path_must_be_a_bushing_case_and_a_missing_case_shows_the_default_warn
     act(&mut s, EccentricAct::PickCase);
     s.key(Key::Escape, Mods::default());
     assert!(s.case_picker.is_none());
+}
+
+#[test]
+fn a_case_file_that_changes_on_disk_while_there_are_unsaved_edits_does_not_overwrite_them() {
+    let mut s = session("watch-dirty");
+    edit(&mut s, NumberTarget::Offset, "0.031");
+    assert!(s.dirty());
+    let sent = EccentricFile::new("from the FEA workbench", "bushing-case.json", &EccentricUi { offset: 0.044, ..EccentricUi::default() });
+    std::fs::write(s.path(), sent.to_json()).unwrap();
+    s.watch_at = Instant::now() - Duration::from_secs(5);
+    assert!(s.watch(), "the change is noticed");
+    assert_eq!(s.ui().offset, 0.031, "the unsaved edit stays");
+    assert!(s.dirty() && s.status().contains("unsaved edits"), "{}", s.status());
+}
+
+#[test]
+fn a_case_outside_the_folder_is_kept_as_an_absolute_path_and_a_file_that_is_no_case_is_refused() {
+    let mut s = session("case-outside");
+    let other = dir("case-outside-elsewhere");
+    let m = BushingModel::default();
+    let case = other.join("wing.json");
+    std::fs::write(&case, BushingFile::capture(&m, "wing").to_json()).unwrap();
+    s.use_case(&case);
+    assert!(Path::new(&s.bushing_case).is_absolute() && s.dirty(), "{}", s.bushing_case);
+    assert_eq!(s.case_path(), case);
+    let before = s.bushing_case.clone();
+    let junk = other.join("junk.json");
+    std::fs::write(&junk, "{\"hello\": 1}").unwrap();
+    s.use_case(&junk);
+    assert_eq!(s.bushing_case, before, "refused: nothing changed");
+    assert!(s.status().contains("not a Bushing case"), "{}", s.status());
 }
