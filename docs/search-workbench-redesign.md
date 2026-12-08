@@ -1,7 +1,8 @@
 # Search workbench redesign (mockup B)
 
-Status: built 2026-12-06 in the native egui window. Visual spec: `.audit/search-workbench-modern-mockup-b.html`
-(approved by the owner; the start page is the part they liked most). Decision to stay native: ADR-026.
+Status: built 2026-12-06 as an HTML window (ADR-027, P1-P4 done 2026-12-07); the native egui page it first took was
+removed in P4. Visual spec: `.audit/search-workbench-modern-mockup-b.html` (approved by the owner; the start page is
+the part they liked most). The first native attempt and why it was dropped: ADR-026 (superseded).
 
 ## What changed
 
@@ -32,25 +33,34 @@ with `CancelIndex`.
 
 ## Structure
 
-- `search/view.rs` fills `Document` / `DocSidebar` (new: `idle`, `presets`, `save_preset`, `index_actions`,
-  `index_files`, `index_building`, `also_indexed`; `DocRow::snippets`; `Document::reading`, `Document::matching`).
-- `gui/document/search.rs` is the page (header, start page, stats strip, facet row, dropdowns, result cards).
-- `gui/document/search/feed.rs` is the result feed card, a result card and the run capsule.
-- Materials and Stackup keep the shared `Document` drawing path.
+- `app-tui/src/gpu_viewer/editor/search/view.rs` fills `Document` / `DocSidebar` (`idle`, `presets`, `save_preset`,
+  `index_actions`, `index_files`, `index_building`, `also_indexed`; `DocRow::snippets`; `Document::reading`,
+  `Document::matching`): the one backend, `SearchSession`.
+- `app-tui/src/search_host/` is the window: `model.rs` (`Document` to JSON, action numbering), `bridge.rs` (session
+  tick, page messages), `window.rs` (winit + wry, `--selftest`), `ui/` (`index.html`, `style.css`, `app.js`, `pop.js`).
+  Map, protocol and pitfalls: `app-tui/src/search_host/AGENTS.md`.
+- The dashboard Search tile starts `app-tui --gpu-search-html [folder]` as a process of its own
+  (`EditorKind::own_window`, the same route as Taper Surface).
+- Materials and Stackup keep the shared egui `Document` path (`gui/document.rs`).
 
 ## Verification
 
-Unit and window-input tests in `editor/search/tests.rs`, `window/tests/search_materials.rs` and `feed.rs`; ignored
-snapshot test `search_snapshot` (idle dark / light / narrow, results, running with the capsule, cues, light).
+- Bridge and model unit tests run everywhere (`cargo test -p app-tui --lib`, `search_host::bridge`, `search_host::model`);
+  session tests in `editor/search/tests.rs`.
+- `app-tui --gpu-search-html --selftest` drives the real web view (macOS WebKit locally, WebView2 in the
+  `search-html-windows` workflow): types, searches, reads the DOM back; it slows reads on purpose so a file is
+  observably in flight and asserts the capsule lists it.
+- Visual: the page is compared side by side with the mockup in each state (Idle, Running, Finished, No hits).
 
-## HTML window (ADR-027, supersedes ADR-026), in progress
+## HTML window (ADR-027, supersedes ADR-026)
 
-Owner decision 2026-12-06: the native egui page did not look like mockup B, so Search moves to an HTML window like
-Taper Surface (`app-tui/src/search_host/`, `--gpu-search-html [folder]`; `docs/adr/ADR-027-search-html-window.md`). The
-`SearchSession`, `SearchAct` and `Document` stay the one backend; the page only draws snapshots. Phases: P1 shell,
-start page, Find / Search / Stop, folder, run capsule (done: the `--selftest` driver passes on macOS WebKit); P2 result
-feed (relevance ring, match counts), stats strip, Narrow facets, sort menu, preview related list, minimap and
-current-match mark (done; selftest checks them in the real window; Windows by CI only); P3 header popovers (Presets, Projects, Options, Report, Help, index), NumberFlow counters, typed-value card, types modal,
-context menu, status strip, insight card, movable cards (done on macOS: 35 self test checks; the Windows `window` job is the
-Windows evidence; Exclude row details and notice polish not yet compared pixel by pixel with the mockup); P4 dashboard tile opens the window, the native page and parked tab go, docs rewritten. Until P4 the
-egui Search page above still works and is the reference for every feature.
+Owner decision 2026-12-06: the native egui page did not look like mockup B, so Search moved to an HTML window like
+Taper Surface. The `SearchSession`, `SearchAct` and `Document` stay the one backend; the page only draws snapshots.
+
+- P1: shell, start page, Find / Search / Stop, folder, run capsule.
+- P2: result feed (relevance ring, match counts), stats strip, Narrow facets, sort menu, preview related list,
+  minimap, current-match mark.
+- P3: header popovers (Presets, Projects, Options, Report, Help, index), NumberFlow counters, typed-value card, types
+  modal, context menu, status strip, insight card, movable cards.
+- P4: the dashboard tile opens the window as its own process; the native page, its parked tab, its tests and test-only
+  helpers are gone.

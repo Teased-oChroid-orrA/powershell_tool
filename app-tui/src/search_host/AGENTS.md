@@ -1,7 +1,9 @@
 # search_host: the Search workbench as an HTML window
 
-`--gpu-search-html [folder]` (and `--selftest [report]`). Decision: `docs/adr/ADR-027-search-html-window.md` (supersedes
-ADR-026); host pattern copied from `taper_host` (ADR-025). Windows uses WebView2, macOS the system WebKit; elsewhere
+`--gpu-search-html [folder]` (and `--selftest [report]`), started by the dashboard's Search tile as a process of its own
+(`EditorKind::Search.own_window()`, `Dashboard::launch`; `gpu_viewer/window/launch.rs::run_workbench` calls `run`, as for Taper;
+the tile, Shift-click and Recents pass an optional folder). Decision: `docs/adr/ADR-027-search-html-window.md` (supersedes
+ADR-026; the egui page was removed in P4); host pattern copied from `taper_host` (ADR-025). Windows uses WebView2, macOS the system WebKit; elsewhere
 `run` returns an error and everything but `window.rs` still compiles and is tested.
 
 ## Map
