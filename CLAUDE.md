@@ -163,8 +163,8 @@ history if a discrepancy is ever suspected.
   pass from a shared target is not evidence for the intended checkout.
 
 - **Hosted Windows CI is the only Windows evidence.** The old test workflows (`ci.yml`, `windows-tests.yml`, `solid-kernel-occt.yml`)
-  were removed. `qualification.yml` runs `scripts/qualify.py` (workspace tests) on ubuntu, macOS and
-  Windows for code PRs; `windows-step-runtime.yml` runs the native STEP import/mesh/solve tests and native benchmark rows on
+  were removed. `qualification.yml` runs `scripts/qualify.py` (workspace tests) on macOS and
+  Windows for code PRs (no Linux CI: owner dropped Linux support, 2026-12-07); `windows-step-runtime.yml` runs the native STEP import/mesh/solve tests and native benchmark rows on
   Windows for PRs touching those crates (`docs/issue-46-phase-167.md`). Rerun the Windows `app-tui` exe build (`app-tui-build.yml`) by hand. The separate `search-cli` Windows workflow was disabled and removed by owner request;
   the CLI source remains. A test workflow can be restored from git history. Hosted runners are not one machine: a numerical failure that appears only on some runs is first a
   hardware question (`Win32_Processor` name; `private-gemm-x86` 0.1.20 returned wrong products on AMD EPYC 7763 hosts, fixed by

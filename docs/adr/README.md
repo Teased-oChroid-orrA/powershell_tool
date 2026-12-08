@@ -35,3 +35,5 @@ for Sections 13 and 15.
 | [025](ADR-025-html-workbench-window.md) | The Taper Surface workbench is an HTML page in a system web view, in a process of its own | Accepted (owner direction, 2026-12-05; narrows ADR-017 for this workbench) |
 | [026](ADR-026-search-stays-native.md) | The Search workbench stays a native egui page; the redesign restyles it (no HTML front end) | Superseded by ADR-027 (2026-12-06) |
 | [027](ADR-027-search-html-window.md) | The Search workbench is an HTML window over the one Search backend, a process of its own; the native page is removed | Accepted (owner direction, 2026-12-06; supersedes ADR-026, builds on ADR-025) |
+| [028](ADR-028-bushing-html-window.md) | The Bushing workbench is an HTML window over the one Bushing session, a process of its own | Accepted (owner direction, 2026-12-07; builds on ADR-025, ADR-027) |
+| [029](ADR-029-linux-html-workbench-windows.md) | Linux port of the HTML workbench windows: spec only (WebKitGTK window or loopback server) | Proposed, deferred (owner order, 2026-12-07; builds on ADR-025, 027, 028) |

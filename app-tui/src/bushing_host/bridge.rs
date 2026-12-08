@@ -2,14 +2,18 @@
 //! come out. What the page shows is the session's own `Workbench` (the one the native window draws); this file turns
 //! changes of it into a message, so it is tested headless.
 //!
-//! Messages to the page (`t`): `snap` (the whole case, with the action table's generation `g`), `pal` (the colours).
-//! Messages from the page (`op`): `ready`, `act {g, i}`, `field {g, i, text}`, `card {index, text}`, `key`, `theme`.
+//! Messages to the page (`t`): `snap` (the whole case, with the action table's generation `g`), `scene` (the 3D picture),
+//! `sketch` (the two drawings laid out for the room the page has), `view` (a standard view to take), `pal` (the colours).
+//! Messages from the page (`op`): `ready`, `act {g, i}`, `field {g, i, text}`, `card {index, text}`, `key`, `theme`,
+//! `size {panes, charW, lineH}` (the room each drawing has and the page's text size).
 
+use super::draw::{self, Text};
 use super::model::{self, Parts};
 use crate::gpu_viewer::controller::UiAction;
 use crate::gpu_viewer::editor::authoring::Authoring;
 use crate::gpu_viewer::editor::bushing::{BushingAct, BushingSession};
 use crate::gpu_viewer::editor::session::{EditorAction, Key, Mods};
+use crate::gpu_viewer::sketch::Sketch;
 use crate::search_host::bridge::key_of;
 use crate::search_host::model::Actions;
 use crate::toolboxes::bushing::model::FieldRow;
@@ -19,18 +23,29 @@ use std::collections::VecDeque;
 /// Action tables kept: a click that was sent from a snapshot the host has already replaced still finds its action.
 const TABLES_KEPT: usize = 8;
 
+/// The sketches, their rooms and the text size a layout was made from.
+type LaidOut = (Vec<Sketch>, Vec<Option<(f32, f32)>>, Text);
+
 pub struct Bridge {
     session: BushingSession,
     generation: u64,
     tables: VecDeque<(u64, Vec<UiAction>)>,
     last_snapshot: Option<Value>,
+    /// The room each drawing has on the page (`None`: not on show) and the page's text size; the drawings are laid out for it.
+    panes: Vec<Option<(f32, f32)>>,
+    text: Text,
+    /// What the drawings were last laid out from, and the messages the page was last sent for the picture and drawings
+    /// (kept to send again to a page that reloaded).
+    laid_out: Option<LaidOut>,
+    last_scene: Option<Value>,
+    last_sketch: Option<Value>,
     /// `Some(dark)`: the person chose a theme in the page; `None`: the app's own choice (circadian).
     pub dark: Option<bool>,
 }
 
 impl Bridge {
     pub fn new(session: BushingSession) -> Self {
-        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, dark: None }
+        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, panes: Vec::new(), text: Text::default(), laid_out: None, last_scene: None, last_sketch: None, dark: None }
     }
 
     pub fn session(&self) -> &BushingSession {
@@ -43,6 +58,7 @@ impl Bridge {
     /// The page has (re)loaded and holds nothing: the next `tick` sends everything.
     pub fn reset(&mut self) {
         self.last_snapshot = None;
+        self.laid_out = None;
     }
 
     /// Collect finished background work (edge checks, the FE solve, the case file changing on disk) and say what
@@ -50,24 +66,52 @@ impl Bridge {
     pub fn tick(&mut self) -> Vec<Value> {
         self.session.poll();
         let Some(workbench) = self.session.workbench() else { return Vec::new() };
+        let mut out = Vec::new();
         let menus = self.session.menus();
         let value_card = self.session.value_card();
         let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix() };
         let mut actions = Actions::default();
         let snapshot = model::snapshot(&parts, &mut actions);
-        if self.last_snapshot.as_ref() == Some(&snapshot) {
-            return Vec::new();
+        if self.last_snapshot.as_ref() != Some(&snapshot) {
+            self.generation += 1;
+            self.tables.push_back((self.generation, actions.into_table()));
+            while self.tables.len() > TABLES_KEPT {
+                self.tables.pop_front();
+            }
+            let mut message = snapshot.clone();
+            message["t"] = json!("snap");
+            message["g"] = json!(self.generation);
+            self.last_snapshot = Some(snapshot);
+            out.push(message);
         }
-        self.generation += 1;
-        self.tables.push_back((self.generation, actions.into_table()));
-        while self.tables.len() > TABLES_KEPT {
-            self.tables.pop_front();
+        out.extend(self.drawings(&workbench.sketches));
+        out
+    }
+
+    /// The 3D picture when the inputs changed it, and the drawings when they or their room changed. A page that has just
+    /// (re)loaded gets the last of each again.
+    fn drawings(&mut self, sketches: &[Sketch]) -> Vec<Value> {
+        let mut out = Vec::new();
+        if self.session.needs_scene() {
+            if let Ok(scene) = self.session.scene() {
+                let mut message = draw::scene_message(&scene);
+                message["keys"] = json!(self.session.key_labels());
+                self.last_scene = Some(message);
+                out.extend(self.last_scene.clone());
+            }
+        } else if self.laid_out.is_none() {
+            out.extend(self.last_scene.clone());
         }
-        let mut message = snapshot.clone();
-        message["t"] = json!("snap");
-        message["g"] = json!(self.generation);
-        self.last_snapshot = Some(snapshot);
-        vec![message]
+        let key = (sketches.to_vec(), self.panes.clone(), self.text);
+        if self.laid_out.as_ref() != Some(&key) {
+            self.last_sketch = Some(draw::sketches_message(sketches, &self.panes, self.text));
+            self.laid_out = Some(key);
+            out.extend(self.last_sketch.clone());
+        }
+        if let Some(view) = self.session.take_view() {
+            out.push(json!({"t": "view", "name": format!("{view:?}").to_lowercase()}));
+        }
+        out
     }
 
     fn action(&self, generation: u64, index: usize) -> Option<UiAction> {
@@ -134,6 +178,14 @@ impl Bridge {
                     self.session.key(key, mods);
                 }
             }
+            "size" => {
+                let pane = |v: &Value| v.get("w").and_then(Value::as_f64).zip(v.get("h").and_then(Value::as_f64)).map(|(w, h)| (w as f32, h as f32));
+                self.panes = message.get("panes").and_then(Value::as_array).map(|a| a.iter().map(pane).collect()).unwrap_or_default();
+                let font = |name: &str| message.get(name).and_then(Value::as_f64).filter(|v| (2.0..80.0).contains(v)).map(|v| v as f32);
+                if let Some((char_w, line_h)) = font("charW").zip(font("lineH")) {
+                    self.text = Text { char_w, line_h };
+                }
+            }
             "theme" => self.dark = message.get("dark").and_then(Value::as_bool),
             other => crate::debug_log::log("bushing page", format!("unknown message {other:?}")),
         }
@@ -168,14 +220,17 @@ mod tests {
     #[test]
     fn the_first_tick_sends_the_whole_case_and_a_quiet_one_nothing() {
         let (mut b, _dir) = bridge();
-        let s = snap(&mut b);
+        let first = b.tick();
+        assert_eq!(first.iter().map(|m| m["t"].as_str().unwrap()).collect::<Vec<_>>(), ["snap", "scene", "sketch"]);
+        let s = first[0].clone();
         assert!(s["title"].as_str().unwrap().starts_with("Bushing | "));
         assert_eq!(s["views"].as_array().unwrap().len(), 4);
         assert!(s["results"].as_array().unwrap().iter().any(|c| c["id"] == "bushing-verdict"));
         assert!(s["chips"].as_array().unwrap().iter().any(|c| c["text"].as_str().unwrap().starts_with("REVIEW")), "the default case fails edge sequencing");
         assert!(b.tick().is_empty(), "nothing changed");
         b.handle(&json!({"op": "ready"}));
-        assert_eq!(b.tick().len(), 1, "a reloaded page gets everything again");
+        let again = b.tick();
+        assert_eq!(again.iter().map(|m| m["t"].as_str().unwrap()).collect::<Vec<_>>(), ["snap", "scene", "sketch"], "a reloaded page gets everything again");
     }
 
     #[test]
@@ -250,6 +305,65 @@ mod tests {
         b.handle(&json!({"op": "field", "g": old["g"], "i": bore_action, "text": "0.9"}));
         b.handle(&json!({"op": "field", "g": old["g"], "i": bore_action, "text": "1.1"}));
         assert_eq!(input(&snap(&mut b), "Edge Distance")["value"], "1.1000 in");
+    }
+
+    fn sketch_of(b: &mut Bridge) -> Value {
+        b.tick().into_iter().find(|m| m["t"] == "sketch").expect("a sketch message")
+    }
+
+    #[test]
+    fn the_page_size_message_lays_each_drawing_out_in_its_room() {
+        let (mut b, _dir) = bridge();
+        assert!(b.tick().iter().any(|m| m["t"] == "sketch"));
+        b.handle(&json!({"op": "size", "panes": [{"w": 420.0, "h": 360.0}, {"w": 420.0, "h": 360.0}], "charW": 6.0, "lineH": 13.0}));
+        let m = sketch_of(&mut b);
+        assert_eq!(m["any"], true);
+        let panes = m["panes"].as_array().unwrap();
+        assert_eq!(panes.len(), 2);
+        for p in panes {
+            assert_eq!((p["w"].as_f64(), p["h"].as_f64()), (Some(420.0), Some(360.0)));
+            assert!(!p["labels"].as_array().unwrap().is_empty(), "a drawing carries its labels");
+            assert!(!p["strokes"].as_array().unwrap().is_empty());
+            assert!(p["title"].as_str().is_some());
+        }
+        assert!(b.tick().iter().all(|m| m["t"] != "sketch"), "the same room lays nothing out again");
+    }
+
+    #[test]
+    fn a_drawing_that_is_not_on_show_has_no_room_and_no_layout() {
+        let (mut b, _dir) = bridge();
+        b.tick();
+        b.handle(&json!({"op": "size", "panes": [{"w": 420.0, "h": 360.0}, {}], "charW": 6.0, "lineH": 13.0}));
+        let panes = sketch_of(&mut b)["panes"].clone();
+        assert!(panes[0].is_object() && panes[1].is_null());
+        // A room too small to draw in is no room.
+        b.handle(&json!({"op": "size", "panes": [{"w": 10.0, "h": 10.0}, {}], "charW": 6.0, "lineH": 13.0}));
+        assert!(sketch_of(&mut b)["panes"][0].is_null());
+    }
+
+    #[test]
+    fn an_absurd_text_size_is_ignored() {
+        let (mut b, _dir) = bridge();
+        b.tick();
+        b.handle(&json!({"op": "size", "panes": [{"w": 420.0, "h": 360.0}, {}], "charW": 0.0, "lineH": 1e9}));
+        assert_eq!(b.text, draw::Text::default());
+    }
+
+    #[test]
+    fn the_scene_is_sent_once_with_its_colour_key_labels_and_reset_view_asks_for_isometric() {
+        let (mut b, _dir) = bridge();
+        let first = b.tick();
+        let scene = first.iter().find(|m| m["t"] == "scene").unwrap();
+        assert!(scene["triangles"].as_u64().unwrap() > 0);
+        assert_eq!(scene["pos"].as_str().unwrap().len(), scene["n"].as_u64().unwrap() as usize * 16, "12 bytes a vertex in base64");
+        assert!(scene["keys"].is_array());
+        let s = first.iter().find(|m| m["t"] == "snap").unwrap().clone();
+        let reset = s["switches"].as_array().unwrap().iter().find(|e| e["label"] == "Reset view").unwrap();
+        click(&mut b, &s, &reset["action"]);
+        let out = b.tick();
+        let view = out.iter().find(|m| m["t"] == "view").expect("a view message");
+        assert_eq!(view["name"], "isometric");
+        assert!(out.iter().all(|m| m["t"] != "scene"), "a view change is not a new scene");
     }
 
     #[test]
