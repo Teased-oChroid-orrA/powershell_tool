@@ -1,9 +1,9 @@
-# gpu_viewer/editor/bushing/ - the Bushing workbench in the native window
+# gpu_viewer/editor/bushing/ - the Bushing workbench backend (drawn by the HTML window `bushing_host`)
 
-> TL;DR: `BushingSession` is the sole Bushing Workbench UI. It uses `BushingState` for inputs, checks, fixes and edge checks, plus a read-only `SolidSession` for the derived FEA model. No engineering math lives here.
+> TL;DR: `BushingSession` is the one Bushing Workbench model; the page in `bushing_host/` is its only UI (the egui window was removed in P4, ADR-028). It uses `BushingState` for inputs, checks, fixes and edge checks, plus a read-only `SolidSession` for the derived FEA model. No engineering math lives here.
 
 ## Purpose
-Owns: the native Bushing Workbench (inputs, sketches, 3D view, results cards, Send dialog, pickers, undo, the bushing file), and `fe.rs`, the mapping from inputs to a plane-stress `fea_problem::Problem` with one bushing in frictional interference contact.
+Owns: the Bushing Workbench model (inputs, sketches, 3D view, results cards, Send dialog, pickers, undo, the bushing file), and `fe.rs`, the mapping from inputs to a plane-stress `fea_problem::Problem` with one bushing in frictional interference contact.
 Does not own: Lamé / press-fit / tolerance / edge-distance formulas (`bushing-solver/`, `edge-check/`; `toolboxes/bushing/{model,advice,edge_check}.rs` bridge them), the FE solve (`fea-core`, `fea-problem`), or shared window drawing (`gpu_viewer/gui`).
 
 ## Code Map

@@ -57,7 +57,6 @@ pub(super) fn build_workbench(kind: EditorKind, path: &std::path::Path) -> Resul
             let (problem, destination) = ed::solid::open_path(path)?;
             model(ed::solid::SolidSession::new(problem, destination))
         }
-        EditorKind::Bushing => model(ed::bushing::BushingSession::open(path)?),
         EditorKind::BushingStackup => {
             let session = ed::stackup::StackupSession::open(path)?;
             let lease = ed::stackup::WindowLease::acquire(session.path())?;
@@ -72,7 +71,7 @@ pub(super) fn build_workbench(kind: EditorKind, path: &std::path::Path) -> Resul
         EditorKind::PressureVessel => model(ed::vessel::VesselSession::open(path)?),
         EditorKind::Preload => model(ed::preload::PreloadSession::open(path)?),
         EditorKind::Lug => model(ed::lug::LugSession::open(path)?),
-        EditorKind::Taper | EditorKind::Search => Err("this workbench opens in a window of its own".into()),
+        EditorKind::Taper | EditorKind::Search | EditorKind::Bushing => Err("this workbench opens in a window of its own".into()),
     }
 }
 
@@ -81,6 +80,7 @@ pub fn run_workbench(kind: EditorKind, path: &std::path::Path) -> Result<(), Str
     match kind {
         EditorKind::Taper => return crate::taper_host::run(path),
         EditorKind::Search => return crate::search_host::run(path),
+        EditorKind::Bushing => return crate::bushing_host::run(path),
         _ => {}
     }
     let built = build_workbench(kind, path)?;

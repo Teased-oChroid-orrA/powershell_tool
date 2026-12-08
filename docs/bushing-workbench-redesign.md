@@ -1,6 +1,6 @@
 # Bushing workbench redesign (HTML window)
 
-Status: mockup C approved 2026-12-07; P1-P2 built (PRs 442, 443). P3 audit (this branch): every inventory id is reachable through the page; gaps found and fixed were A13 (edge tabs), the picker search not updating while typing (C1-C5), the CV fields without edit boxes (G3), legend position (H1) and the header wrapping at 1280 px. Bridge tests `a_picker_reaches_its_library...`, `the_inputs_hold_the_advanced_sections...`, `the_cross_check_cv_fields...`, `the_quick_check_runs...`, `save_and_export...` cover the flows; the engineering behind them is `editor/bushing/tests.rs`.
+Status: mockup C approved 2026-12-07; P1-P3 built (PRs 442, 443, 447); P4 (dashboard tile opens the page as its own process, native window removed) done 2026-12-07, see ADR-028. P3 audit: every inventory id is reachable through the page; gaps found and fixed were A13 (edge tabs), the picker search not updating while typing (C1-C5), the CV fields without edit boxes (G3), legend position (H1) and the header wrapping at 1280 px. Bridge tests `a_picker_reaches_its_library...`, `the_inputs_hold_the_advanced_sections...`, `the_cross_check_cv_fields...`, `the_quick_check_runs...`, `save_and_export...` cover the flows; the engineering behind them is `editor/bushing/tests.rs`.
 Request (owner, 2026-12-07): "make it modern and aesthetically pleasing like the taper workbench. Do not remove any
 existing feature. Transition to the new UI/UX platform."
 
@@ -22,7 +22,7 @@ Source of each item: `bushing/cards.rs` (cards), `mod.rs` (session, keys), `pick
 | Id | Feature | Behaviour to keep |
 |---|---|---|
 | A1 | Title and dirty mark | `Bushing | <case name> *` while unsaved. |
-| A2 | Case identity | Case name, file path (`bushing-case.json` default; `--gpu-bushing [path]`). Units chip `in . lbf . ksi . degF`; inputs are US customary only. |
+| A2 | Case identity | Case name, file path (`bushing-case.json` default; `--gpu-bushing-html [path]`). Units chip `in . lbf . ksi . degF`; inputs are US customary only. |
 | A3 | Undo / Redo | `Ctrl/Cmd+Z`, `Shift+Ctrl/Cmd+Z`, `Ctrl+Y`; limit 100; disabled with reason ("nothing to undo"). Every typed, picked, toggled or fix edit is one step; a typed value equal to the current one is not an edit. |
 | A4 | Save | `Ctrl/Cmd+S`; refused with "Save conflict: file changed externally; reopen before saving." when the file changed on disk. |
 | A5 | Export report | Writes `<case>.report.txt` beside the case; status line says where. |

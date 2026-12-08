@@ -81,7 +81,7 @@ impl EditorKind {
         match self {
             EditorKind::Members => "--gpu-editor",
             EditorKind::Solid => "--gpu-solid",
-            EditorKind::Bushing => "--gpu-bushing",
+            EditorKind::Bushing => "--gpu-bushing-html",
             EditorKind::BushingStackup => "--gpu-bushing-stackup",
             EditorKind::Eccentric => "--gpu-eccentric",
             EditorKind::FastenerHole => "--gpu-fastener",
@@ -98,7 +98,7 @@ impl EditorKind {
     }
     /// Whether the workbench is an HTML window in a process of its own (never a dashboard tab): Taper Surface and Search.
     pub fn own_window(self) -> bool {
-        matches!(self, EditorKind::Taper | EditorKind::Search)
+        matches!(self, EditorKind::Taper | EditorKind::Search | EditorKind::Bushing)
     }
     pub fn from_flag(flag: &str) -> Option<Self> {
         [EditorKind::Members, EditorKind::Solid, EditorKind::Bushing, EditorKind::BushingStackup, EditorKind::Eccentric, EditorKind::FastenerHole, EditorKind::PlateEdge, EditorKind::Thread, EditorKind::Assembly, EditorKind::Search, EditorKind::Materials, EditorKind::PressureVessel, EditorKind::Preload, EditorKind::Lug, EditorKind::Taper].into_iter().find(|k| k.flag() == flag)
