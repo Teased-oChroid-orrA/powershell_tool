@@ -78,7 +78,7 @@ machine under load. The Windows host code type-checks for `x86_64-pc-windows-gnu
 The Search window (`app-tui/src/search_host`) serves these same vendored files; do not add a second copy.
 
 Result (2026-12-06): **works**. `number-flow` 0.6.2 (MIT, the framework-agnostic `<number-flow>` web component) is vendored
-in `taper-surface/ui/vendor/` (about 24 KB, six ES modules, no bundler), served by the `taper://` protocol and loaded by
+in `app-tui/src/html_kit/ui/vendor/` (moved from `taper-surface/ui/vendor/` by ADR-030) (about 24 KB, six ES modules, no bundler), served by the `taper://` protocol and loaded by
 `numberflow.js` as a module script. Nothing is fetched at run time; the CSP is unchanged (`script-src 'self'`; the
 component's `<style>` inside its shadow root is covered by the existing `style-src 'unsafe-inline'`).
 

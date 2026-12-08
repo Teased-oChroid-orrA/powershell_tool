@@ -4,20 +4,11 @@
 // sends back action numbers (`act`), typed field text (`field`), picker field text (`card`) and keys (`key`). Every
 // snapshot carries a generation `g`, and a click names the generation it was drawn from, so it still means the right
 // thing if a newer snapshot has arrived.
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const host = (m) => window.ipc.postMessage(JSON.stringify(m));
+// `$`, `esc`, `host`, `put`, `until` and the self-test and palette helpers come from kit.js (html_kit).
 let snap = null, dark = true, selftest = false, rtab = 'results';
-const lastHtml = new Map();
 const opened = new Map(); // input card id -> open, as the person left it
 const watch = [];
 
-// Set an element's HTML only when it changed, so the 100 ms snapshots do not rebuild the page.
-function put(el, html) {
-  if (lastHtml.get(el) === html) return;
-  lastHtml.set(el, html);
-  el.innerHTML = html;
-}
 function toast(message) {
   const t = $('toast');
   $('toastText').textContent = message;
@@ -29,12 +20,8 @@ function act(i) { if (snap && i != null) host({ op: 'act', g: snap.g, i }); }
 
 // ---- palette -------------------------------------------------------------------------------------------------
 function palette(p) {
-  const s = document.documentElement.style;
-  const map = { bg: 'bg', panel: 'panel', raised: 'raised', line: 'line', side: 'field', text: 'text', dim: 'dim', muted: 'muted', accent: 'accent', link: 'accent2', select: 'select', onAccent: 'accentInk', good: 'ok', warn: 'warn', bad: 'err' };
-  for (const k in map) if (p[k]) s.setProperty('--' + map[k], p[k]);
-  s.setProperty('color-scheme', p.dark ? 'dark' : 'light');
-  s.setProperty('--shadow', p.dark ? '0 10px 30px #0008' : '0 10px 30px #4a321a33');
-  dark = p.dark;
+  dark = kit.palette(p);
+  document.documentElement.style.setProperty('--shadow', p.dark ? '0 10px 30px #0008' : '0 10px 30px #4a321a33');
   View.setDark(p.dark);
   $('bTheme').textContent = dark ? 'Light' : 'Dark';
 }
@@ -432,11 +419,10 @@ document.addEventListener('pointerdown', (ev) => {
   if (!ev.target.closest('#leftPane,#leftTab')) drawer('leftPane', false);
 });
 $('bHelp').addEventListener('click', () => $('helpDlg').showModal());
-document.addEventListener('click', (ev) => { const d = ev.target.closest && ev.target.closest('dialog'); if (d && ev.target.closest('[data-close]')) d.close(); });
+kit.closeDialogs();
 $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
 
-window.__bushing = {
-  recv(m) {
+kit.listen('bushing', (m) => {
     if (m.t === 'pal') palette(m);
     else if (m.t === 'init') { selftest = !!m.selftest; if (selftest) runSelftest(); }
     else if (m.t === 'scene') View.scene(m);
@@ -447,21 +433,13 @@ window.__bushing = {
       paint();
       watch.forEach((f) => f(snap));
     }
-  },
-};
+});
 
 // ---- self test (--selftest): drives the page the way a person would and reports what it saw -------------------
-const until = (ok, ms) => new Promise((res) => {
-  const t0 = Date.now();
-  const iv = setInterval(() => { if (ok() || Date.now() - t0 > ms) { clearInterval(iv); res(ok()); } }, 40);
-});
 const find = (items, label) => (items || []).flatMap((c) => c.items || []).find((i) => i.label && i.label.toLowerCase().includes(label.toLowerCase()));
 async function runSelftest() {
-  const lines = [];
-  let ok = true;
-  const check = (name, pass, detail) => { lines.push(`host.selftest ${name}: ${pass ? 'ok' : 'FAILED'}${detail ? ' (' + detail + ')' : ''}`); if (!pass) ok = false; };
+  await kit.selftest(async (check) => {
   const press = (key, target) => (target || document).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-  try {
     check('page has the program\'s first snapshot', await until(() => snap, 20000));
     check('palette applied', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().startsWith('#'), getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
     check('title names the case', snap.title.startsWith('Bushing'), snap.title);
@@ -576,10 +554,7 @@ async function runSelftest() {
     check('header sits above the steps', hb.bottom <= sb.top + 1, Math.round(hb.bottom) + ' / ' + Math.round(sb.top));
     const clipped = [...document.querySelectorAll('#inputs .lab')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
     check('no input label is cut off', clipped.length === 0, clipped.join(', '));
-  } catch (e) {
-    check('no script error', false, String(e));
-  }
-  host({ op: 'selftest', ok, lines });
+  });
 }
 
 View.init(sendSize);

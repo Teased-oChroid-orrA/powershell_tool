@@ -8,6 +8,7 @@ on:
     paths:
       - 'taper-surface/**'
       - 'app-tui/src/taper_host/**'
+      - 'app-tui/src/html_kit/**'
       - 'app-tui/Cargo.toml'
       - '.github/workflows/taper-surface-windows.yml'
       - '!**/*.md'

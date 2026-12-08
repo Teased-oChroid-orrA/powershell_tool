@@ -2,8 +2,7 @@
 /* Taper Surface Workbench front end. All geometry and solving is done by the Rust program behind
    window.ipc; this file only edits the project and draws what comes back. */
 
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* `$`, `esc`, `host`, the self-test runner and NumberFlow come from kit.js (html_kit). */
 const COL = ['#ff9f43', '#4fd6c4', '#e784d8'];
 const AXES = ['X', 'Y', 'Z'];
 const RULES = { ruled: 'ruled / blended', split13: 'split 1–3', split24: 'split 2–4' };
@@ -46,24 +45,9 @@ const short = v => (Number.isFinite(v) ? String(+v.toFixed(dec() + 1)) : '');
    written as a placeholder and swapped for a persistent element (kept by key) after the rebuild. The text is the plain
    toFixed text, so the page reads the same before the library loads or if it is missing. The value handed to the element
    is the already-rounded number, so Intl prints exactly the digits fmt() would: dec() stays the one precision policy. */
-const flowEls = new Map();
-let flowsReady = false;
-const flow = (key, v, d = dec()) => (Number.isFinite(v) ? `<span data-nf="${esc(key)}" data-d="${d}" data-v="${v.toFixed(d)}">${v.toFixed(d)}</span>` : '—');
-function mountFlows(root) {
-  if (!flowsReady) return;
-  const scope = root.id + ':', seen = new Set();
-  for (const ph of root.querySelectorAll('[data-nf]')) {
-    const key = scope + ph.dataset.nf, d = +ph.dataset.d;
-    let el = flowEls.get(key);
-    if (!el) { el = document.createElement('number-flow'); el.locales = 'en-US'; flowEls.set(key, el); }
-    if (el.format?.minimumFractionDigits !== d) el.format = { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false };
-    ph.replaceWith(el);
-    el.update(+ph.dataset.v);
-    seen.add(key);
-  }
-  for (const key of [...flowEls.keys()]) if (key.startsWith(scope) && !seen.has(key)) flowEls.delete(key);
-}
-document.addEventListener('numberflow-ready', () => { flowsReady = true; if (M) render(); });
+const F = kit.flows({ scoped: true, onReady() { if (M) render(); } });
+const mountFlows = F.mount;
+const flow = (key, v, d = dec()) => (Number.isFinite(v) ? F.flow(key, v.toFixed(d)) : '—');
 const numberOr = el => { const v = el.value.trim() === '' ? NaN : Number(el.value); return Number.isFinite(v) ? v : NaN; };
 const taperText = deg => { const r = Math.tan(deg * Math.PI / 180); return r < 1e-6 ? 'flat' : r > 100 ? 'upright' : '1 : ' + (1 / r).toFixed(1); };
 const nodeById = id => M.nodes.find(n => n.id === id);
@@ -984,7 +968,7 @@ $('optRev').onchange = e => commit(() => { M.revision = e.target.value; });
 $('optTol').onchange = e => { const v = numberOr(e.target); if (!(v > 0)) { e.target.value = M.settings.tolerance; return; } commit(() => { M.settings.tolerance = v; }); };
 $('optRuntime').addEventListener('click', e => { const h = e.target.dataset.host; if (!h) return; const op = { pick: { op: 'host.pickFolder' }, auto: { op: 'host.setFolder', folder: null }, grant: { op: 'host.grant' } }[h]; call(op).then(r => { showRuntime(r); if (r.said) toast(r.said); }).catch(report); });
 $('helpBtn').onclick = () => $('helpDlg').showModal();
-document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+kit.closeDialogs();
 
 /* ---------- start ---------- */
 async function start() {
@@ -996,17 +980,12 @@ async function start() {
   if (project) { adopt(project, saved.path, null); toast('Restored your last session.'); }
   else adopt((await call({ op: 'sample' })).project, null, null);
   if (saved.problem) report(saved.problem);
-  if (saved.selftest) selftest().catch(e => call({ op: 'host.selftest', ok: false, lines: [String(e && e.stack || e)] }));
+  if (saved.selftest) selftest();
 }
 
 /* ---------- self test: drives the page and reports to the program ---------- */
-const failures = [];
-window.addEventListener('error', e => { failures.push(e.message + ' at ' + e.lineno); });
-window.addEventListener('unhandledrejection', e => { failures.push(String(e.reason)); });
 async function selftest() {
-  const lines = [];
-  let ok = true;
-  const check = (name, pass, extra = '') => { ok = ok && !!pass; lines.push((pass ? 'ok   ' : 'FAIL ') + name + (extra ? ' · ' + extra : '')); };
+  await kit.selftest(async (check, lines) => {
   const pause = ms => new Promise(r => setTimeout(r, ms));
   const settle = async () => { for (let i = 0; i < 600; i++) { await pause(100); if (!ui.busy && surf && M.points.every(p => res(p).status !== 'pending') && (!ui.draft || draftResult())) return true; } return false; };
   const started = performance.now();
@@ -1014,7 +993,7 @@ async function selftest() {
   check('sample solves', await settle(), ((performance.now() - started) / 1000).toFixed(2) + ' s');
   check('four points on the surface', M.points.every(p => ['ok', 'extrapolated'].includes(res(p).status)), M.points.map(p => p.id + ' ' + res(p).status).join(', '));
   check('fastener row has points', res(M.points[2]).row.length > 4);
-  check('NumberFlow element is defined', flowsReady && !!customElements.get('number-flow'));
+  check('NumberFlow element is defined', F.state.ready && !!customElements.get('number-flow'));
   ui.sel = M.points[0].id; render();
   const flows = [...$('right').querySelectorAll('.xyz number-flow')], at0 = res(M.points[0]).at;
   check('selected point shows three animated coordinates', flows.length === 3, flows.length + ' elements');
@@ -1049,7 +1028,6 @@ async function selftest() {
   const { csv } = await call({ op: 'export', project: M }); check('CSV export', csv.includes('PT3.1'));
   openImport(); $('impFill').click(); await pause(600); check('import dialog accepts its own table', !$('impGo').disabled, $('impSum').textContent); $('importDlg').close();
   await openOptions(); await pause(200); check('options', $('optRuntime').textContent.includes('In use now')); $('optionsDlg').close();
-  check('no script errors', !failures.length, failures.join(' | '));
-  await call({ op: 'host.selftest', ok, lines });
+  });
 }
 start().catch(report);

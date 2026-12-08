@@ -11,6 +11,7 @@ pub mod command_palette;
 pub mod console;
 pub mod debug_log;
 pub mod format;
+pub mod html_kit;
 pub mod library;
 pub mod modal;
 pub mod mouse;

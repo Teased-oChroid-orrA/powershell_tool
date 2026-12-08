@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'app-tui/src/search_host/**'
+      - 'app-tui/src/html_kit/**'
       - 'app-tui/src/gpu_viewer/editor/search/**'
       - 'search-core/**'
       - 'native-search/**'

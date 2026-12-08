@@ -3,61 +3,13 @@
 // rows (`rows`), the selected file's text (`text`) and the palette (`pal`); the page sends back action numbers
 // (`act`), field text (`field`), row clicks (`row`) and keys (`key`). Every snapshot carries a generation `g`, and a
 // click names the generation it was drawn from, so it still means the right thing if a newer snapshot has arrived.
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const host = (m) => window.ipc.postMessage(JSON.stringify(m));
-// A script error would otherwise leave a self test silent until its time limit. The host ignores `selftest` outside
-// `--selftest`, so this is safe to send always.
-addEventListener('error', (e) => host({ op: 'selftest', ok: false, lines: [`page error: ${e.message} (${String(e.filename).split('/').pop()}:${e.lineno})`] }));
-addEventListener('unhandledrejection', (e) => host({ op: 'selftest', ok: false, lines: [`page error: ${e.reason}`] }));
+// `$`, `esc`, `host`, `put`, `until` and the self-test and palette helpers come from kit.js (html_kit).
 const ROW_H = 120, LINE_H = 19.2;
 let snap = null, rows = [], text = { id: 0, content: null, marks: [] }, dark = true, selftest = false;
-const lastHtml = new Map();
 
-// Set an element's HTML only when it changed, so the 100 ms progress snapshots do not rebuild the page.
-function put(el, html) {
-  if (lastHtml.get(el) === html) return;
-  lastHtml.set(el, html);
-  el.innerHTML = html;
-  if (html.includes('data-nf=')) mountFlows(el);
-}
-
-// ---- animated numbers (NumberFlow, vendored with the Taper Surface page) ---------------------------------------
-// A figure the program formats ("18,402", "41.3s") is written as a placeholder carrying that text; after the HTML is
-// set, mountFlows swaps each placeholder for the one persistent <number-flow> kept per key and gives it the number, so
-// the digits roll instead of the element being rebuilt. The program's text stays the fallback (library not loaded,
-// or a figure that is not a plain number such as "1m 20s"). The number handed over is parsed from that text, so the
-// digits printed are the digits the program formatted: this page does no rounding of its own.
-const flowEls = new Map(), flowAt = new Map();
-let flowsReady = false;
-const FLOW_GAP_MS = 350; // a counter that ticks every 100 ms would never settle; the last value is always delivered
-const FIGURE = /^(-?)(\d[\d,]*)(\.\d+)?(\s?[a-zA-Z%]{0,3})$/;
-function flow(key, text) {
-  const m = FIGURE.exec(String(text == null ? '' : text).trim());
-  if (!m) return esc(text);
-  const value = Number((m[1] + m[2].replace(/,/g, '') + (m[3] || '')));
-  return `<span data-nf="${esc(key)}" data-v="${value}" data-d="${m[3] ? m[3].length - 1 : 0}" data-g="${m[2].includes(',') ? 1 : 0}" data-s="${esc(m[4])}">${esc(text)}</span>`;
-}
-function setFlow(el, v) {
-  const now = Date.now(), at = flowAt.get(el) || { t: 0, timer: null };
-  flowAt.set(el, at);
-  clearTimeout(at.timer);
-  const wait = at.t + FLOW_GAP_MS - now;
-  if (wait <= 0 || el.value == null) { at.t = now; el.update(v); } else at.timer = setTimeout(() => { at.t = Date.now(); el.update(v); }, wait);
-}
-function mountFlows(root) {
-  if (!flowsReady) return;
-  for (const ph of root.querySelectorAll('[data-nf]')) {
-    const key = ph.dataset.nf, d = +ph.dataset.d, g = ph.dataset.g === '1';
-    let el = flowEls.get(key);
-    if (!el) { el = document.createElement('number-flow'); el.locales = 'en-US'; flowEls.set(key, el); }
-    if (el.format?.minimumFractionDigits !== d || el.format?.useGrouping !== g) el.format = { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: g };
-    el.numberSuffix = ph.dataset.s;
-    ph.replaceWith(el);
-    setFlow(el, +ph.dataset.v);
-  }
-}
-document.addEventListener('numberflow-ready', () => { flowsReady = true; lastHtml.clear(); if (snap) { paint(); } });
+// ---- animated numbers: kit.flows (one vendored NumberFlow, html_kit). A counter that ticks every 100 ms is shown at most
+// every 350 ms; the last value is always delivered. `flow(key, text)` writes a placeholder, `put` mounts it.
+const { flow } = kit.flows({ gap: 350, onReady() { if (snap) paint(); } });
 function toast(message) {
   const t = $('toast');
   t.textContent = message;
@@ -69,11 +21,7 @@ function act(i) { if (snap && i != null) host({ op: 'act', g: snap.g, i }); }
 
 // ---- palette -------------------------------------------------------------------------------------------------
 function palette(p) {
-  const s = document.documentElement.style;
-  const map = { bg: 'bg', panel: 'panel', raised: 'raised', line: 'line', side: 'field', text: 'text', dim: 'dim', muted: 'muted', accent: 'accent', link: 'accent2', select: 'select', onAccent: 'accentInk', good: 'ok', warn: 'warn', bad: 'err' };
-  for (const k in map) s.setProperty('--' + map[k], p[k]);
-  s.setProperty('color-scheme', p.dark ? 'dark' : 'light');
-  dark = p.dark;
+  dark = kit.palette(p);
   $('bTheme').textContent = dark ? 'Light' : 'Dark';
 }
 
@@ -420,35 +368,26 @@ function paint() {
   paintResults(s);
   paintFurniture(s);
 }
-window.__search = {
-  recv(m) {
-    if (m.t === 'pal') palette(m);
-    else if (m.t === 'init') { applyLayout(m.layout); selftest = !!m.selftest; if (selftest) runSelftest(); }
-    else if (m.t === 'rows') {
-      if (m.mode === 'reset') rows = m.rows; else rows = rows.slice(0, m.from).concat(m.rows);
-      if (snap) paintResults(snap);
-    } else if (m.t === 'text') {
-      text = { id: m.id, content: m.content, marks: m.marks || [] };
-      if (snap) paintPreview(snap);
-    } else if (m.t === 'snap') {
-      snap = m;
-      paint();
-      watch.forEach((f) => f(snap));
-    }
-  },
-};
-const watch = [];
-const until = (ok, ms) => new Promise((res) => {
-  const t0 = Date.now();
-  const iv = setInterval(() => { if (ok() || Date.now() - t0 > ms) { clearInterval(iv); res(ok()); } }, 40);
+kit.listen('search', (m) => {
+  if (m.t === 'pal') palette(m);
+  else if (m.t === 'init') { applyLayout(m.layout); selftest = !!m.selftest; if (selftest) runSelftest(); }
+  else if (m.t === 'rows') {
+    if (m.mode === 'reset') rows = m.rows; else rows = rows.slice(0, m.from).concat(m.rows);
+    if (snap) paintResults(snap);
+  } else if (m.t === 'text') {
+    text = { id: m.id, content: m.content, marks: m.marks || [] };
+    if (snap) paintPreview(snap);
+  } else if (m.t === 'snap') {
+    snap = m;
+    paint();
+    watch.forEach((f) => f(snap));
+  }
 });
+const watch = [];
 
 // ---- self test (--selftest): drives the page the way a person would and reports what it saw -------------------
 async function runSelftest() {
-  const lines = [];
-  let ok = true;
-  const check = (name, pass, detail) => { lines.push(`host.selftest ${name}: ${pass ? 'ok' : 'FAILED'}${detail ? ' (' + detail + ')' : ''}`); if (!pass) ok = false; };
-  try {
+  await kit.selftest(async (check) => {
     check('page has the program\'s first snapshot', await until(() => snap, 20000));
     check('start page is shown', $('page').classList.contains('hero') && !$('spot').hidden);
     check('palette applied', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().startsWith('#'), getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
@@ -526,8 +465,5 @@ async function runSelftest() {
     check('a stored layout puts the preview first', $('pPrev').style.order === '0' && $('pRes').style.order === '2');
     $('split').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     check('double-clicking the splitter resets the layout', $('pRes').style.order === '0' && $('pPrev').style.order === '2');
-  } catch (e) {
-    check('no script error', false, String(e));
-  }
-  host({ op: 'selftest', ok, lines });
+  });
 }
