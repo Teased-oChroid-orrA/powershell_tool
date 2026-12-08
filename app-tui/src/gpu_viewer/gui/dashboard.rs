@@ -259,7 +259,7 @@ impl Gui {
         if let Some(g) = when {
             painter.galley(egui::pos2(inner.right() - g.size().x, mid - g.size().y / 2.0), g, p.muted);
         }
-        let resp = resp.on_hover_text("Opens here. Shift-click opens a window of its own.");
+        let resp = resp.on_hover_text(if w.kind.own_window() { "Opens in a window of its own." } else { "Opens here. Shift-click opens a window of its own." });
         resp.clicked().then(|| if ui.input(|i| i.modifiers.shift) { DashEvent::NewWindow(w.id, None) } else { DashEvent::Open(w.id, None) })
     }
 

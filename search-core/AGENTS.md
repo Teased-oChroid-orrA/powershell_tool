@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns: business logic for searching text inside files — settings/models, matching, text extraction (TXT/DOCX/PPTX/XLSX/ZIP/RTF/PDF, optional OCR), robust async file I/O, incremental caching, HTML/CSV/JSON/JSONL reporting, parallel orchestration, and the policy layer over the `native-search` fast-index crate.
-Does not own: any GUI (`app/`, `app-egui/`), CLI parsing (`cli/`), or `native-search`'s own indexing internals (`native-search/src/engine.rs`) — this crate only calls that engine in-process.
+Does not own: any GUI (`app-tui`: the terminal toolbox and the Search HTML window `app-tui/src/search_host`), CLI parsing (`cli/`), or `native-search`'s own indexing internals (`native-search/src/engine.rs`) — this crate only calls that engine in-process.
 Plain Rust library, zero GUI dependency — `cargo test -p search-core` must build/pass with no GUI toolchain present (a 1:1 port of the removed C# `TextInFilesSearch.Core`; see `docs/rust-rewrite-status.md`; fixtures in `test-data/`, report banner in `assets/`). Never add a dependency that pulls in Dioxus, egui, or any windowing toolkit.
 
 ## Code Map
@@ -55,11 +55,11 @@ Plain Rust library, zero GUI dependency — `cargo test -p search-core` must bui
 ## Public API
 | Export | Used By | Change Impact |
 |--------|---------|----------------|
-| `orchestrator::run` | `app/`, `app-egui/`, `cli/` | Breaking if signature changes — the one entry point every frontend calls |
+| `orchestrator::run` | `app-tui` (terminal toolbox, Search HTML window), `cli/` | Breaking if signature changes — the one entry point every frontend calls |
 | `models::SearchSettings` | All frontends, `cache`, `report` | New fields need a `Default`; feed `cache::compute_fingerprint` if they affect matching |
 | `models::{FileSearchResult, LineHit, SearchRunResult}` | All frontends, `report`, `native_index` | Breaking if fields removed/renamed |
 | `matching::apply_line_matching` | `orchestrator` | `passes_mode` relied on for correct gating — see Contracts |
-| `native_index::{index_directory, ensure_index_folder_excluded}` | `orchestrator`, `app*` | Governs on-disk index placement (ADR-011) |
+| `native_index::{index_directory, ensure_index_folder_excluded}` | `orchestrator`, `app-tui` | Governs on-disk index placement (ADR-011) |
 
 ## External Dependencies
 | Crate | Used For | Note |

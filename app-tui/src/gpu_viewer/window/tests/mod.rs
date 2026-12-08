@@ -263,6 +263,6 @@ mod input;
 mod interaction;
 mod model;
 mod nav;
-mod search_materials;
+mod materials;
 mod stackup;
 mod workbenches;

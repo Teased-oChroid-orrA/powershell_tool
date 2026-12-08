@@ -36,6 +36,10 @@ impl Launch {
 pub fn run(path: &Path) -> Result<(), String> {
     #[cfg(all(feature = "gpu-viewer", any(windows, target_os = "macos")))]
     {
+        // The search and index stages are logged like the terminal toolbox's (no paths or terms, see debug_log).
+        if path.as_os_str() != "--selftest" {
+            crate::debug_log::init();
+        }
         window::run(Launch::from_args(path, std::env::args_os().nth(3).map(PathBuf::from)))
     }
     #[cfg(not(all(feature = "gpu-viewer", any(windows, target_os = "macos"))))]

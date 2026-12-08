@@ -12,7 +12,7 @@ Does not own: the catalogue, groups, query, sort, basis filter, compare rows and
 | Session, `MaterialsAct`, keys, Export, slider values (`document_field`), `Authoring` impl | `mod.rs` |
 | The page (`Document`), table rows and columns, `rail` / `basket` / `chips`, property / compare grids, tree, ribbon, menus | `view.rs` |
 | Session tests (toolbox filter, sort, basis / group, marks, compare best cells, Export) | `tests.rs` |
-| Input-level tests (typed search, header click, double-clicked rows, Compare chip; rail checkboxes, basis pill, row box, basket cross) | `gpu_viewer/window/tests/search_materials.rs` `the_materials_page_searches_sorts_marks_on_double_click_and_compares`, `the_materials_rail_and_basket_answer_clicks` |
+| Input-level tests (typed search, header click, double-clicked rows, Compare chip; rail checkboxes, basis pill, row box, basket cross) | `gpu_viewer/window/tests/materials.rs` `the_materials_page_searches_sorts_marks_on_double_click_and_compares`, `the_materials_rail_and_basket_answer_clicks` |
 | GPU snapshots (properties, facets with a basket, compare, dark / light, narrow) | `gpu_viewer/render/snapshot_tests/model_pages.rs` `materials_snapshot` (`FEA_SNAPSHOT_MATERIALS_OUT=dir`, ignored) |
 
 ## Contracts

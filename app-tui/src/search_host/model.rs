@@ -128,7 +128,7 @@ fn inputs(a: &mut Actions, list: &[DocInput]) -> Value {
 fn narrow(a: &mut Actions, n: &DocNarrow) -> Value {
     json!({
         "title": n.title, "noun": n.noun, "shown": n.shown, "total": n.total, "clear": opt(&n.clear, |x| json!(a.id(*x))),
-        "sections": n.sections.iter().map(|s| json!({"title": s.title, "pills": s.pills, "options": s.options.iter().map(|o| json!({"label": o.label, "count": o.count, "on": o.on, "action": a.id(o.action)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+        "sections": n.sections.iter().map(|s| json!({"title": sentence_case(&s.title), "pills": s.pills, "options": s.options.iter().map(|o| json!({"label": o.label, "count": o.count, "on": o.on, "action": a.id(o.action)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "sliders": n.sliders.iter().map(|s| json!({"id": s.id, "label": s.label, "value": s.value, "min": s.min, "max": s.max, "step": s.step, "decimals": s.decimals, "unit": s.unit, "freeAtMax": s.free_at_max, "active": s.active})).collect::<Vec<_>>(),
     })
 }
@@ -261,8 +261,22 @@ pub fn document(d: &Document, a: &mut Actions, selected: Option<usize>, text_id:
     Value::Object(o)
 }
 
+/// "FILE TYPE" as "File type" (the facet buttons of the Narrow row).
+fn sentence_case(s: &str) -> String {
+    let lower = s.to_lowercase();
+    let mut chars = lower.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn facet_titles_read_as_sentences() {
+        assert_eq!(super::sentence_case("FILE TYPE"), "File type");
+        assert_eq!(super::sentence_case("modified"), "Modified");
+        assert_eq!(super::sentence_case(""), "");
+    }
+
     use super::*;
 
     #[test]
