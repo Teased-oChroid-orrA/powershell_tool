@@ -1,0 +1,8 @@
+/* html_kit base: rules every workbench window shares, byte-identical in the Taper, Search and Bushing pages (ADR-030). Colours only through the variables each page sets on :root. */
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+.seg button[aria-pressed=true]{background:var(--select);color:var(--text);font-weight:600}
+button:active:not(:disabled){transform:translateY(1px)}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px;border:3px solid transparent;background-clip:padding-box}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
