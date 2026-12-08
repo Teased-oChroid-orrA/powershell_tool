@@ -11,7 +11,11 @@ over `editor::eccentric::EccentricSession`, `html_kit/ui/{panes.js,panes.css,vie
   scratch case in a temp folder (no Bushing case beside it: the defaults stand), never on the person's files.
 - `ui/index.html`, `ui/app.js`: three panes, two steps, one 3D view with a picture switch (inputs picture | solved model),
   colour-by select (the solved model's fields), the interface-pressure drawer, the spin check as the hero, the self test.
-- `tests.rs`: bridge tests over a real session (inputs, analysis, stale, exports), `check_page`.
+- `tests.rs`: bridge tests over a real session, `check_page`; `ec01_...` to `ec42_...` walk the inventory ids through the
+  snapshot and the page's messages. Which test proves which id (and the three proved with synthetic results or the
+  self test): `docs/eccentric-workbench-redesign.md` "Reachability". A new feature needs an id there and a test.
+  Pitfall: a disabled entry's reason is shown by the page (`data-off` toast), never sent back, so a bridge test checks the
+  `reason` field, not the status line.
 - The data is `gpu_viewer/editor/eccentric/cards.rs::workbench_data` (and `result_cards`, `run_card`, `profile_card`); its
   node is `gpu_viewer/editor/eccentric/AGENTS.md`.
 
