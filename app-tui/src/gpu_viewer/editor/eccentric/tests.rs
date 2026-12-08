@@ -272,8 +272,8 @@ fn ec29_to_ec31_the_answer_cards_show_their_notes_and_go_stale_with_the_inputs()
     let mut s = session("answers");
     let sig = s.fresh_input().unwrap();
     let wall = eccentric_bushing::OffsetLimit { wall_limit: 0.01, halted: Some("cancelled".into()), upper: Some(0.05), ..limit(0.02) };
-    s.st.max_offset = Some((sig.clone(), wall));
-    s.st.max_load = Some((sig.clone(), eccentric_bushing::OffsetLimit { value: f64::INFINITY, ..limit(0.0) }));
+    s.st.max_offset = Some((sig, wall));
+    s.st.max_load = Some((sig, eccentric_bushing::OffsetLimit { value: f64::INFINITY, ..limit(0.0) }));
     s.st.sweep = Some((
         sig,
         vec![

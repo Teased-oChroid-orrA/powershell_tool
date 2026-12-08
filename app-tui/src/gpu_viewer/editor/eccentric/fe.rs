@@ -41,9 +41,7 @@ mod tests {
     #[test]
     fn the_offset_bore_the_boss_and_the_pin_load_reach_the_picture() {
         let b = BushingModel::default();
-        let mut ui = EccentricUi::default();
-        ui.offset = 0.03;
-        ui.load_angle = 90.0;
+        let mut ui = EccentricUi { offset: 0.03, load_angle: 90.0, ..EccentricUi::default() };
         let p = preview_problem(&b, &ui).unwrap();
         assert_eq!(p.bushings[0].offset, [0.03, 0.0]);
         let Geometry::Sketch { outer, .. } = &p.geometry else { panic!() };
@@ -57,8 +55,7 @@ mod tests {
 
     #[test]
     fn inputs_the_solver_refuses_are_refused_with_its_reason() {
-        let mut ui = EccentricUi::default();
-        ui.offset = 0.5;
+        let ui = EccentricUi { offset: 0.5, ..EccentricUi::default() };
         assert!(preview_problem(&BushingModel::default(), &ui).is_err());
     }
 }

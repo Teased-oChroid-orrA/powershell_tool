@@ -133,11 +133,7 @@ mod tests {
 
     #[test]
     fn the_inputs_round_trip_and_a_sparse_file_keeps_the_defaults() {
-        let mut ui = EccentricUi::default();
-        ui.offset = 0.035;
-        ui.edge_limited = true;
-        ui.plane_strain = true;
-        ui.pin_modulus = 16.0;
+        let ui = EccentricUi { offset: 0.035, edge_limited: true, plane_strain: true, pin_modulus: 16.0, ..EccentricUi::default() };
         let f = EccentricFile::new("case", "b.json", &ui);
         let back = EccentricFile::from_json(&f.to_json()).unwrap();
         assert_eq!(back.ui(), ui);

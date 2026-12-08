@@ -437,22 +437,19 @@ impl EccentricSession {
     }
     fn run_effects(&mut self, effects: Vec<Effect>) {
         for e in effects {
-            match e {
-                Effect::RunEccentric { id, task, input, control } => {
-                    let (tx, rx) = channel();
-                    let spawned = std::thread::Builder::new().name("eccentric-bushing".into()).spawn(move || {
-                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| model::run_controlled(task, &input, &control))).unwrap_or_else(|_| Err("the solver stopped unexpectedly".into()));
-                        let _ = tx.send(r);
-                    });
-                    match spawned {
-                        Ok(_) => self.jobs.push((id, rx)),
-                        Err(e) => {
-                            self.st.job = None;
-                            self.status = format!("Could not start the solver thread: {e}");
-                        }
+            if let Effect::RunEccentric { id, task, input, control } = e {
+                let (tx, rx) = channel();
+                let spawned = std::thread::Builder::new().name("eccentric-bushing".into()).spawn(move || {
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| model::run_controlled(task, &input, &control))).unwrap_or_else(|_| Err("the solver stopped unexpectedly".into()));
+                    let _ = tx.send(r);
+                });
+                match spawned {
+                    Ok(_) => self.jobs.push((id, rx)),
+                    Err(e) => {
+                        self.st.job = None;
+                        self.status = format!("Could not start the solver thread: {e}");
                     }
                 }
-                _ => {}
             }
         }
     }
@@ -462,6 +459,7 @@ impl EccentricSession {
     fn result_is_current(&self) -> bool {
         self.fresh_input().is_some_and(|i| self.vtu.as_ref().is_some_and(|(s, _)| *s == i))
     }
+    #[cfg(test)]
     fn analysis_is_current(&self) -> bool {
         self.fresh_input().is_some_and(|i| self.st.analysis.as_ref().is_some_and(|(s, _)| *s == i))
     }
