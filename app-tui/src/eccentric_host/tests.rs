@@ -139,3 +139,27 @@ fn an_analysis_gives_the_verdict_the_solved_model_and_goes_stale_when_an_input_c
     assert_eq!(card(&s, "eccentric-verdict").unwrap()["tag"], "stale");
     assert_eq!(s["views"][1]["enabled"], false);
 }
+
+/// Dumps what the page receives (the first tick, then everything once an analysis is solved) as JSON for the browser
+/// render harness: `ECC_DUMP=/path/dump.json cargo test -p app-tui --lib dump_the_messages_for_the_render_harness -- --ignored`.
+#[test]
+#[ignore = "writes a file for the render harness; needs ECC_DUMP"]
+fn dump_the_messages_for_the_render_harness() {
+    let Ok(out) = std::env::var("ECC_DUMP") else { return };
+    let (mut b, _dir) = bridge();
+    let first = b.tick();
+    let s = first[0].clone();
+    click(&mut b, &s, &button(&s, "Analyse")["action"]);
+    let t = Instant::now();
+    let mut solved = Vec::new();
+    while t.elapsed() < Duration::from_secs(300) {
+        std::thread::sleep(Duration::from_millis(100));
+        let msgs = b.tick();
+        if msgs.iter().any(|m| m["t"] == "snap" && card(m, "eccentric-verdict").is_some()) {
+            solved = msgs;
+            break;
+        }
+    }
+    assert!(!solved.is_empty(), "the analysis finished");
+    std::fs::write(out, serde_json::to_string(&json!({"first": first, "solved": solved})).unwrap()).unwrap();
+}

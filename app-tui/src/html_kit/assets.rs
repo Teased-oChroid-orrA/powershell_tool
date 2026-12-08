@@ -57,6 +57,12 @@ pub fn check_page(asset: fn(&str) -> Option<Asset>, title: &str) {
 
     let page = text(asset("/index.html").unwrap_or_else(|| panic!("{title}: no index.html")));
     assert!(page.contains(&format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">")), "{title}: the page must carry the kit's CSP");
+    // One element per id: the page finds each by `getElementById`, so a pasted-twice block hides behind the first copy and
+    // the self test cannot see it (the Eccentric page once carried the centre and results panes twice).
+    let mut ids: Vec<&str> = page.split('<').skip(1).filter_map(|t| t.split('>').next()?.split(" id=\"").nth(1)?.split('"').next()).collect();
+    ids.sort_unstable();
+    let twice: Vec<&str> = ids.windows(2).filter(|w| w[0] == w[1]).map(|w| w[0]).collect();
+    assert!(twice.is_empty(), "{title}: ids used twice in index.html: {twice:?}");
     let scripts = refs(page, "script", "src");
     let styles = refs(page, "link", "href");
     assert!(!scripts.is_empty() && !styles.is_empty(), "{title}: {scripts:?} {styles:?}");
