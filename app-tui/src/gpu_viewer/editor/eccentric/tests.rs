@@ -260,3 +260,63 @@ fn a_case_outside_the_folder_is_kept_as_an_absolute_path_and_a_file_that_is_no_c
     assert_eq!(s.bushing_case, before, "refused: nothing changed");
     assert!(s.status().contains("not a Bushing case"), "{}", s.status());
 }
+
+fn limit(value: f64) -> eccentric_bushing::OffsetLimit {
+    eccentric_bushing::OffsetLimit { value, upper: None, halted: None, caveat: None, wall_limit: value * 2.0, bounded_by_wall: false, set_by_loaded_run: false, evaluations: 9 }
+}
+
+/// EC-29..31: the three answer cards with synthetic results (the real runs take minutes in a debug build; the toolbox tests
+/// and the release selftest run them), and every one of them goes stale when an input changes.
+#[test]
+fn ec29_to_ec31_the_answer_cards_show_their_notes_and_go_stale_with_the_inputs() {
+    let mut s = session("answers");
+    let sig = s.fresh_input().unwrap();
+    let wall = eccentric_bushing::OffsetLimit { wall_limit: 0.01, halted: Some("cancelled".into()), upper: Some(0.05), ..limit(0.02) };
+    s.st.max_offset = Some((sig, wall));
+    s.st.max_load = Some((sig, eccentric_bushing::OffsetLimit { value: f64::INFINITY, ..limit(0.0) }));
+    s.st.sweep = Some((
+        sig,
+        vec![
+            eccentric_bushing::SweepPoint { offset: 0.01, margin: Some(0.8), capacity: 10.0, required: 5.0, error: None },
+            eccentric_bushing::SweepPoint { offset: 0.02, margin: Some(-0.3), capacity: 4.0, required: 6.0, error: None },
+            eccentric_bushing::SweepPoint { offset: 0.03, margin: Some(f64::INFINITY), capacity: 4.0, required: 0.0, error: None },
+            eccentric_bushing::SweepPoint { offset: 0.04, margin: None, capacity: 0.0, required: 0.0, error: Some("no convergence".into()) },
+        ],
+    ));
+    let t = texts(&s);
+    assert!(t.contains("spin allows e up to 0.0200 in") && t.contains(": the wall governs, not spin"), "EC-29: {t}");
+    assert!(t.contains("stopped early (cancelled)") && !t.contains("Inputs changed since this run"), "EC-29: {t}");
+    assert!(t.contains("any load is held"), "EC-30: {t}");
+    let cards = s.workbench_data().results;
+    let sweep = cards.iter().find(|c| c.id == "eccentric-sweep").expect("EC-31 card");
+    let bars = sweep.items.iter().find_map(|i| if let DockItem::Bars { rows, .. } = i { Some(rows.clone()) } else { None }).expect("bars");
+    assert_eq!(bars.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["+80 %", "-30 %  SPINS", "no spin torque", "no convergence"], "EC-31");
+    assert_eq!(sweep.tag, "current");
+    edit(&mut s, NumberTarget::Offset, "0.03");
+    let t = texts(&s);
+    assert_eq!(t.matches("Inputs changed since this run.").count(), 3, "each answer card says it is stale: {t}");
+    assert_eq!(s.workbench_data().results.iter().find(|c| c.id == "eccentric-sweep").unwrap().tag, "stale");
+}
+
+/// EC-25 / 26: a live Maximum offset run shows its bracket, offers the accept button only once the bound is verified on the
+/// loaded basis, and accepting stops the run.
+#[test]
+fn ec25_ec26_the_run_card_shows_the_bracket_and_accepts_only_a_verified_bound() {
+    let mut s = session("accept");
+    act(&mut s, EccentricAct::Row(FieldRow::Run(Task::MaxOffset)));
+    assert!(s.solving());
+    let progress = s.st.job.as_ref().unwrap().control.progress.as_ref().unwrap().clone();
+    progress.set(eccentric_bushing::ProgressState { bracket: Some((0.0123, 0.0456)), ..Default::default() });
+    let t = texts(&s);
+    assert!(t.contains("Fit-alone bound") && t.contains("Loaded capacity has not verified this bound yet."), "{t}");
+    assert!(!t.contains("Accept verified"), "no accept button before the bound is verified: {t}");
+    progress.set(eccentric_bushing::ProgressState { bracket: Some((0.0123, 0.0456)), bracket_design_basis: true, ..Default::default() });
+    let run = s.workbench_data().results.into_iter().find(|c| c.id == "eccentric-run").unwrap();
+    assert!(run.items.iter().any(|i| matches!(i, DockItem::Bracket { .. })), "EC-26: the bracket bar");
+    let t = texts(&s);
+    assert!(t.contains("Verified to hold") && t.contains("Accept verified 0.0123 in now") && t.contains("Unresolved up to"), "{t}");
+    act(&mut s, EccentricAct::AcceptBracket);
+    // The accepted run stops at once; what it keeps is the toolbox test `accepting_a_live_offset_bracket_keeps_the_verified_lower_bound`.
+    assert!(s.st.job.as_ref().is_none_or(|j| j.accepted_bracket), "accepting marks the run");
+    wait(&mut s, "the accepted run to end", |s| !s.solving());
+}

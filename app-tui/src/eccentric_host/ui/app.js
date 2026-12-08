@@ -42,6 +42,9 @@ function paintResults(s) {
   chip.className = 'chip2' + (v && verdict.tag !== 'stale' ? (v.tone === 'warn' ? ' tn-warn' : v.tone === 'on' ? ' tn-on' : '') : '');
   chip.textContent = v ? v.headline : '';
   put($('hero'), hero);
+  // The step bar: Inputs is always done, Analysis once the spin check is current (the session's own step state).
+  document.querySelector('.step[data-go="inputs"]').classList.add('done');
+  document.querySelector('.step[data-go="results"]').classList.toggle('done', !!(v && verdict.tag === 'current'));
   const rest = all.filter((c) => c.id !== 'eccentric-profile').map((c) => (c === verdict ? { ...c, items: c.items.filter((i) => i.k !== 'verdict') } : c));
   const html = rest.filter((c) => c.items.length).map((c) => card(c, false)).join('');
   if (typing($('tab-results'))) repaintLater = true; else put($('tab-results'), html);
@@ -127,13 +130,19 @@ async function runSelftest() {
     const cover0 = View.probe();
     check('the picture of the inputs is not blank', cover0 > 0.02, 'coverage ' + cover0.toFixed(3));
     const solved = () => [...document.querySelectorAll('#float button[data-label]')].find((e) => e.dataset.label === 'Solved model');
+    const stepDone = (w) => document.querySelector(`.step[data-go="${w}"]`).classList.contains('done');
+    check('the step bar: Inputs done, Analysis still to do', stepDone('inputs') && !stepDone('results'));
     check('the solved model is not offered before an analysis', !!solved() && solved().classList.contains('off'));
+    // A disabled entry still takes the click and says why in a toast.
+    solved().click();
+    check('a disabled entry says why', !$('toast').hidden && /analyse these inputs first/.test($('toastText').textContent), $('toastText').textContent);
     header('Analyse').click();
     check('a run shows in the status', await until(() => /analysis|field export|\(\d+ s\)/.test(snap.status), 15000), snap.status);
     check('the verdict is the hero', await until(() => document.querySelector('#hero .hero h2'), 170000), (document.querySelector('#hero h2') || {}).textContent);
     const word = (document.querySelector('#hero h2') || {}).textContent;
     check('the verdict names HOLDS, SPINS, THIN WALL or no torque', /HOLDS|SPINS|THIN WALL|NO SPIN TORQUE/.test(word), word);
     check('the Analyse button is back', await until(() => !!header('Analyse'), 5000));
+    check('the step bar: Analysis is done once the spin check is current', stepDone('results'));
     check('the spin check lists its numbers', document.querySelectorAll('#tab-results .stat').length >= 4);
     solved().click();
     check('the solved model is offered after an analysis', await until(() => !solved().classList.contains('off'), 3000));
