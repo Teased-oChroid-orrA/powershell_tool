@@ -23,6 +23,9 @@ use std::collections::VecDeque;
 /// Action tables kept: a click that was sent from a snapshot the host has already replaced still finds its action.
 const TABLES_KEPT: usize = 8;
 
+/// The sketches, their rooms and the text size a layout was made from.
+type LaidOut = (Vec<Sketch>, Vec<Option<(f32, f32)>>, Text);
+
 pub struct Bridge {
     session: BushingSession,
     generation: u64,
@@ -33,7 +36,7 @@ pub struct Bridge {
     text: Text,
     /// What the drawings were last laid out from, and the messages the page was last sent for the picture and drawings
     /// (kept to send again to a page that reloaded).
-    laid_out: Option<(Vec<Sketch>, Vec<Option<(f32, f32)>>, Text)>,
+    laid_out: Option<LaidOut>,
     last_scene: Option<Value>,
     last_sketch: Option<Value>,
     /// `Some(dark)`: the person chose a theme in the page; `None`: the app's own choice (circadian).
