@@ -94,6 +94,11 @@ function compare(it) {
   const rows = it.rows.map((r) => `<tr class="${r.governing ? 'gov' : ''}${r.dim ? ' dimrow' : ''}"><td>${esc(r.title)}${r.chip ? ` <span class="chipc${tn(r.chip.tone)}">${esc(r.chip.text)}</span>` : ''}${r.detail ? `<span class="role">${esc(r.detail)}</span>` : ''}</td>${r.values.map((v) => `<td class="r">${esc(v)}</td>`).join('')}</tr>`).join('');
   return `<table class="mx"><thead>${head}</thead><tbody>${rows}</tbody></table>${it.footer ? `<p class="sm">${esc(it.footer)}</p>` : ''}`;
 }
+// A search that has bracketed its answer: what is verified (0 to `lower`) and what is still open (`lower` to `upper`).
+function bracket(it) {
+  const hi = it.upper > 0 ? it.upper : 1, lo = Math.max(0, Math.min(it.lower, hi));
+  return `<div class="bracket" role="img" aria-label="verified to ${num(lo, 4)}, unresolved up to ${num(hi, 4)}"><span class="held" style="width:${(lo / hi * 100).toFixed(1)}%"></span><span class="open"></span></div>`;
+}
 function bars(it) {
   const span = it.hi - it.lo || 1, z = (0 - it.lo) / span * 100;
   return `<div class="bars">${it.rows.map((r) => {
@@ -147,6 +152,7 @@ function dock(items, inputs) {
         return `<div class="stat${w ? ' w' : ''}"><span class="l">${esc(it.label)}</span><span class="v">${esc(it.value)}</span><span class="d">${esc(it.detail)}</span>${it.note ? `<span class="n"${it.action != null ? ` role="button" tabindex="0" data-a="${it.action}"` : ''}>${esc(it.note)}</span>` : ''}</div>`;
       }
       case 'bars': return bars(it);
+      case 'bracket': return bracket(it);
       case 'plot': return plot(it);
       case 'table': return table(it);
       case 'compare': return compare(it);

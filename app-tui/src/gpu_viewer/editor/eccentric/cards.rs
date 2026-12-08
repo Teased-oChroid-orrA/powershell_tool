@@ -1,6 +1,8 @@
 //! What the Eccentric Bushing workbench shows: inspector cards for the Inputs and Analysis steps, the tree, the ribbon and
 //! the menus. Plain data built from the toolbox's state; the numbers and wording are the terminal toolbox's.
+use super::super::authoring::slug;
 use super::{EccentricAct, EccentricSession};
+use crate::gpu_viewer::ui::{Bar, Look, Mark, Plot, Series, Workbench, WorkbenchView};
 use crate::gpu_viewer::{
     controller::UiAction,
     editor::{
@@ -34,15 +36,12 @@ fn button(text: &str, a: EccentricAct) -> DockItem {
 fn plain(s: &str) -> String {
     s.replace('\u{2192}', "->").replace('\u{2265}', ">=").replace('\u{2264}', "<=").replace('\u{26a0}', "!").replace('\u{2717}', "x").replace('\u{2713}', "ok").replace('\u{2026}', "...")
 }
-fn slug(t: &str) -> String {
-    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
-}
 
 impl EccentricSession {
     pub(super) fn inspector_cards(&self) -> Vec<Card> {
         let mut cards = self.input_cards();
         cards.push(self.bushing_card());
-        cards.extend(self.analysis_cards());
+        cards.extend(self.result_cards());
         cards
     }
 
@@ -108,7 +107,7 @@ impl EccentricSession {
         Card::new("eccentric-bushing-case", "From the Bushing case", Relevance::Context, items).for_steps(&["Inputs"])
     }
 
-    fn analysis_cards(&self) -> Vec<Card> {
+    pub(super) fn result_cards(&self) -> Vec<Card> {
         let steps = &["Analysis"];
         let mut cards = Vec::new();
         let input = self.fresh_input();
@@ -156,9 +155,19 @@ impl EccentricSession {
 
         if let Some((sig, a)) = &self.st.analysis {
             let spins = a.margin.is_finite() && a.margin < 0.0;
-            let spin = if a.margin.is_finite() { format!("{} at e = {:.4} in, margin {:+.1} %", if spins { "SPINS" } else { "HOLDS" }, a.offset, a.margin * 100.0) } else { format!("no spin torque at this load angle (e = {:.4} in)", a.offset) };
-            let (head, tone) = if !a.wall_ok { (format!("THIN WALL below the minimum; spin: {spin}"), Tone::Warn) } else if spins { (spin, Tone::Warn) } else if a.margin.is_finite() { (spin, Tone::On) } else { (spin, Tone::Dim) };
-            let mut items = vec![DockItem::row(head, tone, None, false)];
+            let at = format!("e = {:.4} in", a.offset);
+            let (headline, detail, tone) = if !a.wall_ok {
+                ("THIN WALL".to_string(), format!("below the minimum wall at {at}; spin: {}", if a.margin.is_finite() { format!("{} {:+.1} %", if spins { "SPINS" } else { "holds" }, a.margin * 100.0) } else { "no spin torque".to_string() }), Tone::Warn)
+            } else if !a.margin.is_finite() {
+                ("NO SPIN TORQUE".to_string(), format!("at this load angle ({at})"), Tone::Dim)
+            } else {
+                (if spins { "SPINS" } else { "HOLDS" }.to_string(), format!("margin {:+.1} % at {at}", a.margin * 100.0), if spins { Tone::Warn } else { Tone::On })
+            };
+            let mut actions = Vec::new();
+            if self.result_is_current() {
+                actions.push(entry(if self.show_result { "Show the inputs picture" } else { "Show the solved model" }, "", EccentricAct::ToggleResult));
+            }
+            let mut items = vec![DockItem::Verdict { headline, detail, tone, actions }];
             if !fresh(sig) {
                 items.push(line("Inputs changed since this run: analyse again.", Tone::Warn));
             }
@@ -185,21 +194,9 @@ impl EccentricSession {
             if let Some(why) = &a.loaded_failure {
                 items.push(line(plain(&format!("! the pin load could not be solved ({why}): capacity and margin are the fit alone (conservative), the pin results are blank")), Tone::Warn));
             }
-            if self.result_is_current() {
-                items.push(DockItem::row(if self.show_result { "Show the inputs picture" } else { "Show the solved model" }, Tone::Title, Some(act(EccentricAct::ToggleResult)), false));
-            }
-            cards.push(Card::new("eccentric-verdict", "Spin check", Relevance::Primary, items).for_steps(steps));
-            if self.st.show_profile {
-                let mut p = vec![line("psi, fit alone | with the pin load; the wall is thinnest at 0 degrees and thickest at 180", Tone::Dim)];
-                let peak = a.profile.iter().map(|b| b.fit.max(b.loaded)).fold(1.0, f64::max);
-                let per = (a.profile.len() / 24).max(1);
-                for k in 0..24 {
-                    let Some(bins) = a.profile.get(k * per..(k + 1) * per) else { break };
-                    let mean = |f: fn(&eccentric_bushing::ProfileBin) -> f64| bins.iter().map(f).sum::<f64>() / bins.len() as f64;
-                    let (fit, loaded) = (mean(|b| b.fit), mean(|b| b.loaded));
-                    p.push(field(&format!("{:>3} deg", k * 15), format!("{fit:.0} | {loaded:.0}  {}", "|".repeat(((loaded / peak) * 16.0).round() as usize)), Tone::Normal));
-                }
-                cards.push(Card::new("eccentric-profile", "Interface pressure", Relevance::Context, p).for_steps(steps));
+            cards.push(Card::new("eccentric-verdict", "Spin check", Relevance::Primary, items).tag(if fresh(sig) { "current" } else { "stale" }).for_steps(steps));
+            if self.st.show_profile && !a.profile.is_empty() {
+                cards.push(self.profile_card(a).for_steps(steps));
             }
         }
         if let Some((sig, l)) = &self.st.max_offset {
@@ -230,16 +227,22 @@ impl EccentricSession {
             if !fresh(sig) {
                 items.push(line("Inputs changed since this run.", Tone::Warn));
             }
+            // The margin as a percentage on a fixed scale (-50 to 100 %, wider when a point needs it); a failed point is a line.
+            let mut rows = Vec::new();
             for p in points {
-                let (text, tone) = match (p.margin, &p.error) {
-                    (Some(m), _) if !m.is_finite() => ("no spin torque".to_string(), Tone::Dim),
-                    (Some(m), _) if m < 0.0 => (format!("{:+.0} %  SPINS", m * 100.0), Tone::Warn),
-                    (Some(m), _) => (format!("{:+.0} %  {}", m * 100.0, "|".repeat((m.min(10.0) / 10.0 * 16.0).ceil().max(1.0) as usize)), if m < 0.25 { Tone::Warn } else { Tone::On }),
-                    (None, why) => (why.clone().unwrap_or_else(|| "no result".into()), Tone::Warn),
+                let label = format!("e {:.4} in", p.offset);
+                let (text, tone, value) = match (p.margin, &p.error) {
+                    (Some(m), _) if !m.is_finite() => ("no spin torque".to_string(), Tone::Dim, 0.0),
+                    (Some(m), _) if m < 0.0 => (format!("{:+.0} %  SPINS", m * 100.0), Tone::Warn, m * 100.0),
+                    (Some(m), _) => (format!("{:+.0} %", m * 100.0), if m < 0.25 { Tone::Warn } else { Tone::On }, m * 100.0),
+                    (None, why) => (why.clone().unwrap_or_else(|| "no result".into()), Tone::Warn, 0.0),
                 };
-                items.push(field(&format!("e {:.4} in", p.offset), text, tone));
+                rows.push(Bar { label, value, text, tone, tag: String::new(), action: None });
             }
-            cards.push(Card::new("eccentric-sweep", "Margin versus offset", Relevance::Context, items).for_steps(steps));
+            let lo = rows.iter().map(|r| r.value).fold(-50.0_f64, f64::min);
+            let hi = rows.iter().map(|r| r.value).fold(100.0_f64, f64::max);
+            items.push(DockItem::Bars { rows, lo, hi });
+            cards.push(Card::new("eccentric-sweep", "Margin versus offset", Relevance::Context, items).tag(if fresh(sig) { "current" } else { "stale" }).for_steps(steps));
         }
         if self.st.history.len() > 1 {
             let latest = self.st.history.last().cloned();
@@ -256,6 +259,94 @@ impl EccentricSession {
         }
         cards.push(Card::new("eccentric-note", "Basis", Relevance::Info, vec![line("Plane contact FE (fea-core); friction capacity only (lock plates and teeth are not credited); a design guide, not a certification value.", Tone::Dim)]).for_steps(steps));
         cards
+    }
+
+    /// Interface pressure around the bore, after the fit alone and with the pin load (24 bins of 15 degrees).
+    fn profile_card(&self, a: &eccentric_bushing::Analysis) -> Card {
+        let per = (a.profile.len() / 24).max(1);
+        let mean = |bins: &[eccentric_bushing::ProfileBin], f: fn(&eccentric_bushing::ProfileBin) -> f64| bins.iter().map(f).sum::<f64>() / bins.len() as f64;
+        let mut fit = Vec::new();
+        let mut loaded = Vec::new();
+        for bins in a.profile.chunks(per) {
+            let at = mean(bins, |b| b.angle_deg);
+            fit.push([at, mean(bins, |b| b.fit)]);
+            loaded.push([at, mean(bins, |b| b.loaded)]);
+        }
+        let peak = loaded.iter().copied().fold(None, |best: Option<[f64; 2]>, p| if best.is_none_or(|b| p[1] > b[1]) { Some(p) } else { best });
+        let plot = Plot {
+            x_label: "angle from the offset direction (deg)".into(),
+            y_label: "interface pressure (psi)".into(),
+            series: vec![Series { label: "fit alone".into(), points: fit, color: 0, dashed: false }, Series { label: "with the pin load".into(), points: loaded, color: 1, dashed: false }],
+            bands: Vec::new(),
+            marks: peak.map(|p| Mark { at: p, text: format!("{:.0} psi", p[1]), color: 1 }).into_iter().collect(),
+        };
+        let items = vec![line("The wall is thinnest at 0 degrees and thickest at 180.", Tone::Dim), DockItem::Plot(plot)];
+        Card::new("eccentric-profile", "Interface pressure", Relevance::Context, items)
+    }
+
+    /// The runs, the exports and the pressure profile switch, as chips (every run needs inputs that build).
+    fn run_card(&self) -> Card {
+        let ready = || -> Result<(), String> { model::build_input(&self.bushing, &self.st.ui).map(|_| ()) };
+        let run = |label: &str, a: EccentricAct| entry(label, "", a).when(ready());
+        let chips = |label: &str, chips: Vec<Entry>| DockItem::Chips { label: label.into(), chips };
+        let items = vec![
+            chips("Run", vec![run("Analyse", EccentricAct::Analyse), run("Maximum offset", EccentricAct::Row(FieldRow::Run(Task::MaxOffset))), run("Maximum load", EccentricAct::Row(FieldRow::Run(Task::MaxLoad))), run("Sweep", EccentricAct::Row(FieldRow::Run(Task::Sweep)))]),
+            chips("Export", vec![entry("Report", "", EccentricAct::ExportReport), entry("CSV", "", EccentricAct::ExportCsv), run("FE fields (.vtu)", EccentricAct::ExportFields)]),
+            chips("Show", vec![entry("Pressure profile", "", EccentricAct::ToggleProfile).checked(self.st.show_profile)]),
+        ];
+        Card::new("eccentric-actions", "Analyses", Relevance::Primary, items)
+    }
+
+    /// The three panes of the HTML window: the inputs, the two pictures and the results.
+    pub(super) fn workbench_data(&self) -> Workbench {
+        let mut chips = vec![("in \u{b7} lbf \u{b7} psi".to_string(), Tone::Normal)];
+        if let Some((sig, a)) = &self.st.analysis {
+            let current = self.fresh_input().is_some_and(|i| i == *sig);
+            let bad = !a.wall_ok || (a.margin.is_finite() && a.margin < 0.0);
+            let word = if !a.wall_ok { "THIN WALL" } else if !a.margin.is_finite() { "NO SPIN TORQUE" } else if bad { "SPINS" } else { "HOLDS" };
+            chips.push(if current { (word.to_string(), if bad { Tone::Warn } else if a.margin.is_finite() { Tone::On } else { Tone::Dim }) } else { (format!("{word} \u{b7} stale"), Tone::Dim) });
+        }
+        if crate::gpu_viewer::editor::handoff::Link::exists(&crate::gpu_viewer::editor::handoff::fea_path(&self.path)) {
+            chips.push(("linked to the FEA Workbench".to_string(), Tone::Dim));
+        }
+        let ready = || -> Result<(), String> { model::build_input(&self.bushing, &self.st.ui).map(|_| ()) };
+        let solved = self.result_is_current();
+        // The solved model is on show only when it is current; otherwise the picture of the inputs is.
+        let showing = self.show_result && solved;
+        let picture = |label: &str, result: bool| {
+            let e = entry(label, "", EccentricAct::ShowResult(result)).checked(showing == result);
+            if result { e.when(if solved { Ok(()) } else { Err("analyse these inputs first".to_string()) }) } else { e }
+        };
+        let running = self.st.job.is_some();
+        Workbench {
+            chips,
+            actions: vec![
+                entry("Undo", "Ctrl/Cmd+Z", EccentricAct::Undo).when(if self.undo.is_empty() { Err("nothing to undo".to_string()) } else { Ok(()) }),
+                entry("Redo", "Ctrl/Cmd+Shift+Z", EccentricAct::Redo).when(if self.redo.is_empty() { Err("nothing to redo".to_string()) } else { Ok(()) }),
+                entry("Save", "Ctrl/Cmd+S", EccentricAct::Save),
+                if running { entry("Cancel", "Esc", EccentricAct::Cancel) } else { entry("Analyse", "Ctrl/Cmd+Enter", EccentricAct::Analyse).when(ready()) },
+            ],
+            inputs: self.input_cards().into_iter().chain([self.bushing_card()]).collect(),
+            inputs_note: "US customary inputs only. The Bushing case supplies the fit; the inputs here place the pin and the load.".into(),
+            views: vec![picture("Inputs picture", false), picture("Solved model", true)],
+            show: WorkbenchView::Model,
+            fields: Vec::new(),
+            switches: Vec::new(),
+            view_note: "View only \u{b7} the inputs drive the picture".into(),
+            model_title: if self.showing_result { "solved model".into() } else { "inputs picture".into() },
+            model_hint: "Drag to orbit \u{b7} the inputs picture has its own mesh and is not comparable with the analysis".into(),
+            hero: None,
+            sketches: Vec::new(),
+            results: std::iter::once(self.run_card()).chain(self.result_cards()).collect(),
+            dialog: None,
+            look: Look::BoxedTwoRow,
+            under: if self.st.show_profile { self.st.analysis.as_ref().map(|(_, a)| self.profile_card(a)).into_iter().collect() } else { Vec::new() },
+            view_status: Some(match &self.st.analysis {
+                Some((sig, a)) if self.fresh_input().is_some_and(|i| i == *sig) && a.margin.is_finite() => (format!("{} \u{b7} margin {:+.1} % at e = {:.4} in", if a.margin < 0.0 { "SPINS" } else { "HOLDS" }, a.margin * 100.0, a.offset), if a.margin < 0.0 || !a.wall_ok { Tone::Warn } else { Tone::On }),
+                Some(_) => ("Inputs changed since the last analysis".to_string(), Tone::Dim),
+                None => ("Not analysed yet".to_string(), Tone::Dim),
+            }),
+        }
     }
 
     // ------------------------------------------------------------------ tree

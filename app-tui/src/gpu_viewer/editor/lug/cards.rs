@@ -2,6 +2,7 @@
 //! the model and the last run; the window draws it. Row labels, values and hints are the model's
 //! (`model::{row_label, display_value, field_hint}`, `LugUiModel::validation_hint`); every number comes from `lug-solver`
 //! through `model::run` (`LugRun`: solution, checks, collapse, bushing, pin bending, comparison, notes).
+use super::super::authoring::slug;
 use super::{drawing, LugAct, LugSession};
 use crate::gpu_viewer::{
     controller::UiAction,
@@ -20,9 +21,6 @@ fn act(a: LugAct) -> UiAction {
 }
 fn entry(label: &str, shortcut: &str, a: LugAct) -> Entry {
     Entry::new(label, shortcut, act(a))
-}
-fn slug(t: &str) -> String {
-    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
 }
 fn line(text: impl Into<String>, tone: Tone) -> DockItem {
     DockItem::text(text, tone)

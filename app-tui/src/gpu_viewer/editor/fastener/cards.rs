@@ -1,6 +1,7 @@
 //! What the Fastener Hole workbench shows: the inspector's cards, the tree, the ribbon and the menus. Plain data built from
 //! the model; the window draws it. Row labels and values are the terminal form's (`view::row_label` / `display_value`),
 //! every calculated value is shown as `nominal -minus/+plus` (`model::format_*_band`) with where it came from.
+use super::super::authoring::slug;
 use super::{drawing, edge, FastenerAct, FastenerSession};
 use crate::gpu_viewer::{
     controller::UiAction,
@@ -22,9 +23,6 @@ fn act(a: FastenerAct) -> UiAction {
 }
 fn entry(label: &str, shortcut: &str, a: FastenerAct) -> Entry {
     Entry::new(label, shortcut, act(a))
-}
-fn slug(t: &str) -> String {
-    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
 }
 fn line(text: impl Into<String>, tone: Tone) -> DockItem {
     DockItem::text(text, tone)

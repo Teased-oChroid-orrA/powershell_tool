@@ -56,6 +56,8 @@ pub enum EccentricAct {
     OpenInFea,
     ToggleProfile,
     ToggleResult,
+    /// Show the solved model (`true`) or the picture of the inputs (`false`).
+    ShowResult(bool),
     ExportReport,
     ExportCsv,
     ExportFields,
@@ -139,7 +141,7 @@ impl EccentricSession {
     pub fn new(file: &EccentricFile, path: PathBuf) -> Self {
         let mut st = EccentricState::default();
         st.ui = file.ui();
-        let blank = fea_problem::templates::templates().remove(4).1;
+        let blank = fea_problem::templates::by_name(fea_problem::templates::BUSHED_LUG).expect("the bushed-lug template exists");
         let mut fea = SolidSession::new(blank, path.with_extension("fe.json"));
         fea.highlight_bushings = true;
         fea.do_action(SolidAction::ToggleRefineShow);
@@ -436,6 +438,10 @@ impl EccentricSession {
         let effects = self.st.start(&self.bushing, Task::Fields);
         self.after_start(effects);
     }
+    fn cancel(&mut self) {
+        self.export_fields = false;
+        self.st.cancel();
+    }
     fn after_start(&mut self, effects: Vec<Effect>) {
         self.status.clear();
         self.run_effects(effects);
@@ -456,13 +462,6 @@ impl EccentricSession {
                             self.status = format!("Could not start the solver thread: {e}");
                         }
                     }
-                }
-                // The field export a finished analysis hands back: written only when it was asked for.
-                Effect::WriteTextFile { path, contents } if self.export_fields => {
-                    self.export_fields = false;
-                    let target = self.path.with_extension("vtu");
-                    let _ = path;
-                    self.write(target, Some(contents), "analysis");
                 }
                 _ => {}
             }
@@ -485,7 +484,7 @@ impl EccentricSession {
             EccentricAct::Row(r) => self.activate_row(r),
             EccentricAct::Step(s) => self.step = s,
             EccentricAct::Analyse => self.analyse(),
-            EccentricAct::Cancel => self.st.cancel(),
+            EccentricAct::Cancel => self.cancel(),
             EccentricAct::AcceptBracket => self.st.accept_bracket(),
             EccentricAct::ReloadBushing => self.reload_bushing(),
             EccentricAct::OpenBushing => self.open_bushing(),
@@ -497,6 +496,10 @@ impl EccentricSession {
             EccentricAct::ToggleProfile => self.st.show_profile = !self.st.show_profile,
             EccentricAct::ToggleResult => {
                 self.show_result = !self.show_result;
+                self.version += 1;
+            }
+            EccentricAct::ShowResult(on) => {
+                self.show_result = on;
                 self.version += 1;
             }
             EccentricAct::ExportReport => {
@@ -518,6 +521,8 @@ impl EccentricSession {
                 } else {
                     self.export_fields = true;
                     self.analyse();
+                    // Nothing started or queued (the inputs do not build): there is no run to wait for.
+                    self.export_fields &= self.st.job.is_some();
                 }
             }
             EccentricAct::Undo => self.undo(),
@@ -581,7 +586,7 @@ impl Authoring for EccentricSession {
             }
             Key::Char(c) if mods.command && c.eq_ignore_ascii_case(&'y') => self.redo(),
             Key::Enter if mods.command => self.analyse(),
-            Key::Escape if self.st.job.is_some() => self.st.cancel(),
+            Key::Escape if self.st.job.is_some() => self.cancel(),
             _ => return KeyResult::Unhandled,
         }
         KeyResult::Handled
@@ -637,8 +642,15 @@ impl Authoring for EccentricSession {
         });
         for (id, result) in done {
             changed = true;
-            if let (Ok(Output::Fields(_, text)), Some(job)) = (&result, self.st.job.as_ref().filter(|j| j.id == id)) {
-                self.vtu = Some((job.sig, text.clone()));
+            let finished = self.st.job.as_ref().filter(|j| j.id == id).map(|j| (j.task, j.sig));
+            if let (Ok(Output::Fields(_, text)), Some((_, sig))) = (&result, finished) {
+                self.vtu = Some((sig, text.clone()));
+            }
+            // A field export is asked for once: the next analysis to finish settles it, written only when it worked and is
+            // still current (a failed or cancelled run must not leave the request for a later one).
+            if matches!(finished, Some((Task::Fields, _))) && std::mem::take(&mut self.export_fields) && result.is_ok() && self.result_is_current() {
+                let text = self.vtu.as_ref().map(|(_, t)| t.clone());
+                self.write(self.path.with_extension("vtu"), text, "analysis");
             }
             let effects = self.st.finish(id, result, &self.bushing);
             self.version += 1;
@@ -753,6 +765,11 @@ impl Authoring for EccentricSession {
             _ => return None,
         })
     }
+    fn workbench(&self) -> Option<crate::gpu_viewer::ui::Workbench> {
+        Some(self.workbench_data())
+    }
+    // `has_workbench` stays false: the native window keeps its ribbon until the HTML window replaces it (the page reads
+    // `workbench()` directly).
     fn menus(&self) -> Vec<Menu> {
         self.menu_bar()
     }

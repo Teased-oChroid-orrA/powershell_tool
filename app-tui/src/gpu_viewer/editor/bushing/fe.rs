@@ -5,7 +5,7 @@
 //! trusts. It is a view and a cross-check: the pass/fail checks stay `bushing-solver`'s, and nothing here feeds back.
 use crate::toolboxes::bushing::model::BushingModel;
 use fea_problem::{
-    templates::templates, Analysis, Bushing, Geometry, Load, MaterialSpec, MeshSpec, Problem, Shape, Support,
+    templates::{by_name, BUSHED_LUG}, Analysis, Bushing, Geometry, Load, MaterialSpec, MeshSpec, Problem, Shape, Support,
 };
 
 /// Weight density to mass density in the inch / lbf / second system.
@@ -54,7 +54,7 @@ pub fn housing_problem(model: &BushingModel) -> Result<Problem, String> {
         return Err("the housing length must be positive".into());
     }
     let (housing, bushing) = (model.housing_material(), model.bushing_material());
-    let mut p = templates().remove(4).1; // the lug with a bushing: its sketch, mesh and bushing are replaced below
+    let mut p = by_name(BUSHED_LUG).expect("the bushed-lug template exists"); // the lug with a bushing: its sketch, mesh and bushing are replaced below
     p.name = "Bushing in housing".into();
     p.analysis = Analysis::PlaneStress;
     p.thickness = thickness;
