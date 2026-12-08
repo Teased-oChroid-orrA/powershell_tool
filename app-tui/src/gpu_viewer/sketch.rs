@@ -163,6 +163,8 @@ impl Rect {
 pub struct Stroke {
     pub points: Vec<Q>,
     pub ink: Ink,
+    /// A section hatching line (inside a filled region), not an outline, dimension or leader line.
+    pub hatch: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Region {
@@ -305,7 +307,7 @@ fn layout_at(s: &Sketch, area: Rect, measure: &dyn Fn(&str) -> Q, shrink: f32) -
             }
             if sh.hatch {
                 for seg in hatch(&pts, if fill == Fill::Bushing { -1.0 } else { 1.0 }) {
-                    out.strokes.push(Stroke { points: vec![seg.0, seg.1], ink: Ink::Thin });
+                    out.strokes.push(Stroke { points: vec![seg.0, seg.1], ink: Ink::Thin, hatch: true });
                 }
             }
         }
@@ -313,12 +315,12 @@ fn layout_at(s: &Sketch, area: Rect, measure: &dyn Fn(&str) -> Q, shrink: f32) -
             pts.push(pts[0]);
         }
         obstacles.add_polyline(&pts);
-        out.strokes.push(Stroke { points: pts, ink: sh.ink });
+        out.strokes.push(Stroke { points: pts, ink: sh.ink, hatch: false });
     }
     for a in &s.arrows {
         let (f, t) = (q(&a.from), q(&a.to));
         let dir = unit([t[0] - f[0], t[1] - f[1]]);
-        out.strokes.push(Stroke { points: vec![f, [t[0] - dir[0] * ARROW * 0.6, t[1] - dir[1] * ARROW * 0.6]], ink: Ink::Load });
+        out.strokes.push(Stroke { points: vec![f, [t[0] - dir[0] * ARROW * 0.6, t[1] - dir[1] * ARROW * 0.6]], ink: Ink::Load, hatch: false });
         out.heads.push(Head { tip: t, dir, ink: Ink::Load });
         obstacles.segments.push((f, t));
     }
@@ -403,7 +405,7 @@ fn layout_at(s: &Sketch, area: Rect, measure: &dyn Fn(&str) -> Q, shrink: f32) -
         for l in &lines {
             obstacles.add_polyline(l);
         }
-        out.strokes.extend(lines.into_iter().map(|points| Stroke { points, ink: dim_ink }));
+        out.strokes.extend(lines.into_iter().map(|points| Stroke { points, ink: dim_ink, hatch: false }));
         pending.push((text, *ink, candidates));
     }
     for (text, ink, candidates) in pending {
@@ -454,7 +456,7 @@ fn layout_at(s: &Sketch, area: Rect, measure: &dyn Fn(&str) -> Q, shrink: f32) -
                 out.heads.push(Head { tip: anchor, dir, ink: line_ink });
             }
             obstacles.add_polyline(&leader);
-            out.strokes.push(Stroke { points: leader, ink: line_ink });
+            out.strokes.push(Stroke { points: leader, ink: line_ink, hatch: false });
         }
         place(&mut out, &mut obstacles, text, ink, &[rect]);
     }

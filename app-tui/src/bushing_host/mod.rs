@@ -6,6 +6,7 @@
 //! `model` and `bridge` have no window and are tested everywhere; `window` needs a web view.
 
 pub mod bridge;
+pub mod draw;
 pub mod model;
 pub mod ui;
 

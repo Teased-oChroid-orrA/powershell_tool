@@ -159,6 +159,11 @@ pub fn snapshot(p: &Parts, a: &mut Actions) -> Value {
         "menus": menus(a, p.menus),
         "inputs": cards(a, &w.inputs), "inputsNote": w.inputs_note,
         "views": entries(a, &w.views), "fields": entries(a, &w.fields), "switches": entries(a, &w.switches),
+        "show": match w.show {
+            WorkbenchView::Split => json!("split"),
+            WorkbenchView::Model => json!("model"),
+            WorkbenchView::Sketch(i) => json!(format!("sketch{i}")),
+        },
         "viewNote": w.view_note, "modelTitle": w.model_title, "modelHint": w.model_hint,
         "results": cards(a, &w.results), "under": cards(a, &w.under),
         "viewStatus": w.view_status.as_ref().map(|(t, k)| json!({"text": t, "tone": tone(*k)})),

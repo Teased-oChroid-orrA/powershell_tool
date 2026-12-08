@@ -35,6 +35,7 @@ function palette(p) {
   s.setProperty('color-scheme', p.dark ? 'dark' : 'light');
   s.setProperty('--shadow', p.dark ? '0 10px 30px #0008' : '0 10px 30px #4a321a33');
   dark = p.dark;
+  View.setDark(p.dark);
   $('bTheme').textContent = dark ? 'Light' : 'Dark';
 }
 
@@ -186,16 +187,43 @@ function paintInputs(s) {
   const html = (s.inputs || []).map((c) => card(c, true)).join('') + (s.inputsNote ? `<p class="hintline">${esc(s.inputsNote)}</p>` : '');
   put(el, html);
 }
+let viewOpen = false, plotOpen = false, lastSize = '';
 function paintCenter(s) {
   const view = (e) => btn(e, '');
+  const sw = s.switches || [];
+  const named = (n) => sw.find((e) => e.label === n);
+  const quarter = named('Quarter cut'), reset = named('Reset view');
+  const tick = (label, attr, on, tip) => `<label${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)} <input type="checkbox" ${attr}${on ? ' checked' : ''}></label>`;
+  const pop = `<details class="pop" id="viewpop"${viewOpen ? ' open' : ''}><summary>View ▾</summary><div class="popbody right">`
+    + (quarter ? tick(quarter.label, `data-a="${quarter.action}"`, quarter.checked) : '')
+    + tick('Mesh edges', 'data-pic="mesh"', View.ui.mesh, 'Display tessellation, not FE (M)')
+    + View.controls() + (reset ? btn(reset, '') : '') + '</div></details>';
   put($('float'), `<span class="seg" role="group" aria-label="View">${(s.views || []).map(view).join('')}</span>`
     + ((s.fields || []).length ? `<span class="seg" role="group" aria-label="Colour by">${s.fields.map(view).join('')}</span>` : '')
-    + '<span class="spacer"></span>' + (s.switches || []).map((e) => btn(e, e.checked == null ? '' : 'tg')).join(''));
-  put($('p1note'), `<div class="ttl">${esc(s.modelTitle || '')}</div><div class="sub">${esc(s.modelHint || '')}</div><div class="sub">${esc(s.viewNote || '')}</div>`);
+    + '<span class="spacer"></span>' + pop);
+  const v = $('views');
+  v.dataset.show = s.show || 'split';
+  v.className = 'views ' + (s.show === 'split' ? 'split' : 'one');
+  $('ttl3').textContent = s.modelTitle || '';
+  $('vfoot').textContent = [s.modelHint, s.viewNote].filter(Boolean).join(' · ');
   const vs = s.viewStatus;
   $('viewStatus').hidden = !vs;
   put($('viewStatus'), vs ? `<span class="${tn(vs.tone).trim()}">${esc(vs.text)}</span>` : '');
-  put($('under'), (s.under || []).map((c) => card(c, false)).join(''));
+  // The through-wall plot is a drawer under the views (the program offers it under the 3D view or with the results).
+  const tw = [...(s.under || []), ...(s.results || [])].find((c) => c.id === 'bushing-through-wall');
+  $('drawer').hidden = !tw;
+  $('under').hidden = !plotOpen;
+  $('plotHead').setAttribute('aria-expanded', String(plotOpen));
+  $('plotToggle').textContent = plotOpen ? 'Collapse' : 'Expand';
+  put($('under'), tw && plotOpen ? card(tw, false) : '');
+  sendSize();
+}
+// The room each drawing has is the program's to lay out for: tell it whenever that changes.
+function sendSize() {
+  const z = View.sizes(), j = JSON.stringify(z);
+  if (j === lastSize) return;
+  lastSize = j;
+  host({ op: 'size', panes: z.panes.map((p) => p || {}), charW: z.charW, lineH: z.lineH });
 }
 // The verdict card is the hero; the fixes and the cross-checks have a tab each; the rest are the results.
 function paintResults(s) {
@@ -203,7 +231,7 @@ function paintResults(s) {
   const verdict = all.find((c) => c.id === 'bushing-verdict');
   const fixes = all.find((c) => c.id === 'bushing-fixes');
   const cross = all.filter((c) => c.id === 'bushing-edge-check' || c.id === 'bushing-quick-fe');
-  const rest = all.filter((c) => c !== verdict && c !== fixes && !cross.includes(c));
+  const rest = all.filter((c) => c !== verdict && c !== fixes && !cross.includes(c) && c.id !== 'bushing-through-wall');
   let hero = '';
   if (verdict) {
     const v = verdict.items.find((i) => i.k === 'verdict');
@@ -297,11 +325,14 @@ document.addEventListener('change', (ev) => {
   const el = ev.target;
   if (el.dataset && el.dataset.f != null) commit(el);
   else if (el.dataset && el.dataset.sel != null) act(Number(el.value));
+  else if (el.dataset && el.dataset.pic != null) { View.set(el.dataset.pic, el.type === 'checkbox' ? el.checked : el.value); repaintCenter(); }
   else if (el.type === 'checkbox' && el.dataset.a != null) act(Number(el.dataset.a));
 });
+function repaintCenter() { lastHtml.delete($('float')); if (snap) paintCenter(snap); }
 document.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.dataset && el.dataset.card != null) host({ op: 'card', index: Number(el.dataset.card), text: el.value });
+  else if (el.dataset && el.dataset.key != null) View.key(Number(el.dataset.key), el.value);
 });
 document.addEventListener('focusout', () => {
   setTimeout(() => { if (repaintLater && snap) { repaintLater = false; paint(); } }, 0);
@@ -309,6 +340,7 @@ document.addEventListener('focusout', () => {
 document.addEventListener('toggle', (ev) => {
   const d = ev.target;
   if (d.tagName === 'DETAILS' && d.dataset.id) opened.set(d.dataset.id, d.open);
+  if (d.id === 'viewpop') viewOpen = d.open;
 }, true);
 document.addEventListener('keydown', (ev) => {
   const el = ev.target, inField = el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
@@ -319,6 +351,8 @@ document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') { ev.preventDefault(); el.value = el.dataset.v0; el.blur(); return; }
   }
   if (ev.key === 'Escape' && !$('menu').hidden) { closeMenu(); return; }
+  if (!inField && !ctrl && !ev.altKey && ev.key.toLowerCase() === 'm' && !modal) { ev.preventDefault(); View.set('mesh', !View.ui.mesh); repaintCenter(); return; }
+  if (el && el.id === 'plotHead' && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); togglePlot(); return; }
   if (el && el.getAttribute && el.getAttribute('role') === 'button' && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a)); return; }
   const k = ev.key.toLowerCase();
   const chord = ctrl && (k === 's' || k === 'z' || k === 'y' || ev.key === 'Enter');
@@ -328,8 +362,13 @@ document.addEventListener('keydown', (ev) => {
     host({ op: 'key', key: ev.key.length === 1 ? k : ev.key, ctrl, shift: ev.shiftKey });
   }
 });
+function togglePlot() { plotOpen = !plotOpen; if (snap) paintCenter(snap); }
 document.addEventListener('click', (ev) => {
   const t = ev.target;
+  if (viewOpen && !t.closest('#viewpop')) { viewOpen = false; repaintCenter(); }
+  if (t.closest('#plotHead')) { togglePlot(); return; }
+  if (t.dataset && t.dataset.std) { View.stdView(t.dataset.std); return; }
+  if (t.dataset && t.dataset.keyreset) { View.resetKey(); return; }
   const a = t.closest('[data-a]');
   if (a && a.tagName !== 'INPUT') {
     closeMenu();
@@ -359,6 +398,9 @@ window.__bushing = {
   recv(m) {
     if (m.t === 'pal') palette(m);
     else if (m.t === 'init') { selftest = !!m.selftest; if (selftest) runSelftest(); }
+    else if (m.t === 'scene') View.scene(m);
+    else if (m.t === 'sketch') { View.sketches(m); sendSize(); }
+    else if (m.t === 'view') View.stdView(m.name);
     else if (m.t === 'snap') {
       snap = m;
       paint();
@@ -422,6 +464,44 @@ async function runSelftest() {
       press('Escape');
       check('Send dialog closes', await until(() => !snap.dialog, 5000));
     }
+    // The drawings: WebGL2 draws the 3D joint, and the sketches carry text that does not run into each other.
+    check('WebGL2 is available', View.webgl());
+    check('the program sent the 3D scene', await until(() => View.hasScene(), 10000));
+    const cover = View.probe();
+    check('the 3D picture is not blank', cover > 0.02, 'coverage ' + cover.toFixed(3));
+    const overlaps = (id) => {
+      const boxes = [...document.querySelectorAll(`#${id} svg text`)].map((t) => { const b = t.getBBox(); return { t: t.textContent, x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height }; });
+      const clash = [];
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a.x0 < b.x1 - 0.5 && b.x0 < a.x1 - 0.5 && a.y0 < b.y1 - 0.5 && b.y0 < a.y1 - 0.5) clash.push(a.t + ' / ' + b.t);
+      }
+      return { n: boxes.length, clash };
+    };
+    for (const id of ['skAxial', 'skCross']) {
+      check(`${id} has its labels`, await until(() => overlaps(id).n > 0, 10000), overlaps(id).n + ' labels');
+      const o = overlaps(id);
+      check(`${id} labels do not overlap`, o.clash.length === 0, o.clash.slice(0, 3).join('; '));
+    }
+    const shown = () => $('views').dataset.show;
+    for (const [name, want] of [['axial', 'sketch0'], ['cross', 'sketch1'], ['3d', 'model'], ['split', 'split']]) {
+      const b = [...document.querySelectorAll('#float button[data-label]')].find((e) => e.dataset.label.toLowerCase().includes(name));
+      check(`a ${name} view button is there`, !!b);
+      if (b) {
+        b.click();
+        check(`${name} view shows`, await until(() => shown() === want, 5000), shown());
+      }
+    }
+    const yaw = View.ui.yaw, canvas = $('gl3d'), at = canvas.getBoundingClientRect();
+    const ptr = (type, dx) => canvas.dispatchEvent(new PointerEvent(type, { clientX: at.left + 40 + dx, clientY: at.top + 40, pointerId: 7, bubbles: true, button: 0, buttons: 1 }));
+    ptr('pointerdown', 0); ptr('pointermove', 30); ptr('pointerup', 30);
+    check('dragging the 3D picture orbits it', View.ui.yaw !== yaw, yaw.toFixed(3) + ' -> ' + View.ui.yaw.toFixed(3));
+    if (!$('drawer').hidden) {
+      $('plotHead').click();
+      check('the through-wall drawer opens', await until(() => !$('under').hidden && $('under').children.length > 0, 3000));
+      $('plotHead').click();
+      check('the through-wall drawer closes', await until(() => $('under').hidden, 3000));
+    }
     // Layout: nothing spills sideways and the header does not wrap over the steps.
     const wide = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().right > innerWidth + 0.5).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.id}:${Math.round(e.getBoundingClientRect().right)}`);
     check('no sideways scroll', document.documentElement.scrollWidth <= innerWidth + 1, document.documentElement.scrollWidth + ' of ' + innerWidth + (wide.length ? '; ' + wide.join(' ') : ''));
@@ -435,4 +515,7 @@ async function runSelftest() {
   host({ op: 'selftest', ok, lines });
 }
 
+View.init(sendSize);
+new ResizeObserver(sendSize).observe($('views'));
+if (!View.webgl()) { $('empty3d').classList.add('on'); $('empty3d').textContent = 'WebGL2 is not available here, so the 3D picture cannot be shown. The drawings and every number are unaffected.'; }
 host({ op: 'ready' });

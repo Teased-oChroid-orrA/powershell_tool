@@ -32,12 +32,22 @@
 <section class="center" aria-label="Joint views">
   <div class="stage" id="stage">
     <div class="float glass" id="float"></div>
-    <div class="views one" id="views">
-      <div class="p1note" id="p1note"></div>
+    <div class="views split" id="views" data-show="split">
+      <div class="v3d" id="v3d"><canvas id="gl3d" aria-label="3D joint. Drag to orbit, wheel to zoom, Shift-drag to pan, double-click to reset."></canvas>
+        <div class="ttl3" id="ttl3"></div>
+        <div class="glass vlegend" id="vlegend" hidden></div>
+        <div class="viewfoot" id="vfoot"></div>
+        <div class="empty3d" id="empty3d"></div>
+      </div>
+      <div class="sk" id="skAxial"><span class="ttl"></span><div class="svgbox"></div></div>
+      <div class="sk" id="skCross"><span class="ttl"></span><div class="svgbox"></div></div>
     </div>
   </div>
   <div class="viewstatus" id="viewStatus" hidden></div>
-  <div id="under"></div>
+  <div class="drawer" id="drawer" hidden>
+    <div class="head" id="plotHead" role="button" tabindex="0" aria-expanded="false"><strong>Through-wall stress</strong><span class="sub">hoop and radial, bushing bore out through the housing</span><span class="spacer"></span><span class="ghostbtn" id="plotToggle">Expand</span></div>
+    <div class="body" id="under" hidden></div>
+  </div>
 </section>
 <aside class="right" id="rightPane" aria-label="Results">
   <div id="hero"></div>
@@ -58,6 +68,7 @@
 <div class="menu" id="menu" hidden></div>
 <div class="overlay" id="overlay" hidden></div>
 <div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<script src="view.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

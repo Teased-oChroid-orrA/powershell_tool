@@ -12,16 +12,26 @@ the approved mockup: `docs/bushing-workbench-redesign.md`, `.audit/bushing-workb
   figures, stat, bars, plot, table, compare) and `field_kind`: `number|text|pick|cycle|advanced|static` plus `pick`.
 - `bridge.rs`: `Bridge` wraps `BushingSession` (not `Send`; stays on the window's main thread). `tick()` polls the
   session and returns a `snap` when the JSON changed; `handle(msg)` applies one page message (`ready`, `act`, `field`,
-  `card`, `key`, `theme`). Headless; tested in `bridge.rs`.
+  `card`, `key`, `theme`, `size`). Headless; tested in `bridge.rs`. It also sends the drawings (below).
+- `draw.rs`: JSON for the drawings. `scene_message` (3D scene: `pos`/`val` base64 f32, `tri` base64 u32, `range`, `field`,
+  `empty` when the label starts "Nothing to draw") and `sketches_message` (each `gpu_viewer::sketch::Sketch` laid out
+  with the REAL `sketch::layout` for the pane size the page reports, so the label placement tested without a window,
+  `sketch::clashes`, is the one shown).
 - `window.rs`: winit + wry, adapted from `search_host/window.rs` (protocol `bushing://`, `window.__bushing.recv`).
 - `ui/`: `index.html`, `style.css` (the mockup's CSS; colours only through variables set from `pal`), `app.js`
-  (renders snapshots, no engineering). Embedded by `ui.rs`.
+  (renders snapshots, no engineering), `view.js` (`View`: WebGL2 3D joint and SVG sketches; no engineering either).
+  Embedded by `ui.rs`.
 
 ## Protocol
 
 Program -> page: `pal`, `init {selftest}`, `snap {...Workbench, g, title, status, fix, menus, valueCard}`.
 Page -> program: `ready`, `act {g, i}`, `field {g, i, text}`, `card {index, text}`, `key {key, ctrl, shift}`,
-`theme {dark}`, `selftest {ok, lines}`.
+`theme {dark}`, `size {panes:[{w,h}|{}], charW, lineH}` (the room of each drawing and the text size; `{}` = not on
+show), `selftest {ok, lines}`.
+Drawings, program -> page: `scene {pos,val,tri,n,triangles,range,field,empty,label,keys}` (when the inputs changed the
+model), `sketch {panes:[layout|null,..], any}` (layout = `{w,h,scale,title,caption,regions[{p,fill}],strokes[{p,ink,hatch}],
+heads[{tip,dir,ink}],labels[{x,y,text,ink}]}`; sent when a sketch or its room changed), `view {name}` (a standard view the
+program asked for, lowercase `StandardView`). The snapshot carries `show` (`split|model|sketch0|sketch1`).
 
 ## Pitfalls
 
@@ -37,4 +47,9 @@ Page -> program: `ready`, `act {g, i}`, `field {g, i, text}`, `card {index, text
   its card to the wrong tab silently.
 - A disabled entry still takes the click and shows its `reason`.
 - Selftest uses a scratch case and `BushingSession::set_library_dir`: it never reads or writes the real libraries.
-- P1 draws no 3D view or sketches (P2): the centre shows the view switches and a note.
+- **The 3D view needs WebGL2.** Without it the page says so and the drawings and numbers still work. The camera maths
+  in `view.js` mirrors the native shader (yaw, then pitch, orthographic); change both together.
+- **Sketch text is laid out by the program, measured as `charW * chars`.** The page reports its font in `size`; a
+  different font on the page than the one measured makes labels overlap, which the self test checks with `getBBox`.
+- `Stroke.hatch` (in `gpu_viewer/sketch.rs`) is read by the page (hatch lines coloured by the containing region) and
+  ignored by the egui painter.
