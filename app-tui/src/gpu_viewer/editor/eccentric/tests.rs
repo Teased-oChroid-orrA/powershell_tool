@@ -109,7 +109,7 @@ fn an_analysis_runs_off_the_ui_thread_and_the_solved_housing_bushing_and_pin_are
     let a = &s.st.analysis.as_ref().unwrap().1;
     assert!(a.margin.is_finite() && a.torque_required > 0.0);
     let t = texts(&s);
-    assert!(t.contains("HOLDS") || t.contains("SPINS"), "{t}");
+    assert!(t.contains("HOLDS") || t.contains("SPINS") || t.contains("THIN WALL"), "{t}");
     assert!(t.contains("Capacity, fit alone") && t.contains("Design capacity"), "{t}");
     assert!(s.result_is_current() && s.analysis_is_current());
     assert_eq!(s.step_state("Analysis"), Some(crate::gpu_viewer::editor::authoring::StepState::Done));

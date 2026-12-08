@@ -79,7 +79,16 @@ fn the_first_tick_sends_the_whole_case_and_a_quiet_one_nothing() {
     assert_eq!(s["views"].as_array().unwrap().iter().map(|v| v["label"].as_str().unwrap()).collect::<Vec<_>>(), ["Inputs picture", "Solved model"]);
     assert_eq!(s["views"][1]["enabled"], false, "the solved model needs an analysis first");
     assert!(card(s, "eccentric-actions").is_some() && card(s, "eccentric-verdict").is_none());
-    assert!(first[1]["parts"] == true, "the picture of the inputs is coloured by part");
+    assert!(first[1]["parts"].is_boolean(), "the scene says whether it is coloured by part");
+    // The mesh is built on a thread; once it is, the picture of the inputs is coloured by part (a key the page can recolour).
+    let t = Instant::now();
+    let mut parts = first[1]["parts"] == true;
+    while !parts && t.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(50));
+        parts = b.tick().iter().any(|m| m["t"] == "scene" && m["parts"] == true);
+    }
+    assert!(parts, "the picture of the inputs is coloured by part once the mesh exists");
+    b.tick();
     assert!(b.tick().is_empty(), "nothing changed");
     b.handle(&json!({"op": "ready"}));
     assert_eq!(b.tick().iter().map(|m| m["t"].as_str().unwrap()).collect::<Vec<_>>(), ["snap", "scene", "sketch"], "a reloaded page gets everything again");
@@ -99,9 +108,9 @@ fn typing_an_offset_is_one_undoable_edit_and_a_non_number_changes_nothing() {
     let undo = button(&s2, "Undo");
     assert_eq!(undo["enabled"], true);
     click(&mut b, &s2, &undo["action"]);
-    assert_eq!(input(&snap(&mut b), "Offset e")["value"], before);
-    // "1e" is not a number: the value stays, the status says so.
     let s3 = snap(&mut b);
+    assert_eq!(input(&s3, "Offset e")["value"], before);
+    // "1e" is not a number: the value stays, the status says so.
     b.handle(&json!({"op": "field", "g": s3["g"], "i": input(&s3, "Offset e")["action"], "text": "1e"}));
     let s4 = snap(&mut b);
     assert_eq!(input(&s4, "Offset e")["value"], before);
