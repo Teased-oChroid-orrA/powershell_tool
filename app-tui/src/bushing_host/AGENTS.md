@@ -17,7 +17,7 @@ the approved mockup: `docs/bushing-workbench-redesign.md`, `.audit/bushing-workb
   `empty` when the label starts "Nothing to draw") and `sketches_message` (each `gpu_viewer::sketch::Sketch` laid out
   with the REAL `sketch::layout` for the pane size the page reports, so the label placement tested without a window,
   `sketch::clashes`, is the one shown).
-- `window.rs`: winit + wry, adapted from `search_host/window.rs` (protocol `bushing://`, `window.__bushing.recv`).
+- `window.rs`: a `Spec` + `Workbench` over `html_kit::window` (ADR-030), formerly adapted from `search_host/window.rs` (protocol `bushing://`, `window.__bushing.recv`).
 - `ui/`: `index.html`, `style.css` (the mockup's CSS; colours only through variables set from `pal`), `app.js`
   (renders snapshots, no engineering), `view.js` (`View`: WebGL2 3D joint and SVG sketches; no engineering either).
   Embedded by `ui.rs`.

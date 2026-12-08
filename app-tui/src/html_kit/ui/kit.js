@@ -38,7 +38,7 @@ const kit = {
     return !!p.dark;
   },
 
-  /** The program calls `window.__<name>.recv(message)` for everything it sends (the protocol constant `Spec::recv`). */
+  /** The program calls `window.__<name>.recv(message)` for everything it sends (`Spec::global` names it). */
   listen(name, recv) { window['__' + name] = { recv }; },
 
   /** Close a `<dialog>` from any `[data-close]` inside it. */

@@ -3,7 +3,7 @@
 `--gpu-search-html [folder]` (and `--selftest [report]`), started by the dashboard's Search tile as a process of its own
 (`EditorKind::Search.own_window()`, `Dashboard::launch`; `gpu_viewer/window/launch.rs::run_workbench` calls `run`, as for Taper;
 the tile, Shift-click and Recents pass an optional folder). Decision: `docs/adr/ADR-027-search-html-window.md` (supersedes
-ADR-026; the egui page was removed in P4); host pattern copied from `taper_host` (ADR-025). Windows uses WebView2, macOS the system WebKit; elsewhere
+ADR-026; the egui page was removed in P4); the window, runtime choice and shared page files are `html_kit` (ADR-030). Windows uses WebView2, macOS the system WebKit; elsewhere
 `run` returns an error and everything but `window.rs` still compiles and is tested.
 
 ## Map
@@ -57,7 +57,7 @@ marks}`, `snap {...document, g, status, title}`. Page -> program: `ready`, `act 
   to reset; the page sends `layout`, the bridge stores it in `display.json` (`DisplaySettings.page_layout`, the entry the
   egui page used) and `init` carries it back; the self test and unit tests do not touch the file
   (`Bridge::with_stored_layout` is window only).
-- **NumberFlow** is the one vendored copy in `taper-surface/ui/` (`ui.rs` serves `numberflow.js` and `vendor/*.mjs`).
+- **NumberFlow** is the one vendored copy in `app-tui/src/html_kit/ui/` (`ui::asset` falls back to `html_kit::assets`).
   `flow(key, text)` turns a host string (`18,402`, `41.3s`; not `1m 20s`) into a placeholder, `mountFlows` swaps in the
   persistent `<number-flow>` of that key (`numberSuffix` is the unit; printed digits are `el._data.valueAsString`),
   updates are throttled to one per 350 ms. Used for the stats strip, the Narrow "shown of total" and the match counter;
