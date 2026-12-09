@@ -115,7 +115,9 @@ function inputRow(it) {
   const flagged = it.label.startsWith('! ');
   const label = flagged ? it.label.slice(2) : it.label;
   const cls = `irow${flagged || it.tone === 'warn' ? ' flag' : ''}${it.focused ? ' editing' : ''}`;
-  const lab = `<span class="lab" title="${esc(label)}">${esc(label)}</span>`;
+  // The row's longer explanation (the program's own hint for it) is its tooltip; without one the name is.
+  const hint = snap && snap.hints && snap.hints[label];
+  const lab = `<span class="lab" title="${esc(hint ? `${label}: ${hint}` : label)}">${esc(label)}</span>`;
   if (it.action == null || it.kind === 'static') return `<div class="${cls}">${lab}<span class="val${tn(it.tone)}">${esc(it.value)}</span></div>`;
   if (it.kind === 'number' || it.kind === 'text') {
     const m = it.kind === 'number' ? /^([+-]?[\d.,]+)\s+(\S+)$/.exec(it.value) : null;

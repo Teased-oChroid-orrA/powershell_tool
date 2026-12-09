@@ -32,6 +32,11 @@ fn edit(s: &mut LugSession, t: NumberTarget, value: &str) {
     s.key(Key::Enter, Mods::default());
     assert!(!s.prompting());
 }
+/// Every card the page shows: the inputs, the results and the plots under the picture.
+fn cards(s: &LugSession) -> Vec<Card> {
+    let w = s.workbench_data();
+    [w.inputs, w.results, w.under].concat()
+}
 fn texts(cards: &[Card]) -> String {
     cards.iter().flat_map(|c| std::iter::once(c.title.clone()).chain(c.items.iter().filter_map(|i| i.plain_text()))).collect::<Vec<_>>().join("\n")
 }
@@ -57,10 +62,9 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_kernel_field() {
     assert_eq!(s.title(), "Lug Analysis | clevis lug");
     assert!(s.benches().is_empty());
     assert_eq!(s.initial_view(), Some(StandardView::Front));
-    assert_eq!(s.ribbon().into_iter().map(|t| t.title).collect::<Vec<_>>(), ["Inputs", "Results", "Report"]);
-    // One card per section of the input rows, then the result and the drawing.
-    assert_eq!(ids(&s.inspector()), ["lug-lug-geometry", "lug-material", "lug-bushing", "lug-pin", "lug-load", "lug-advanced-settings", "lug-result", "lug-drawing"]);
-    let t = texts(&s.inspector());
+    // One card per section of the input rows (the Advanced settings row ends the Load card), then the result and the drawing.
+    assert_eq!(ids(&cards(&s)), ["lug-lug-geometry", "lug-material", "lug-bushing", "lug-pin", "lug-load", "lug-verdict", "lug-drawing"]);
+    let t = texts(&cards(&s));
     assert!(t.contains("Hole Diameter D") && t.contains("Head Shape  Round (e = W/2)") && t.contains("Pin Load P"), "{t}");
     assert!(t.contains("Advanced settings  Show, ") && t.contains("Bushing  Off (pin bears on the hole)"), "{t}");
     assert_eq!(s.field_unit("von Mises stress"), "psi");
@@ -70,7 +74,7 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_kernel_field() {
     if s.current_run().is_none() {
         assert!(s.geometry_view() && !s.shows_result());
         assert_eq!(s.scene().unwrap().field_label, "part (see color key)");
-        assert!(texts(&s.inspector()).contains("coloured by part"));
+        assert!(texts(&cards(&s)).contains("coloured by part"));
         assert_eq!(s.status(), "Analysing the lug...");
     }
     wait_for_run(&mut s);
@@ -79,7 +83,7 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_kernel_field() {
     assert!(s.needs_scene(), "the answer redraws");
     assert_eq!(s.scene().unwrap().field_label, "von Mises stress");
     assert!(!s.needs_scene());
-    let cards = s.inspector();
+    let cards = cards(&s);
     for id in ["lug-contact", "lug-stress", "lug-bore", "lug-model"] {
         assert!(ids(&cards).contains(&id.to_string()), "{id} in {:?}", ids(&cards));
     }
@@ -102,7 +106,7 @@ fn a_typed_value_reaches_the_solver_and_undo_returns() {
     assert!(s.dirty() && s.title().ends_with('*') && s.needs_scene());
     // The last answer stays on show (marked stale) until the new one is in.
     assert!(s.current_run().is_none() && s.run.is_some());
-    assert!(texts(&s.inspector()).contains("the last completed analysis is shown") || texts(&s.inspector()).contains("the inputs have changed"));
+    assert!(texts(&cards(&s)).contains("the last completed analysis is shown") || texts(&cards(&s)).contains("the inputs have changed"));
     wait_for_run(&mut s);
     assert!(s.current_run().unwrap().solution.peak_hoop > before);
     // Typing the value it already has is not an edit; a non-number and an out-of-range value are refused with a reason.
@@ -122,7 +126,7 @@ fn a_typed_value_reaches_the_solver_and_undo_returns() {
     // A hole wider than the lug makes no lug: said, and nothing drawn.
     edit(&mut s, NumberTarget::HoleDia, "1.9");
     assert!(s.status().starts_with("Cannot analyse"), "{}", s.status());
-    assert!(texts(&s.inspector()).contains("Nothing to draw"));
+    assert!(texts(&cards(&s)).contains("Nothing to draw"));
     assert_eq!(s.scene().unwrap().positions.len(), 3);
     s.key(Key::Char('z'), Mods { command: true, ..Mods::default() });
     assert_eq!(s.model().hole_dia, 0.5);
@@ -142,15 +146,15 @@ fn switches_and_the_advanced_section_follow_the_model_rows() {
     // Showing the advanced rows is not an edit of the lug.
     act(&mut s, LugAct::Row(FieldRow::MeshSection));
     assert!(s.model().mesh_open && !s.dirty() && s.undo.is_empty());
-    let t = texts(&s.inspector());
+    let t = texts(&cards(&s));
     assert!(t.contains("Advanced settings  Hide") && t.contains("Mesh Size Test  Not run: click runs a brief test") && t.contains("Solver  General kernel (fea-core)"), "{t}");
-    assert!(ids(&s.inspector()).contains(&"lug-analysis".to_string()));
+    assert!(ids(&cards(&s)).contains(&"lug-analysis".to_string()));
     act(&mut s, LugAct::Row(FieldRow::ToggleHeadShape));
     assert!(!s.model().head_round);
-    assert!(texts(&s.inspector()).contains("Edge Distance e"));
+    assert!(texts(&cards(&s)).contains("Edge Distance e"));
     act(&mut s, LugAct::Row(FieldRow::ToggleBushing));
     assert!(s.model().bushing);
-    assert!(texts(&s.inspector()).contains("Bushing Material"));
+    assert!(texts(&cards(&s)).contains("Bushing Material"));
     // A preset replaces a typed element count.
     edit(&mut s, NumberTarget::ElementsAround, "40");
     assert_eq!(s.model().elements_around, Some(40));
@@ -202,7 +206,7 @@ fn the_legacy_solver_gives_no_field_so_the_picture_stays_the_parts() {
     assert!(s.current_run().unwrap().field.is_none());
     assert!(!s.shows_result() && s.geometry_view());
     assert_eq!(s.scene().unwrap().field_label, "part (see color key)");
-    assert!(texts(&s.inspector()).contains("the legacy solver gives no nodal field"));
+    assert!(texts(&cards(&s)).contains("the legacy solver gives no nodal field"));
 }
 
 #[test]

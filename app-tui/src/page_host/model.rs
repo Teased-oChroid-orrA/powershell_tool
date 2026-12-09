@@ -8,12 +8,14 @@ use crate::gpu_viewer::editor::authoring::Card;
 use crate::gpu_viewer::controller::UiAction;
 use crate::gpu_viewer::editor::bushing::BushingAct;
 use crate::gpu_viewer::editor::eccentric::EccentricAct;
+use crate::gpu_viewer::editor::lug::LugAct;
 use crate::gpu_viewer::editor::session::EditorAction;
 use crate::gpu_viewer::menu::{Item, Menu};
 use crate::gpu_viewer::page::{Cell, DockTable};
 use crate::gpu_viewer::ui::*;
 use crate::toolboxes::bushing::model::{FieldRow, NumberTarget};
 use crate::toolboxes::eccentric_bushing::model::FieldRow as EccentricRow;
+use crate::toolboxes::lug_analysis::model::FieldRow as LugRow;
 use crate::search_host::model::{dock_item as shared_dock_item, entries, entry, opt, tone, Actions};
 use serde_json::{json, Value};
 
@@ -63,6 +65,12 @@ fn field_kind(action: &Option<UiAction>) -> (&'static str, bool) {
             BushingAct::Row(FieldRow::AdvancedSection) => ("advanced", false),
             _ => ("cycle", false),
         },
+        Some(UiAction::Editor(EditorAction::Lug(LugAct::Row(row)))) => match row {
+            LugRow::Number(_) => ("number", false),
+            LugRow::OpenMaterialPicker | LugRow::OpenBushingMaterialPicker | LugRow::OpenPinStrengthPicker => ("pick", false),
+            LugRow::MeshSection => ("advanced", false),
+            _ => ("cycle", false),
+        },
         Some(_) => ("cycle", false),
     }
 }
@@ -73,7 +81,7 @@ fn field_kind(action: &Option<UiAction>) -> (&'static str, bool) {
 pub fn typing(action: UiAction) -> Option<EditorAction> {
     match action {
         UiAction::Editor(EditorAction::Bushing(BushingAct::Row(FieldRow::Number(t)))) => Some(EditorAction::Bushing(BushingAct::TypeValue(t))),
-        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_))) => Some(a),
+        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Lug(_))) => Some(a),
         _ => None,
     }
 }
@@ -166,6 +174,8 @@ pub struct Parts<'a> {
     pub status: String,
     pub title: String,
     pub fix: Option<(String, crate::gpu_viewer::controller::UiAction)>,
+    /// The tooltip of an input row, by its label.
+    pub hints: &'a [(String, String)],
 }
 
 pub fn snapshot(p: &Parts, a: &mut Actions) -> Value {
@@ -188,5 +198,6 @@ pub fn snapshot(p: &Parts, a: &mut Actions) -> Value {
         "viewStatus": w.view_status.as_ref().map(|(t, k)| json!({"text": t, "tone": tone(*k)})),
         "dialog": w.dialog.as_ref().map(|d| dialog(a, d)),
         "valueCard": p.value_card.map(|c| value_card(a, c)),
+        "hints": p.hints.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
     })
 }

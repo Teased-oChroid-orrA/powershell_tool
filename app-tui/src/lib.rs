@@ -14,6 +14,7 @@ pub mod debug_log;
 pub mod format;
 pub mod html_kit;
 pub mod library;
+pub mod lug_host;
 pub mod modal;
 pub mod mouse;
 pub mod nav;

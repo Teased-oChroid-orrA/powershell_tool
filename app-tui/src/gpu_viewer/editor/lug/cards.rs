@@ -1,5 +1,5 @@
-//! What the Lug Analysis workbench shows: the inspector's cards, the tree, the ribbon and the menus. Plain data built from
-//! the model and the last run; the window draws it. Row labels, values and hints are the model's
+//! What the Lug Analysis workbench shows: the input cards, the result cards, the three panes of the HTML window and the
+//! menus. Plain data built from the model and the last run. Row labels, values and hints are the model's
 //! (`model::{row_label, display_value, field_hint}`, `LugUiModel::validation_hint`); every number comes from `lug-solver`
 //! through `model::run` (`LugRun`: solution, checks, collapse, bushing, pin bending, comparison, notes).
 use super::super::authoring::slug;
@@ -11,7 +11,7 @@ use crate::gpu_viewer::{
         session::{EditorAction, Tone},
     },
     menu::{Entry, Item, Menu},
-    ui::{DockItem, RibbonTab, TreeNode},
+    ui::{Bar, DockItem, Look, Mark, Plot, Series, Workbench, WorkbenchView},
 };
 use crate::theme::fmt_margin;
 use crate::toolboxes::lug_analysis::model::{self, Check, Comparison, FieldRow, LugRun, SolverChoice, Status};
@@ -55,26 +55,43 @@ fn diff(a: f64, b: f64) -> String {
     }
 }
 
-/// The one-line answer above the checks: one fails, some need a look, or every check is met; and the lowest margin.
-fn verdict(checks: &[Check]) -> (String, bool) {
+/// The one-word answer over the checks (FAIL, REVIEW, PASS), what it rests on, the lowest margin as a phrase, and
+/// whether every check is met.
+struct Verdict {
+    word: &'static str,
+    because: String,
+    lowest: String,
+    pass: bool,
+}
+impl Verdict {
+    /// The answer in one line (the status bar): "PASS: every check is met; lowest MS +0.12 (Ultimate)".
+    fn line(&self) -> String {
+        format!("{}: {}{}", self.word, self.because, self.lowest)
+    }
+    /// What goes under the headline: the reason and the lowest margin.
+    fn detail(&self) -> String {
+        format!("{}{}", self.because, self.lowest)
+    }
+}
+fn verdict(checks: &[Check]) -> Verdict {
     let failing: Vec<&Check> = checks.iter().filter(|c| c.status == Status::Fail).collect();
     let warning = checks.iter().filter(|c| c.status == Status::Warn).count();
     let lowest = checks.iter().filter_map(|c| c.margin.map(|m| (m, c.name))).min_by(|a, b| a.0.total_cmp(&b.0));
-    let text = if let Some(first) = failing.first() {
-        format!("FAIL: {} check{} not met, first {}", failing.len(), if failing.len() == 1 { "" } else { "s" }, first.name)
+    let (word, because) = if let Some(first) = failing.first() {
+        ("FAIL", format!("{} check{} not met, first {}", failing.len(), if failing.len() == 1 { "" } else { "s" }, first.name))
     } else if warning > 0 {
-        format!("REVIEW: {warning} check{} with a warning", if warning == 1 { "" } else { "s" })
+        ("REVIEW", format!("{warning} check{} with a warning", if warning == 1 { "" } else { "s" }))
     } else {
-        "PASS: every check is met".into()
+        ("PASS", "every check is met".into())
     };
-    let margin = lowest.map_or(String::new(), |(m, name)| format!("; lowest MS {} ({name})", fmt_margin(m)));
-    (format!("{text}{margin}"), failing.is_empty() && warning == 0)
+    let lowest = lowest.map_or(String::new(), |(m, name)| format!("; lowest MS {} ({name})", fmt_margin(m)));
+    Verdict { word, because, lowest, pass: failing.is_empty() && warning == 0 }
 }
 
 impl LugSession {
     /// The analysis of the inputs shown is in and every check is met.
     pub(super) fn all_pass(&self) -> bool {
-        self.current_run().is_some_and(|r| verdict(&r.checks).1)
+        self.current_run().is_some_and(|r| verdict(&r.checks).pass)
     }
 
     /// One line for the status bar: the verdict and lowest margin, or why there is none yet.
@@ -83,23 +100,13 @@ impl LugSession {
             return format!("Cannot analyse: {e}.");
         }
         match self.current_run() {
-            Some(run) => format!("{}.", verdict(&run.checks).0),
+            Some(run) => format!("{}.", verdict(&run.checks).line()),
             None if self.running() => "Analysing the lug...".into(),
             None => "Waiting for the analysis.".into(),
         }
     }
 
-    // ------------------------------------------------------------------ inspector
-
-    pub(super) fn inspector_cards(&self) -> Vec<Card> {
-        let mut cards = self.input_cards();
-        cards.push(self.result_card());
-        if let Some(run) = &self.run {
-            cards.extend(result_cards(run));
-        }
-        cards.push(self.drawing_card());
-        cards
-    }
+    // ------------------------------------------------------------------ inputs
 
     /// The window's text for an input row: the form's, with the mesh test's progress and the section's state.
     fn row_value(&self, row: FieldRow) -> String {
@@ -110,38 +117,25 @@ impl LugSession {
         }
     }
 
-    /// One card per section of the input rows (`field_rows`), in the form's own order; the Advanced settings row
-    /// starts its own card and its sections follow it.
-    fn input_cards(&self) -> Vec<Card> {
+    /// The hover text of every input row on show: the model's own hint for it (what the value means, what Enter does).
+    pub(super) fn input_hints(&self) -> Vec<(String, String)> {
+        model::field_rows(&self.model).into_iter().filter(|r| !matches!(r, FieldRow::Header(_))).map(|r| (model::row_label(r).to_string(), model::field_hint(r).to_string())).filter(|(_, h)| !h.is_empty()).collect()
+    }
+
+    /// One card per section of the input rows (`field_rows`), in the form's own order; the Advanced settings row is the
+    /// last row of the section before it and its sections follow it.
+    pub(super) fn input_cards(&self) -> Vec<Card> {
         let mut sections: Vec<(String, Vec<DockItem>)> = Vec::new();
         for row in model::field_rows(&self.model) {
-            match row {
-                FieldRow::Header(h) => {
-                    sections.push((h.to_string(), Vec::new()));
-                    continue;
-                }
-                FieldRow::MeshSection => sections.push((model::row_label(row).to_string(), Vec::new())),
-                _ => {}
+            if let FieldRow::Header(h) = row {
+                sections.push((h.to_string(), Vec::new()));
+                continue;
             }
-            let editing = self.prompt.as_ref().filter(|p| p.row == row);
-            let text = editing.map_or_else(|| self.row_value(row), |p| format!("{}_", p.text));
-            // The window draws a Warn value as an edit box: only the row being typed is one.
-            let tone = if editing.is_some() { Tone::Warn } else { Tone::Normal };
-            // A catalog name is too long for the value column: it reads on its own line under the row.
-            let picker = matches!(row, FieldRow::OpenMaterialPicker | FieldRow::OpenBushingMaterialPicker | FieldRow::OpenPinStrengthPicker);
-            let shown = if picker { "Browse".to_string() } else { text.clone() };
-            let mut items = vec![DockItem::field(model::row_label(row), shown, tone, Some(act(LugAct::Row(row))), editing.is_some())];
-            if picker {
-                items.push(line(text, Tone::Normal));
-            }
+            let mut items = vec![DockItem::field(model::row_label(row), self.row_value(row), Tone::Normal, Some(act(LugAct::Row(row))), false)];
             if let FieldRow::Number(t) = row {
                 if let Some(why) = self.model.validation_hint(t) {
                     items.push(line(format!("{} {why}.", t.label()), Tone::Warn));
                 }
-            }
-            if editing.is_some() {
-                items.push(line(model::field_hint(row), Tone::Dim));
-                items.push(line("Type a value, Enter applies, Esc cancels.", Tone::Dim));
             }
             match sections.last_mut() {
                 Some(s) => s.1.extend(items),
@@ -152,43 +146,139 @@ impl LugSession {
             .into_iter()
             .map(|(title, items)| {
                 let title = if title.is_empty() { "Inputs".to_string() } else { title };
-                Card::new(format!("lug-{}", slug(&title)), title, Relevance::Primary, items).for_steps(&["Inputs"])
+                Card::new(format!("lug-{}", slug(&title)), title, Relevance::Primary, items)
             })
             .collect()
     }
 
-    /// The verdict and every check, or why there is none yet: shown at every step.
-    fn result_card(&self) -> Card {
+    // ------------------------------------------------------------------ results
+
+    /// The verdict and every check, or why there is none yet.
+    fn verdict_card(&self) -> Card {
         let mut items = Vec::new();
         if let Some(e) = self.error() {
             items.push(line(format!("Cannot analyse: {e}."), Tone::Warn));
         }
+        let mut tag = "";
         match (&self.run, self.current_run().is_some()) {
             (None, _) if self.running() => items.push(line("Analysing the lug...", Tone::Dim)),
             (None, _) => items.push(line(if self.error().is_some() { "Every result needs inputs the solver accepts." } else { "Starts a moment after the inputs stop changing." }, Tone::Dim)),
             (Some(run), current) => {
+                tag = if current { "current" } else { "stale" };
                 if !current {
                     items.push(line(if self.running() { "Analysing the new inputs; the last completed analysis is shown." } else { "Showing the last completed analysis; the inputs have changed." }, Tone::Dim));
                 }
-                let (text, pass) = verdict(&run.checks);
-                items.push(line(text, ok_tone(pass)));
+                let v = verdict(&run.checks);
+                items.insert(0, DockItem::Verdict { headline: v.word.into(), detail: v.detail(), tone: ok_tone(v.pass), actions: Vec::new() });
+                // The margins on one scale (zero marked): a long bar is a comfortable one, so a margin past +2 is drawn as +2.
+                let rows: Vec<Bar> = run
+                    .checks
+                    .iter()
+                    .filter_map(|c| c.margin.filter(|m| m.is_finite()).map(|m| (c, m)))
+                    .map(|(c, m)| Bar { label: c.name.into(), value: m, text: format!("MS {}", fmt_margin(m)), tone: tone(c.status), tag: String::new(), action: None })
+                    .collect();
+                if !rows.is_empty() {
+                    let lo = rows.iter().map(|r| r.value).fold(-0.5_f64, f64::min);
+                    items.push(DockItem::Bars { rows, lo, hi: 2.0 });
+                }
                 for c in &run.checks {
                     let ms = c.margin.map_or("-".to_string(), |m| format!("MS {}", fmt_margin(m)));
-                    items.push(DockItem::field(c.name, ms, tone(c.status), None, false));
-                    if !c.detail.is_empty() {
-                        items.push(line(c.detail.clone(), Tone::Dim));
-                    }
+                    items.push(DockItem::Stat { label: c.name.into(), value: ms, note: match c.status { Status::Pass => "pass", Status::Warn => "warning", Status::Fail => "fail", Status::Info => "" }.into(), note_tone: tone(c.status), detail: c.detail.clone(), action: None });
                 }
             }
         }
-        Card::new("lug-result", "Result", Relevance::Primary, items)
+        Card::new("lug-verdict", "Result", Relevance::Primary, items).tag(tag)
+    }
+
+    /// The three panes of the HTML window: the inputs, the picture and the results.
+    pub(super) fn workbench_data(&self) -> Workbench {
+        let mut chips = vec![("in \u{b7} lbf \u{b7} psi".to_string(), Tone::Normal)];
+        match (&self.run, self.current_run()) {
+            (Some(run), Some(_)) => {
+                let v = verdict(&run.checks);
+                chips.push((v.word.to_string(), ok_tone(v.pass)));
+            }
+            (Some(run), None) => chips.push((format!("{} \u{b7} stale", verdict(&run.checks).word), Tone::Dim)),
+            (None, _) => {}
+        }
+        if self.running() {
+            chips.push(("analysing".to_string(), Tone::Dim));
+        }
+        let never = |what: &str| Err(format!("nothing to {what}"));
+        let (picture, plots) = match &self.run {
+            Some(run) => (self.picture_title(), run_plots(run)),
+            None => (self.picture_title(), Vec::new()),
+        };
+        let (text, tone) = match (self.error(), self.current_run()) {
+            (Some(e), _) => (format!("Cannot analyse: {e}."), Tone::Warn),
+            (None, Some(run)) => {
+                let v = verdict(&run.checks);
+                (v.line(), ok_tone(v.pass))
+            }
+            (None, None) if self.running() => ("Analysing the lug...".to_string(), Tone::Dim),
+            (None, None) => ("Waiting for the analysis.".to_string(), Tone::Dim),
+        };
+        Workbench {
+            chips,
+            actions: vec![
+                entry("Undo", "Ctrl/Cmd+Z", LugAct::Undo).when(if self.undo.is_empty() { never("undo") } else { Ok(()) }),
+                entry("Redo", "Ctrl/Cmd+Shift+Z", LugAct::Redo).when(if self.redo.is_empty() { never("redo") } else { Ok(()) }),
+                entry("Save", "Ctrl/Cmd+S", LugAct::Save),
+                self.export_entry(),
+            ],
+            inputs: self.input_cards(),
+            inputs_note: "US customary inputs only (in, lbf, psi, deg F). The analysis follows every edit a moment after the inputs stop changing.".into(),
+            views: Vec::new(),
+            show: WorkbenchView::Model,
+            fields: Vec::new(),
+            switches: Vec::new(),
+            view_note: "View only \u{b7} the inputs drive the picture".into(),
+            model_title: picture,
+            model_hint: "Drag to orbit \u{b7} wheel to zoom \u{b7} the lug is flat: the front view looks straight at it".into(),
+            hero: None,
+            sketches: Vec::new(),
+            results: self.result_cards(),
+            dialog: None,
+            look: Look::BoxedTwoRow,
+            under: plots,
+            view_status: Some((text, tone)),
+        }
+    }
+
+    /// The title over the picture: what it shows.
+    fn picture_title(&self) -> String {
+        if self.model.input().is_err() {
+            "nothing to draw".into()
+        } else if self.shows_result() {
+            "FE mesh, contoured by the kernel's nodal field".into()
+        } else if self.current_run().is_some() {
+            "FE mesh by part (the legacy solver gives no nodal field)".into()
+        } else if self.error().is_some() {
+            "FE mesh by part (the analysis failed)".into()
+        } else {
+            "FE mesh by part while the analysis runs".into()
+        }
+    }
+
+    /// Export report: enabled only while there is an analysis of the inputs shown.
+    fn export_entry(&self) -> Entry {
+        entry("Export report", "", LugAct::Export).when(if self.current_run().is_some() { Ok(()) } else { Err("the analysis of these inputs has not finished".into()) })
+    }
+
+    pub(super) fn result_cards(&self) -> Vec<Card> {
+        let mut cards = vec![self.verdict_card()];
+        if let Some(run) = &self.run {
+            cards.extend(run_cards(run));
+        }
+        cards.push(self.drawing_card());
+        cards
     }
 
     fn drawing_card(&self) -> Card {
         let text = if self.model.input().is_err() {
             return Card::new("lug-drawing", "Drawing", Relevance::Info, vec![line("Nothing to draw: the inputs make no lug.", Tone::Warn)]);
         } else if self.shows_result() {
-            "The lug on its finite-element mesh, contoured by the kernel's nodal field (a half model is mirrored about the lug axis). Click the legend's title for the next field.".to_string()
+            "The lug on its finite-element mesh, contoured by the kernel's nodal field (a half model is mirrored about the lug axis). Colour by chooses the field.".to_string()
         } else if self.current_run().is_some() {
             "The mesh coloured by part: the legacy solver gives no nodal field to contour.".to_string()
         } else if self.error().is_some() {
@@ -203,71 +293,37 @@ impl LugSession {
         Card::new("lug-drawing", "Drawing", Relevance::Info, items)
     }
 
-    // ------------------------------------------------------------------ tree
-
-    pub(super) fn tree_nodes(&self) -> Vec<TreeNode> {
-        let step = |s: &'static str| act(LugAct::Step(s));
-        let mut out = vec![TreeNode::new(1, 0, 'L', format!("Lug: {}", self.name)).on_click(step("Inputs"))];
-        out.push(TreeNode::new(2, 1, '+', "Inputs").folder().selected(self.step == "Inputs").on_click(step("Inputs")));
-        for (k, r) in model::field_rows(&self.model).into_iter().enumerate() {
-            if let FieldRow::Header(h) = r {
-                out.push(TreeNode::new(10 + k as u32, 2, '#', h).on_click(step("Inputs")));
-            }
-        }
-        let run = self.current_run();
-        let state = match run {
-            Some(_) if self.all_pass() => "pass",
-            Some(_) => "review",
-            None => "pending",
-        };
-        out.push(TreeNode::new(3, 1, '+', format!("Results ({state})")).folder().tone(ok_tone(self.all_pass())).selected(self.step == "Results").on_click(step("Results")));
-        for (k, c) in run.iter().flat_map(|r| &r.checks).enumerate() {
-            let ok = c.status != Status::Fail && c.status != Status::Warn;
-            let ms = c.margin.map_or(String::new(), |m| format!(" MS {}", fmt_margin(m)));
-            out.push(TreeNode::new(200 + k as u32, 2, if ok { '^' } else { '!' }, format!("{}{ms}", c.name)).tone(tone(c.status)).on_click(step("Results")));
-        }
-        out.push(TreeNode::new(4, 1, 'R', "Report").selected(self.step == "Report").on_click(step("Report")));
-        out
-    }
-
-    // ------------------------------------------------------------------ ribbon and menus
-
-    pub(super) fn ribbon_tabs(&self) -> Vec<RibbonTab> {
-        let never = |what: &str| Err(format!("nothing to {what}"));
-        let edit = vec![
-            entry("Undo", "Ctrl/Cmd+Z", LugAct::Undo).when(if self.undo.is_empty() { never("undo") } else { Ok(()) }),
-            entry("Redo", "Ctrl/Cmd+Shift+Z", LugAct::Redo).when(if self.redo.is_empty() { never("redo") } else { Ok(()) }),
-            entry("Save", "Ctrl/Cmd+S", LugAct::Save),
-        ];
-        let lug = vec![
-            entry("Lug material", "", LugAct::Row(FieldRow::OpenMaterialPicker)),
-            entry("Head shape", "", LugAct::Row(FieldRow::ToggleHeadShape)),
-            entry("Bushing", "", LugAct::Row(FieldRow::ToggleBushing)),
-        ];
-        let analysis = vec![entry("Solver", "", LugAct::Row(FieldRow::ToggleSolver)), entry("Plastic limit load", "", LugAct::Row(FieldRow::TogglePlastic)), entry("Mesh size test", "", LugAct::Row(FieldRow::MeshAdvice))];
-        let export = || entry("Export report", "", LugAct::Export).when(if self.current_run().is_some() { Ok(()) } else { Err("the analysis of these inputs has not finished".into()) });
-        vec![
-            RibbonTab::new("Inputs").group("Lug", lug).group("Analysis", analysis).group("Edit", edit),
-            RibbonTab::new("Results").group("Results", vec![export()]),
-            RibbonTab::new("Report").group("Report", vec![export(), entry("Save", "Ctrl/Cmd+S", LugAct::Save)]),
-        ]
-    }
+    // ------------------------------------------------------------------ menus
 
     pub(super) fn menu_bar(&self) -> Vec<Menu> {
-        let tabs = self.ribbon_tabs();
-        let all = |tab: &str| tabs.iter().find(|t| t.title == tab).map(|t| t.groups.iter().flat_map(|g| g.buttons.clone()).collect::<Vec<_>>()).unwrap_or_default();
-        let pick = |tab: &str, labels: &[&str]| all(tab).into_iter().filter(|e| labels.contains(&e.label.as_str())).map(Item::Entry).collect::<Vec<_>>();
+        let never = |what: &str| Err(format!("nothing to {what}"));
+        let item = |label: &str, a: LugAct| Item::Entry(entry(label, "", a));
         vec![
-            Menu { title: "File".into(), items: pick("Report", &["Save", "Export report"]) },
-            Menu { title: "Edit".into(), items: pick("Inputs", &["Undo", "Redo"]) },
-            Menu { title: "Tools".into(), items: pick("Inputs", &["Lug material", "Head shape", "Bushing", "Solver", "Plastic limit load", "Mesh size test"]) },
+            Menu { title: "File".into(), items: vec![Item::Entry(entry("Save", "Ctrl/Cmd+S", LugAct::Save)), Item::Entry(self.export_entry())] },
+            Menu {
+                title: "Edit".into(),
+                items: vec![
+                    Item::Entry(entry("Undo", "Ctrl/Cmd+Z", LugAct::Undo).when(if self.undo.is_empty() { never("undo") } else { Ok(()) })),
+                    Item::Entry(entry("Redo", "Ctrl/Cmd+Shift+Z", LugAct::Redo).when(if self.redo.is_empty() { never("redo") } else { Ok(()) })),
+                ],
+            },
+            Menu {
+                title: "Tools".into(),
+                items: vec![
+                    item("Lug material", LugAct::Row(FieldRow::OpenMaterialPicker)),
+                    item("Head shape", LugAct::Row(FieldRow::ToggleHeadShape)),
+                    item("Bushing", LugAct::Row(FieldRow::ToggleBushing)),
+                    item("Solver", LugAct::Row(FieldRow::ToggleSolver)),
+                    item("Plastic limit load", LugAct::Row(FieldRow::TogglePlastic)),
+                    item("Mesh size test", LugAct::Row(FieldRow::MeshAdvice)),
+                ],
+            },
         ]
     }
 }
 
-/// Every result section the terminal shows, one card each, only those the run has.
-fn result_cards(run: &LugRun) -> Vec<Card> {
-    let results = |c: Card| c.for_steps(&["Results", "Report"]);
+/// Every result section, one card each, only those the run has.
+fn run_cards(run: &LugRun) -> Vec<Card> {
     let (s, i) = (&run.solution, &run.input);
     let mut cards = Vec::new();
 
@@ -285,9 +341,9 @@ fn result_cards(run: &LugRun) -> Vec<Card> {
     } else {
         contact.push(line("The pin is not touching the bore (clearance).", Tone::Dim));
     }
-    cards.push(results(Card::new("lug-contact", "Contact", Relevance::Primary, contact)));
+    cards.push(Card::new("lug-contact", "Contact", Relevance::Primary, contact));
 
-    cards.push(results(Card::new(
+    cards.push(Card::new(
         "lug-stress",
         "Stress (elastic FE)",
         Relevance::Primary,
@@ -297,7 +353,7 @@ fn result_cards(run: &LugRun) -> Vec<Card> {
             value("Net section", ksi(s.net_section_stress)),
             value("Kt (net)", format!("{:.2}", s.kt_net)),
         ],
-    )));
+    ));
 
     if let Some(l) = &run.limit {
         let mut items = vec![
@@ -309,7 +365,7 @@ fn result_cards(run: &LugRun) -> Vec<Card> {
             items.push(value("Applied / collapse", format!("{:.0} %", 100.0 * i.case.load_lbf / l.limit_load_lbf)));
             items.push(value("Plastic zone", format!("{:.0} % of the lug at collapse", 100.0 * zone)));
         }
-        cards.push(results(Card::new("lug-ultimate", "Ultimate (plastic collapse)", Relevance::Primary, items)));
+        cards.push(Card::new("lug-ultimate", "Ultimate (plastic collapse)", Relevance::Primary, items));
     }
     if let (Some(f), Some(e)) = (&run.finite, i.ductility) {
         let mut items = vec![value("Collapse load", format!("{:.0} lbf{}", f.collapse_lbf, if f.strain_limited || f.peak_reached { "" } else { " (lower bound)" })), value("Failure strain", format!("{e:.2}"))];
@@ -321,10 +377,10 @@ fn result_cards(run: &LugRun) -> Vec<Card> {
             items.push(value("Travel at collapse", format!("{:.4} in", f.curve.last().map_or(0.0, |c| c.travel))));
         }
         items.push(value("Run", format!("{} steps, {:.1} s", f.curve.len(), f.elapsed_ms / 1e3)));
-        cards.push(results(Card::new("lug-finite", "Ultimate (finite strain)", Relevance::Primary, items)));
+        cards.push(Card::new("lug-finite", "Ultimate (finite strain)", Relevance::Primary, items));
     }
     if let (Some(b), Some(bi)) = (&s.bushing, &i.bushing) {
-        cards.push(results(Card::new(
+        cards.push(Card::new(
             "lug-bushing",
             "Bushing and fit",
             Relevance::Primary,
@@ -337,10 +393,10 @@ fn result_cards(run: &LugRun) -> Vec<Card> {
                 value("Bushing von Mises", ksi(b.peak_von_mises)),
                 value("Bearing P/(ID t)", ksi(b.bearing_stress)),
             ],
-        )));
+        ));
     }
     if let Some((t, hoop)) = &run.thickness {
-        cards.push(results(Card::new(
+        cards.push(Card::new(
             "lug-pin-bending",
             "Pin bending",
             Relevance::Primary,
@@ -351,19 +407,19 @@ fn result_cards(run: &LugRun) -> Vec<Card> {
                 value("Pin shear", ksi(t.pin_shear_stress)),
                 value("Hoop, worst slice", ksi(*hoop)),
             ],
-        )));
+        ));
     }
     if let Some(c) = &run.comparison {
-        cards.push(results(comparison_card(run, c)));
+        cards.push(comparison_card(run, c));
     }
     if !run.notes.is_empty() {
-        cards.push(results(Card::new("lug-notes", "Notes", Relevance::Primary, run.notes.iter().map(|n| line(n.clone(), Tone::Warn)).collect())));
+        cards.push(Card::new("lug-notes", "Notes", Relevance::Primary, run.notes.iter().map(|n| line(n.clone(), Tone::Warn)).collect()));
     }
-    cards.push(Card::new("lug-bore", "Bore profile", Relevance::Context, bore_rows(run)).for_steps(&["Results"]));
+    cards.push(Card::new("lug-bore", "Bore profile (table)", Relevance::Context, bore_rows(run)).folded());
     if let Some(l) = &run.limit {
         let mut items = vec![line("Pin travel from its force-free position: load and plastic fraction.", Tone::Dim)];
         items.extend(l.curve.iter().map(|c| value(format!("{:.4} in", c.travel), format!("{:.0} lbf, {:.0} % plastic", c.load_lbf, 100.0 * c.plastic_fraction))));
-        cards.push(Card::new("lug-collapse-curve", "Load-travel curve", Relevance::Context, items).for_steps(&["Results"]));
+        cards.push(Card::new("lug-collapse-curve", "Load-travel curve (table)", Relevance::Context, items).folded());
     }
     cards.push(model_card(run));
     cards
@@ -391,9 +447,19 @@ fn comparison_card(run: &LugRun, c: &Comparison) -> Card {
     Card::new("lug-comparison", "Solver comparison", Relevance::Primary, items)
 }
 
-/// Bore angles every 15 degrees: contact pressure, friction and hoop stress (and the fit pressure with a bushing), read
-/// from the nearest bore and contact points; a half model's other side is its mirror image.
-fn bore_rows(run: &LugRun) -> Vec<DockItem> {
+/// One bore angle of the profile, ksi: contact pressure, friction (shear) and hoop stress on the pin-bearing surface, and
+/// the bushing-to-lug fit pressure with a bushing.
+struct BorePoint {
+    angle: f64,
+    pressure: f64,
+    shear: f64,
+    hoop: f64,
+    fit: Option<f64>,
+}
+
+/// Bore angles every 15 degrees, read from the nearest bore and contact points; a half model's other side is its mirror
+/// image.
+fn bore_points(run: &LugRun) -> Vec<BorePoint> {
     let s = &run.solution;
     let symmetric = run.input.case.is_axial();
     let fold = |a: f64| {
@@ -408,10 +474,7 @@ fn bore_rows(run: &LugRun) -> Vec<DockItem> {
         let d = (a - b).rem_euclid(360.0);
         d.min(360.0 - d)
     };
-    let mut items = vec![line(
-        if s.bushing.is_some() { "Pressure / friction / hoop on the pin-bearing surface (the bushing's bore), then the bushing-to-lug fit pressure, ksi." } else { "Pressure / friction / hoop stress on the bore surface, ksi; the angle is about the hole centre." },
-        Tone::Dim,
-    )];
+    let mut points = Vec::new();
     for k in 0..24 {
         let ang = k as f64 * 15.0;
         let want = fold(ang);
@@ -419,13 +482,53 @@ fn bore_rows(run: &LugRun) -> Vec<DockItem> {
         let cp = s.contact.iter().min_by(|a, b| apart(a.angle_deg, want).total_cmp(&apart(b.angle_deg, want)));
         let (Some(bore), Some(cp)) = (bore, cp) else { continue };
         let shear = if symmetric && ang > 180.0 { -cp.shear } else { cp.shear };
-        let fit = s.bushing.as_ref().map_or(String::new(), |b| {
-            let p = b.interface.iter().min_by(|x, y| apart(x.angle_deg, want).total_cmp(&apart(y.angle_deg, want))).map_or(0.0, |p| p.pressure);
-            format!(", fit {:.1}", p / 1000.0)
-        });
-        items.push(value(format!("{ang:.0} deg"), format!("{:.1} / {:.1} / {:.1}{fit}", cp.pressure / 1000.0, shear / 1000.0, bore.hoop / 1000.0)));
+        let fit = s.bushing.as_ref().map(|b| b.interface.iter().min_by(|x, y| apart(x.angle_deg, want).total_cmp(&apart(y.angle_deg, want))).map_or(0.0, |p| p.pressure) / 1000.0);
+        points.push(BorePoint { angle: ang, pressure: cp.pressure / 1000.0, shear: shear / 1000.0, hoop: bore.hoop / 1000.0, fit });
+    }
+    points
+}
+
+/// The bore profile as table rows.
+fn bore_rows(run: &LugRun) -> Vec<DockItem> {
+    let mut items = vec![line(
+        if run.solution.bushing.is_some() { "Pressure / friction / hoop on the pin-bearing surface (the bushing's bore), then the bushing-to-lug fit pressure, ksi." } else { "Pressure / friction / hoop stress on the bore surface, ksi; the angle is about the hole centre." },
+        Tone::Dim,
+    )];
+    for p in bore_points(run) {
+        let fit = p.fit.map_or(String::new(), |f| format!(", fit {f:.1}"));
+        items.push(value(format!("{:.0} deg", p.angle), format!("{:.1} / {:.1} / {:.1}{fit}", p.pressure, p.shear, p.hoop)));
     }
     items
+}
+
+/// The two plots under the picture: the bore profile (every 15 degrees) and the load against the pin's travel to collapse.
+fn run_plots(run: &LugRun) -> Vec<Card> {
+    let mut cards = Vec::new();
+    let points = bore_points(run);
+    if !points.is_empty() {
+        let series = |label: &str, color: u8, f: &dyn Fn(&BorePoint) -> Option<f64>| Series { label: label.into(), points: points.iter().filter_map(|p| f(p).map(|v| [p.angle, v])).collect(), color, dashed: false };
+        let mut list = vec![series("contact pressure", 0, &|p| Some(p.pressure)), series("friction", 2, &|p| Some(p.shear)), series("hoop stress", 1, &|p| Some(p.hoop))];
+        if points.iter().any(|p| p.fit.is_some()) {
+            list.push(series("bushing fit pressure", 3, &|p| p.fit));
+        }
+        let peak = points.iter().max_by(|a, b| a.hoop.total_cmp(&b.hoop)).map(|p| Mark { at: [p.angle, p.hoop], text: format!("{:.1} ksi", p.hoop), color: 1 });
+        let plot = Plot { x_label: "angle about the hole centre (deg)".into(), y_label: "ksi".into(), series: list, bands: Vec::new(), marks: peak.into_iter().collect() };
+        cards.push(Card::new("lug-bore-plot", "Bore profile", Relevance::Context, vec![line("Pressure, friction and hoop stress on the bore surface every 15 degrees; a half model's other side is its mirror image.", Tone::Dim), DockItem::Plot(plot)]));
+    }
+    if let Some(l) = &run.limit {
+        if l.curve.len() > 1 {
+            let curve: Vec<[f64; 2]> = l.curve.iter().map(|c| [c.travel, c.load_lbf]).collect();
+            let reach = curve.iter().map(|p| p[0]).fold(0.0, f64::max);
+            let mut series = vec![Series { label: "load".into(), points: curve, color: 0, dashed: false }];
+            if run.input.case.load_lbf > 0.0 {
+                series.push(Series { label: "applied load".into(), points: vec![[0.0, run.input.case.load_lbf], [reach, run.input.case.load_lbf]], color: 1, dashed: true });
+            }
+            let peak = Mark { at: [l.curve.iter().max_by(|a, b| a.load_lbf.total_cmp(&b.load_lbf)).map_or(0.0, |c| c.travel), l.limit_load_lbf], text: format!("{:.0} lbf", l.limit_load_lbf), color: 0 };
+            let plot = Plot { x_label: "pin travel (in)".into(), y_label: "load (lbf)".into(), series, bands: Vec::new(), marks: vec![peak] };
+            cards.push(Card::new("lug-collapse-plot", "Load against pin travel", Relevance::Context, vec![line("The pin driven from its force-free position until the load peaks (plastic collapse).", Tone::Dim), DockItem::Plot(plot)]));
+        }
+    }
+    cards
 }
 
 /// What was solved and how: the solver, the mesh, the iterations and the time.
@@ -448,5 +551,4 @@ fn model_card(run: &LugRun) -> Card {
             value("Time", format!("{:.0} ms ({}{collapse})", run.total_ms, if run.reused_model { "model reused" } else { "model built" })),
         ],
     )
-    .for_steps(&["Results", "Report"])
 }

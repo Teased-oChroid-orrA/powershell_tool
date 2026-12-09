@@ -73,7 +73,8 @@ impl<S: Authoring> Bridge<S> {
         let mut out = Vec::new();
         let menus = self.session.menus();
         let value_card = self.session.value_card();
-        let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix() };
+        let hints = self.session.field_hints();
+        let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix(), hints: &hints };
         let mut actions = Actions::default();
         let snapshot = model::snapshot(&parts, &mut actions);
         if self.last_snapshot.as_ref() != Some(&snapshot) {
