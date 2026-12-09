@@ -64,7 +64,7 @@ pub enum EditorKind {
     /// `editor::search`; its argument is an optional folder to search, its settings are the Search toolbox's own
     /// (`settings-tui.json`).
     Search,
-    /// The Material Lookup workbench (`editor::materials`); it has no file.
+    /// The Material Lookup workbench: an HTML page in a window of its own (`crate::materials_host`, never a dashboard tab); it has no file.
     Materials,
     /// The Pressure Vessel workbench (`editor::vessel::file::VesselFile`).
     PressureVessel,
@@ -89,16 +89,16 @@ impl EditorKind {
             EditorKind::Thread => "--gpu-thread",
             EditorKind::Assembly => "--gpu-assembly",
             EditorKind::Search => "--gpu-search-html",
-            EditorKind::Materials => "--gpu-materials",
+            EditorKind::Materials => "--gpu-materials-html",
             EditorKind::PressureVessel => "--gpu-pressure-vessel",
             EditorKind::Preload => "--gpu-preload",
             EditorKind::Lug => "--gpu-lug",
             EditorKind::Taper => "--gpu-taper",
         }
     }
-    /// Whether the workbench is an HTML window in a process of its own (never a dashboard tab): Taper Surface, Search, Bushing and Eccentric Bushing.
+    /// Whether the workbench is an HTML window in a process of its own (never a dashboard tab): Taper Surface, Search, Bushing, Eccentric Bushing and Material Lookup.
     pub fn own_window(self) -> bool {
-        matches!(self, EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric)
+        matches!(self, EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric | EditorKind::Materials)
     }
     pub fn from_flag(flag: &str) -> Option<Self> {
         [EditorKind::Members, EditorKind::Solid, EditorKind::Bushing, EditorKind::BushingStackup, EditorKind::Eccentric, EditorKind::FastenerHole, EditorKind::PlateEdge, EditorKind::Thread, EditorKind::Assembly, EditorKind::Search, EditorKind::Materials, EditorKind::PressureVessel, EditorKind::Preload, EditorKind::Lug, EditorKind::Taper].into_iter().find(|k| k.flag() == flag)

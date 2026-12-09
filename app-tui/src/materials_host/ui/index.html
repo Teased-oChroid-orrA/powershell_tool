@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Material Lookup</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3 3 7.5 12 12l9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1>Material Lookup</h1></span>
+  <span class="chip2" id="count"></span>
+  <span class="spacer"></span>
+  <button class="ghost" id="bRefine" title="Show or hide the Refine rail">Refine</button>
+  <button id="bExport" title="Save the plain-text report (Ctrl/Cmd+E)">Export report</button>
+  <button class="ghost" id="bHelp" title="Keys and what the numbers mean">Help</button>
+  <button class="ghost" id="bTheme" title="Light or dark">Light</button>
+</header>
+<nav class="steps" aria-label="Workflow">
+  <button class="step on" id="stepBrowse" data-go="browse"><b>1</b>Browse</button>
+  <button class="step" id="stepCompare" data-go="compare"><b>2</b>Compare</button>
+  <span class="hint" id="hint"></span>
+</nav>
+<main>
+<aside class="left" id="rail" aria-label="Refine">
+  <div class="railhead"><strong>Refine</strong><span class="sub" id="railCount"></span><span class="spacer"></span><button class="ghost" id="bClearAll" hidden>Clear all</button></div>
+  <div class="scroll" id="railBody">
+    <section class="facet"><h3>Basis</h3><div class="seg pills" id="bases" role="group" aria-label="Statistical basis"></div></section>
+    <section class="facet"><h3>Form</h3><div id="forms" class="opts"></div></section>
+    <section class="facet"><h3>Property limits</h3><div id="floors"></div></section>
+    <section class="facet grow"><h3>Group</h3><div id="groups" class="opts"></div></section>
+  </div>
+</aside>
+<section class="mid" aria-label="Materials">
+  <div class="searchbar">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input type="text" id="find" spellcheck="false" autocomplete="off" aria-label="Search materials" placeholder="Alloy, temper, form, spec or table: 7075 t6 plate">
+    <button class="ghost" id="bClearFind" hidden title="Clear the search (Esc)">Clear</button>
+    <label class="sortsel" title="Sort the list">Sort <select id="sortBy" aria-label="Sort by"></select></label>
+    <button class="ghost" id="bDir" title="Reverse the order"></button>
+  </div>
+  <div class="chiprow" id="chips"></div>
+  <div class="table" id="table" role="table" aria-label="Materials">
+    <div class="thead" id="thead" role="row"></div>
+    <div class="tbody" id="tbody" tabindex="0"><div class="spacer-h" id="spacer"><div id="rows"></div></div>
+      <div class="empty" id="empty" hidden><strong>No materials match</strong><span>Clear the search (Esc) or take a choice back in the Refine rail.</span></div></div>
+  </div>
+  <div class="basket" id="basket" aria-label="Compare basket"></div>
+</section>
+<aside class="right" id="detail" aria-label="Material">
+  <div class="scroll" id="detailBody"></div>
+</aside>
+</main>
+</div>
+<div class="status" id="status"></div>
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<dialog id="helpDlg" aria-labelledby="hlpTitle">
+  <div class="dh"><strong id="hlpTitle">Keys and help</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><table class="tbl">
+    <tr><td><kbd>Type</kbd></td><td>Search the alloy, temper, form, specification or handbook table; the best match comes first</td></tr>
+    <tr><td><kbd>Up</kbd> · <kbd>Down</kbd> · <kbd>PageUp</kbd> · <kbd>PageDown</kbd></td><td>Move the highlight</td></tr>
+    <tr><td><kbd>Enter</kbd> · double-click a row</td><td>Mark or unmark the highlighted material for Compare (up to four; a fifth drops the oldest)</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Leave Compare, else clear the search</td></tr>
+    <tr><td><kbd>Ctrl/Cmd+E</kbd></td><td>Export the report (the filter, the comparison and every listed material)</td></tr>
+    <tr><td><kbd>/</kbd> · <kbd>Ctrl/Cmd+F</kbd></td><td>Go to the search box</td></tr></table>
+    <ul><li><b>Values are MIL-HDBK-5J design values in ksi, lb/in^3 and in</b>, plus a curated table of typical values (no basis, no density). A dash is a value the source does not give.</li>
+    <li><b>The counts</b> in the Refine rail say how many materials each choice would show with your other choices kept.</li>
+    <li><b>Compare</b> uses the lowest grain direction for strengths; the star marks the largest value of a row where larger is better.</li>
+    <li>A material with no density never passes a density limit, so the curated typical values drop out under one.</li></ul></div>
+  <div class="df"><button class="primary" data-close>Close</button></div>
+</dialog>
+<script src="kit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

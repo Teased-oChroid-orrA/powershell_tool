@@ -263,6 +263,5 @@ mod input;
 mod interaction;
 mod model;
 mod nav;
-mod materials;
 mod stackup;
 mod workbenches;

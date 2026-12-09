@@ -84,6 +84,17 @@ impl MaterialLookupState {
         }
     }
 
+    /// Marks / unmarks catalog material `i` (a click on a row's box or a basket slot's cross): the highlight moves to
+    /// it when it is listed, and a material that is not listed can only be unmarked.
+    pub fn toggle_mark_at(&mut self, i: usize) {
+        if let Some(row) = self.hits.iter().position(|&h| h == i) {
+            self.cursor = row;
+            self.toggle_mark();
+        } else if let Some(p) = self.marked.iter().position(|&m| m == i) {
+            self.marked.remove(p);
+        }
+    }
+
     fn cycle_group(&mut self, step: isize) {
         let n = model::groups().len() as isize;
         self.query.group = (self.query.group as isize + step).rem_euclid(n) as usize;
@@ -287,6 +298,23 @@ mod tests {
         assert!(!s.marked.contains(&first), "the oldest mark was dropped");
         handle_key(&mut s, ctrl('x'));
         assert!(s.marked.is_empty());
+    }
+
+    #[test]
+    fn toggle_mark_at_marks_a_listed_row_and_unmarks_one_that_is_filtered_out() {
+        let mut s = MaterialLookupState::default();
+        let third = s.hits[2];
+        s.toggle_mark_at(third);
+        assert_eq!((s.marked.clone(), s.current()), (vec![third], Some(third)), "marked, and the highlight moved to it");
+        // Filter the marked material out of the list: it can still be taken off, and nothing else changes.
+        type_text(&mut s, "zzzz-no-such-material");
+        assert!(s.hits.is_empty());
+        s.toggle_mark_at(third + 1);
+        assert_eq!(s.marked, vec![third], "an unlisted, unmarked material is not marked");
+        s.toggle_mark_at(third);
+        assert!(s.marked.is_empty());
+        // Nothing listed and nothing to mark: no panic.
+        s.toggle_mark();
     }
 
     #[test]

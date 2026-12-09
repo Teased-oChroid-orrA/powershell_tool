@@ -268,7 +268,7 @@ mod tests {
         assert!(Workbench::find("fastener-hole").unwrap().default_file().unwrap().ends_with("fastener-hole-case.json"));
         assert_eq!(Workbench::find("fastener-hole").unwrap().args(Some(Path::new("c.json"))), ["--gpu-fastener", "c.json"]);
         assert_eq!(Workbench::find("search").unwrap().default_file(), None, "Search keeps its saved folder");
-        assert_eq!(Workbench::find("material-lookup").unwrap().args(None), ["--gpu-materials"]);
+        assert_eq!(Workbench::find("material-lookup").unwrap().args(None), ["--gpu-materials-html"]);
         assert_eq!(Workbench::find("material-lookup").unwrap().default_file(), None, "Material Lookup has no file");
         assert!(fea.default_file().unwrap().ends_with("solid-model.json"));
         let lug = Workbench::find("lug").unwrap();
