@@ -1,6 +1,6 @@
 # toolboxes/material_lookup/ — Material Lookup state (window + FEA picker)
 
-> TL;DR: Searchable, filterable, sortable browser over every built-in material (17 curated typicals + 1,375 MIL-HDBK-5J conditions in `mechanics-core`), with a property panel and a side-by-side comparison of up to four marked materials. No terminal toolbox (rail entry) since 2026-11-03: the Material Lookup window (`gpu_viewer/editor/materials/AGENTS.md`) wraps `MaterialLookupState`, and `view.rs` / `handle_key` stay as the terminal FEA Workbench's material picker overlay (`picking: true`, `fea_workbench::material_browser`).
+> TL;DR: Searchable, filterable, sortable browser over every built-in material (17 curated typicals + 1,375 MIL-HDBK-5J conditions in `mechanics-core`), with a property panel and a side-by-side comparison of up to four marked materials. No terminal toolbox (rail entry) since 2026-11-03: the Material Lookup window (`materials_host/AGENTS.md`, HTML) wraps `MaterialLookupState`, and `view.rs` / `handle_key` stay as the terminal FEA Workbench's material picker overlay (`picking: true`, `fea_workbench::material_browser`).
 
 ## Purpose
 Owns: the pure query/sort/compare/report layer (`model.rs`), state + keys (`mod.rs`), rendering (`view.rs`).
@@ -11,7 +11,7 @@ Does not own: material data or any property conversion (`mechanics-core::materia
 |---|---|
 | `catalog()`, `groups()`, `Query`, `filter_sort`, `compare_rows`, `report_text` | `model.rs` |
 | `MaterialLookupState`, `handle_key`, mark/compare/export | `mod.rs` |
-| `Query` facets (`forms`, `min_fty`, `max_density`, `min_specific_yield`), `FORMS` / `form_class`, `Floor` (limits, slider range), `facet_counts`, `filter_sort` | `model.rs` (consumed by the native window's Refine rail, `gpu_viewer/editor/materials`) |
+| `Query` facets (`forms`, `min_fty`, `max_density`, `min_specific_yield`), `FORMS` / `form_class`, `Floor` (limits, slider range), `facet_counts`, `filter_sort` | `model.rs` (consumed by the window's Refine rail, `materials_host`) |
 | List + property/comparison panels | `view.rs` |
 
 ## Contracts

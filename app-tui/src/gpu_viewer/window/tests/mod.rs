@@ -139,13 +139,6 @@ fn click(v: &mut Viewer, at: (f64, f64)) {
     button(v, MouseButton::Left, false);
     frame(v);
 }
-/// Two clicks after a pause: egui counts a click within 0.6 s of the click before last as a triple click, and
-/// `double_clicked()` only answers a count of exactly two.
-fn double_click(v: &mut Viewer, at: (f64, f64)) {
-    v.test_time += 1.0;
-    click(v, at);
-    click(v, at);
-}
 fn key(v: &mut Viewer, k: NamedKey) {
     v.input(Input::Key(Key::Named(k)));
     frame(v);
@@ -263,6 +256,5 @@ mod input;
 mod interaction;
 mod model;
 mod nav;
-mod materials;
 mod stackup;
 mod workbenches;

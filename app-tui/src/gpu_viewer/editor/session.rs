@@ -92,8 +92,6 @@ pub enum EditorAction {
     Assembly(super::assembly::AssemblyAct),
     /// The Search workbench (see `search`).
     Search(super::search::SearchAct),
-    /// The Material Lookup workbench (see `materials`).
-    Materials(super::materials::MaterialsAct),
     /// The Pressure Vessel workbench (see `vessel`).
     Vessel(super::vessel::VesselAct),
     Preload(super::preload::PreloadAct),
@@ -354,7 +352,7 @@ impl Session {
             EditorAction::ToggleSupports => self.state.show_supports = !self.state.show_supports,
             EditorAction::ToggleLoads => self.state.show_loads = !self.state.show_loads,
             // A member session never receives solid actions (its UI does not offer them).
-            EditorAction::Solid(_) | EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Fastener(_) | EditorAction::PlateEdge(_) | EditorAction::Thread(_) | EditorAction::Assembly(_) | EditorAction::Search(_) | EditorAction::Materials(_) | EditorAction::Vessel(_) | EditorAction::Preload(_) | EditorAction::Lug(_) | EditorAction::Stackup(_) => {}
+            EditorAction::Solid(_) | EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Fastener(_) | EditorAction::PlateEdge(_) | EditorAction::Thread(_) | EditorAction::Assembly(_) | EditorAction::Search(_) | EditorAction::Vessel(_) | EditorAction::Preload(_) | EditorAction::Lug(_) | EditorAction::Stackup(_) => {}
         }
         self.touch();
     }

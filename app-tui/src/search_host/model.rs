@@ -129,7 +129,6 @@ fn narrow(a: &mut Actions, n: &DocNarrow) -> Value {
     json!({
         "title": n.title, "noun": n.noun, "shown": n.shown, "total": n.total, "clear": opt(&n.clear, |x| json!(a.id(*x))),
         "sections": n.sections.iter().map(|s| json!({"title": sentence_case(&s.title), "pills": s.pills, "options": s.options.iter().map(|o| json!({"label": o.label, "count": o.count, "on": o.on, "action": a.id(o.action)})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
-        "sliders": n.sliders.iter().map(|s| json!({"id": s.id, "label": s.label, "value": s.value, "min": s.min, "max": s.max, "step": s.step, "decimals": s.decimals, "unit": s.unit, "freeAtMax": s.free_at_max, "active": s.active})).collect::<Vec<_>>(),
     })
 }
 

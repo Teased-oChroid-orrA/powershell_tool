@@ -22,7 +22,6 @@ mod thread_evidence;
 pub mod thread_workbench;
 pub mod assembly;
 pub mod handoff;
-pub mod materials;
 pub mod search;
 pub mod stackup;
 pub mod vessel;
