@@ -30,8 +30,8 @@ and a sketch canvas. The editor sessions themselves import no GUI library and al
 
 Prototype: `.audit/html-3d-prototype/` (cube-sphere meshes, 1200 x 800 canvas). Machine: Apple M1, 7 GPU cores, 8 GB,
 on battery with **macOS Low Power Mode on**, shared with other builds (load average 17-27 during the WKWebView runs,
-11-19 during the Chromium run). Times are therefore pessimistic. Two WKWebView runs agreed within a few percent except
-where noted; the table gives run 1.
+11-14 during the Chromium run). Times are therefore pessimistic. Two WKWebView runs agreed within about 15 % except
+the sub-millisecond round trips and the smallest sketch; the table gives run 1.
 
 ### macOS WKWebView (the shipped engine on macOS)
 
@@ -63,7 +63,7 @@ Upload plus first frame 10 / 44 / 204 / 705 ms (includes building the edge list 
 | 2000 | 5 ms | 20 ms | 16.7 ms | 0.2-0.5 ms |
 | 20000 | 38 ms | 135 ms | 33 ms | 1.3 ms |
 
-Pointer message to Rust and answer back (WKWebView): 0.3-1.9 ms with 1 or 50 preview segments, 6.0-6.8 ms with 2000.
+Pointer message to Rust and answer back (WKWebView): 0.3-3.3 ms with 1 or 50 preview segments, 6.0-6.8 ms with 2000.
 
 ### Windows WebView2
 
@@ -82,7 +82,7 @@ Not yet measured.
 | Local HTTP server and the user's browser | Ruled out by the owner (ADR-025) |
 | JSON geometry, `evaluate_script` geometry | 10-40 times slower than the binary route (measured above) |
 | JavaScript BVH picking | 1.1 s to build at 500 k vertices; the GPU id pass needs no build |
-| Canvas 2D for the sketch | Negative result: in Chromium a redraw of 2000 entities takes 20 ms (20 000: 135 ms), and splitting the path into batches did not help (20 000: 120 ms). SVG with one transform held vsync at 2000 |
+| Canvas 2D for the sketch | Negative result: in Chromium a redraw of 2000 entities takes 20 ms (20 000: 135 ms), and splitting the path did not fix it (batches of 200: 120 ms at 20 000; one stroke per entity: 14 ms at 2000). SVG with one transform held vsync at 2000 |
 
 ## Consequences
 
