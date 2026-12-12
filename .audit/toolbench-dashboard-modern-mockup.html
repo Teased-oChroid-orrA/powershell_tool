@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Toolbench dashboard mockup</title><link rel="stylesheet" href="cad-mockups.css">
+<style>
+.app{grid-template-rows:auto minmax(0,1fr)}
+main{grid-template-columns:200px minmax(420px,1fr) 300px}
+.nav button{display:flex;width:100%;justify-content:space-between;margin-bottom:3px}
+.board{overflow:auto;padding:16px 18px;background:var(--bg)}
+.board h2{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:4px 0 9px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:10px;margin-bottom:18px}
+.tile{text-align:left;border-radius:14px;padding:12px;background:var(--panel);display:grid;grid-template-columns:36px 1fr;gap:10px;white-space:normal;align-content:start}
+.tile:hover,.tile.cur{background:var(--raised);border-color:var(--accent)}
+.tile .mark{width:36px;height:36px;background:var(--raised);color:var(--accent)}
+.tile b{display:flex;align-items:center;gap:7px}.tile i{width:7px;height:7px;border-radius:50%;background:var(--ok)}.tile i.dirty{background:var(--accent)}
+.filter{width:min(380px,40vw)}
+.recent{display:block;width:100%;text-align:left;margin-bottom:6px;border-radius:10px}
+</style></head>
+<body>
+<div class="app">
+<header>
+  <span class="mark">GS</span><span><span class="brand">GS ENGINEERING</span><h1>Toolbench</h1></span>
+  <span class="spacer"></span><input class="filter" id="filter" placeholder="Filter workbenches and recent files  ( / )" autofocus><span class="spacer"></span>
+  <label class="sub">Circadian <input type="range" value="40" aria-label="Circadian warmth"></label><button id="theme">Light</button>
+</header>
+<main>
+<aside class="left nav" aria-label="Sections">
+  <button aria-pressed="true">All <span class="sub">15</span></button><button>Joints &amp; fasteners <span class="sub">8</span></button><button>Structures &amp; simulation <span class="sub">5</span></button><button>Documents &amp; data <span class="sub">2</span></button>
+  <p class="sub">● open&nbsp;&nbsp;<span style="color:var(--accent)">●</span> unsaved changes</p>
+  <p class="sub"><kbd>←↑↓→</kbd> move · <kbd>↵</kbd> open</p>
+</aside>
+<section class="board" id="board"></section>
+<aside class="right" aria-label="Recent">
+  <div class="card"><h3>Recent</h3>
+    <button class="recent">Bushing<br><span class="sub">fwd-fitting.bushing.json · 5 min ago</span></button>
+    <button class="recent">FEA Workbench<br><span class="sub">bracket.fea.json · 2 h ago</span></button>
+    <button class="recent">Lug Analysis<br><span class="sub">pylon.lug.json · 1 d ago</span></button>
+    <button class="recent">Search<br><span class="sub">~/contracts · 2 d ago</span></button></div>
+</aside>
+</main>
+</div>
+<script>
+const G = [['Joints & fasteners', [['Plate Edge', 'Pin near a free edge: allowables, 2D and 3D FE'], ['Thread Workbench', 'Unified threads and inserts'], ['Fastener Hole', 'Hole, fastener and edge distance'], ['Assembly Joints', 'Holes and fastener sites of a STEP assembly'], ['Bushing', 'Press fit, tolerance stack, verified fixes', 1], ['Hole Perpendicularity', 'Common-axis alignment and cleanup'], ['Preload Analysis', 'Joint preload and member stiffness'], ['Eccentric Bushing', 'Spin capacity of an offset bore']]],
+  ['Structures & simulation', [['Pressure Vessel', 'Shell and head stresses'], ['Lug Analysis', 'Pin-loaded lug on the FE kernel'], ['FEA Workbench', 'Sketch, STEP or mesh; solve; contour', 2], ['Taper Surface', 'Points on a multi-tapering surface'], ['Frame and Truss', 'Members, supports and loads']]],
+  ['Documents & data', [['Search', 'Keyword filters across documents'], ['Material Lookup', 'About 1,400 materials']]]];
+const draw = q => { const words = q.toLowerCase().split(/\s+/); document.getElementById('board').innerHTML = G.map(([g, list]) => { const hit = list.filter(([n, s]) => words.every(w => (n + ' ' + s).toLowerCase().includes(w))); return hit.length ? `<h2>${g}</h2><div class="tiles">${hit.map(([n, s, open]) => `<button class="tile"><span class="mark">${n[0]}</span><span><b>${n}${open ? `<i class="${open === 2 ? 'dirty' : ''}"></i>` : ''}</b><span class="sub">${s}</span></span></button>`).join('')}</div>` : ''; }).join(''); document.querySelector('.tile')?.classList.add('cur'); };
+draw('');
+document.getElementById('filter').oninput = e => draw(e.target.value);
+document.getElementById('theme').onclick = e => { const r = document.documentElement, l = r.dataset.theme !== 'light'; r.dataset.theme = l ? 'light' : ''; e.target.textContent = l ? 'Dark' : 'Light'; };
+</script>
+</body>
+</html>

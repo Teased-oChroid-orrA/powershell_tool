@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Assembly Joints mockup</title><link rel="stylesheet" href="cad-mockups.css">
+<style>.app{grid-template-rows:auto minmax(0,1fr) auto}.row{display:flex;justify-content:space-between;gap:8px;padding:5px 7px;border-radius:7px;cursor:pointer}.row:hover,.row.on{background:var(--select)}.loading{left:50%;transform:translateX(-50%);bottom:14px;min-width:300px}.meter{height:5px;border-radius:9px;background:var(--soft);margin-top:5px}.meter i{display:block;height:100%;width:64%;border-radius:9px;background:var(--accent)}</style></head>
+<body>
+<div class="app">
+<header>
+  <span class="mark">A</span><span><span class="brand">GS TOOLBENCH</span><h1>Assembly Joints</h1></span>
+  <span class="chip">stacked-plates.step</span><span class="chip ok">3 bodies · 4 fastener sites</span><span class="chip warn">1 to check</span>
+  <span class="spacer"></span>
+  <button class="primary">Open STEP <kbd>⌘O</kbd></button><button>Export report</button><button aria-pressed="false" id="explode">Exploded <kbd>E</kbd></button><button class="ghost">View</button><button id="theme">Light</button>
+</header>
+<main>
+<aside class="left" aria-label="Assembly tree">
+  <ul class="tree"><li><span>Assembly</span><ul>
+    <li><span>Bodies</span><ul><li><span>1 <span class="sub">4 holes</span></span></li><li><span>2 <span class="sub">4 holes</span></span></li><li><span>3 <span class="sub">5 holes</span></span></li></ul></li>
+    <li><span>Detected <span class="sub">13 holes</span></span></li>
+    <li><span>Advice <span class="sub">7</span></span></li></ul></li></ul>
+</aside>
+<section class="stage" aria-label="3D view">
+  <svg viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Three stacked plates with four holes, one site selected">
+    <g stroke="#0008" stroke-width="1.2">
+      <g id="p3"><path d="M170 330L520 270L660 340L310 410Z" fill="#4c7ea8"/><path d="M310 410L660 340V368L310 440Z" fill="#3b6588"/><path d="M170 330L310 410V440L170 358Z" fill="#335874"/></g>
+      <g id="p2"><path d="M170 270L520 210L660 280L310 350Z" fill="#4f9c8c"/><path d="M310 350L660 280V308L310 380Z" fill="#3e7d70"/><path d="M170 270L310 350V380L170 298Z" fill="#356b60"/></g>
+      <g id="p1"><path d="M170 210L520 150L660 220L310 290Z" fill="#5a8fbe"/><path d="M310 290L660 220V248L310 320Z" fill="#46729a"/><path d="M170 210L310 290V320L170 238Z" fill="#3c6284"/>
+        <g fill="var(--view)"><ellipse cx="300" cy="226" rx="22" ry="11"/><ellipse cx="478" cy="195" rx="22" ry="11"/><ellipse cx="362" cy="262" rx="22" ry="11"/></g>
+        <ellipse cx="540" cy="230" rx="23" ry="12" fill="#7a2018" stroke="#ff5a47" stroke-width="3"/></g>
+    </g>
+  </svg>
+  <div class="glass tools"><button>Iso ▾</button><button>Edges <kbd>M</kbd></button><button>Fit <kbd>R</kbd></button></div>
+  <div class="glass legend">Blue odd, teal even, red selected.<br><span class="sub">Click a face to find its row.</span></div>
+  <div class="glass loading">Meshing body 2 of 3 · 4.1 s <button style="float:right">Cancel</button><div class="meter"><i></i></div></div>
+</section>
+<aside class="right" aria-label="Advice">
+  <div class="card"><h3>Fastener sites</h3>
+    <div class="row on"><span>Site 1: bodies 1, 2, 3</span><span class="sub">Ø0.250</span></div>
+    <div class="row"><span>Site 2: bodies 1, 2, 3</span><span class="sub">Ø0.250</span></div>
+    <div class="row"><span>Site 3: bodies 1, 2</span><span class="sub">Ø0.190</span></div></div>
+  <div class="card"><h3>Interfaces</h3><div class="row"><span>Bodies 1 and 2</span><span class="sub">8.4 in²</span></div><div class="row"><span>Bodies 2 and 3</span><span class="sub">8.4 in²</span></div></div>
+  <div class="card"><h3>Holes without a mate</h3><div class="row"><span>Body 3, hole 5</span><span class="sub">Ø0.125</span></div></div>
+  <div class="card"><h3>Why</h3><span class="sub">Three coaxial holes of one diameter pass through contacting plates, so one fastener fits. Nearest free edge of this bore: 0.52 in (e/D 2.1), straight edge, plate 0.125 in.</span></div>
+</aside>
+</main>
+<div class="status"><b>Read in 6.2 s.</b><span>Up / Down selects, Esc clears.</span></div>
+</div>
+<script>
+document.getElementById('theme').onclick = e => { const r = document.documentElement, l = r.dataset.theme !== 'light'; r.dataset.theme = l ? 'light' : ''; e.target.textContent = l ? 'Dark' : 'Light'; };
+document.getElementById('explode').onclick = e => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); document.getElementById('p1').setAttribute('transform', `translate(0,${on ? -70 : 0})`); document.getElementById('p3').setAttribute('transform', `translate(0,${on ? 70 : 0})`); };
+for (const row of document.querySelectorAll('.row')) row.onclick = () => { document.querySelectorAll('.row').forEach(r => r.classList.remove('on')); row.classList.add('on'); };
+</script>
+</body>
+</html>

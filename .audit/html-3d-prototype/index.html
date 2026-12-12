@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:">
+<title>HTML 3D viewport and sketch canvas prototype</title>
+<style>
+  body { margin: 0; font: 13px system-ui, sans-serif; background: #14100c; color: #eee; }
+  header { padding: 8px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button, select { font: inherit; background: #2a241d; color: #eee; border: 1px solid #554; border-radius: 6px; padding: 4px 10px; }
+  .row { display: flex; gap: 8px; padding: 0 12px; }
+  canvas { background: #1d1a16; border-radius: 8px; touch-action: none; }
+  pre { margin: 8px 12px; white-space: pre-wrap; }
+  #hit { min-width: 24ch; }
+</style>
+<header>
+  <label>Mesh <select id="size"></select></label>
+  <label>Entities <select id="ents"></select></label>
+  <button id="bench">Run benchmark</button>
+  <span id="hit">Drag to orbit, wheel to zoom, hover to pick.</span>
+</header>
+<div class="row">
+  <canvas id="gl" width="1200" height="800" style="width:600px;height:400px"></canvas>
+  <canvas id="sk" width="1200" height="800" style="width:600px;height:400px"></canvas>
+</div>
+<pre id="out"></pre>
+<script src="app.js"></script>

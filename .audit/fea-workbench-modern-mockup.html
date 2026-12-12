@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FEA Workbench mockup</title><link rel="stylesheet" href="cad-mockups.css"></head>
+<body>
+<div class="app">
+<header>
+  <span class="mark">F</span><span><span class="brand">GS TOOLBENCH</span><h1>FEA Workbench</h1></span>
+  <span class="chip">bracket.fea.json ●</span><span class="chip ok">Solved 0.8 s</span><span class="chip">in · lbf · psi</span>
+  <span class="spacer"></span>
+  <button class="ghost">File</button><button class="ghost">Edit</button><button class="ghost">View</button><button class="ghost">Insert</button><button class="ghost">Tools</button><button class="ghost">Simulation</button><button class="ghost">Advisor</button><button class="ghost">Window</button><button class="ghost">Help</button>
+  <button title="Command palette">Search <kbd>⌘K</kbd></button><button id="theme">Light</button>
+</header>
+<nav class="ribbon" aria-label="Commands">
+  <div class="group"><div class="row" id="tabs"><button aria-selected="false" data-t="model">✓ Model</button><button aria-selected="false" data-t="mesh">✓ Mesh</button><button aria-selected="true" data-t="sim">✓ Simulation</button></div><small>Step</small></div>
+  <div class="group" data-r="sim"><div class="row"><select><option>Static</option><option>Steady thermal</option><option>Thermal stress</option></select><button>Modal</button><button>Buckling</button><button>Transient</button></div><small>Study</small></div>
+  <div class="group" data-r="sim"><div class="row"><button>Fixed</button><button>Roller</button><button>Pressure</button><button>Force</button><button>Pin load</button><button>Gravity</button><button>Load case +</button></div><small>Fixtures &amp; loads</small></div>
+  <div class="group" data-r="sim"><div class="row"><button class="primary">Solve <kbd>⌘↵</kbd></button><button>Solve all cases</button><button>Export report</button></div><small>Run</small></div>
+  <div class="group" data-r="model" hidden><div class="row"><button>Sketch XY</button><button>Sketch on face</button><button>Extrude</button><button>Revolve</button><button>Sweep</button><button>Hole</button><button>Boss</button><button>Fillet</button></div><small>Sketch and features</small></div>
+  <div class="group" data-r="model" hidden><div class="row"><button>Material</button><button>Units</button><button>Import mesh</button></div><small>Part</small></div>
+  <div class="group" data-r="mesh" hidden><div class="row"><select><option>Tet10</option><option>Hex8</option></select><input value="0.08" size="5" aria-label="Element size"><button>Refine where recommended</button><button>Show hints</button><button class="primary">Generate mesh</button></div><small>Mesh</small></div>
+</nav>
+<main>
+<aside class="left" aria-label="Model tree">
+  <ul class="tree">
+    <li><span>Part <span class="sub">steel 4340</span></span><ul>
+      <li><span>Sketch1 <span class="sub">fully defined</span></span></li>
+      <li><span>Extrude1 <span class="sub">0.25 in</span></span></li>
+      <li><span>Hole Ø0.375</span></li>
+      <li><span>Fillet R0.12</span></li></ul></li>
+    <li><span>Mesh <span class="sub">41 210 nodes</span></span></li>
+    <li><span>Fixtures</span><ul><li><span>Fixed: back face</span></li></ul></li>
+    <li><span>Loads</span><ul><li><span class="on">Pin load: hole 1</span></li></ul></li>
+    <li><span>Results</span><ul><li><span>von Mises</span></li><li><span>Displacement</span></li></ul></li>
+  </ul>
+</aside>
+<section class="stage" aria-label="3D view">
+  <svg viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Contour of a bracket with a loaded hole">
+    <defs><radialGradient id="hot" cx="470" cy="245" r="210" gradientUnits="userSpaceOnUse"><stop offset=".22" stop-color="#d63a2f"/><stop offset=".36" stop-color="#e8b33c"/><stop offset=".55" stop-color="#7ab87a"/><stop offset=".78" stop-color="#3c8fc4"/><stop offset="1" stop-color="#31459c"/></radialGradient></defs>
+    <g stroke="#0006" stroke-width="1">
+      <path d="M150 190L560 130L640 180L230 250Z" fill="url(#hot)"/>
+      <path d="M230 250L640 180L640 300L230 390Z" fill="url(#hot)" opacity=".82"/>
+      <path d="M150 190L230 250L230 390L150 320Z" fill="url(#hot)" opacity=".62"/>
+      <ellipse cx="470" cy="248" rx="42" ry="46" fill="var(--view)" transform="skewY(-2)" style="transform-origin:470px 248px"/>
+    </g>
+    <g stroke="#f08a73" stroke-width="3" fill="none"><path d="M470 250V352"/><path d="M462 340L470 354L478 340"/></g>
+    <g stroke="#9cc68a" stroke-width="2"><path d="M150 215l-26 14M150 250l-26 14M150 285l-26 14M150 318l-26 14"/></g>
+  </svg>
+  <div class="glass tools"><button aria-pressed="true">Contour <kbd>C</kbd></button><button>Edges <kbd>M</kbd></button><button>Deformed <kbd>D</kbd></button><button>▶ <kbd>Space</kbd></button><button>Clip</button><button>Iso ▾</button><button>Fit <kbd>R</kbd></button></div>
+  <div class="glass legend"><div>von Mises, psi</div><div class="bar"></div><div class="ticks"><span>48 200</span><span>36 200</span><span>24 100</span><span>12 100</span><span>12</span></div></div>
+  <div class="glass probe">Node 1842 · σvm 31 480 psi · |u| 0.00041 in · deformation ×240</div>
+</section>
+<aside class="right" aria-label="Inspector">
+  <div class="card"><h3>Pin load: hole 1</h3>
+    <div class="irow"><span>Force X</span><input value="0 lbf"></div>
+    <div class="irow"><span>Force Y</span><input value="-1 200 lbf"></div>
+    <div class="irow"><span>Force Z</span><input value="0 lbf"></div>
+    <div class="irow"><span>Kind</span><select><option>Pin (bearing)</option><option>Total force</option></select></div></div>
+  <div class="card"><h3>Result</h3>
+    <div class="irow"><span>Max von Mises</span><input value="48 200 psi" readonly></div>
+    <div class="irow"><span>Max displacement</span><input value="0.00102 in" readonly></div>
+    <div class="irow"><span>Margin, Fty 163 ksi</span><input value="+2.38" readonly></div></div>
+  <div class="card"><h3>Check before trusting</h3>
+    <div class="issue"><span class="dot"></span><div>Peak stress sits on a sharp edge.<br><span class="sub">Refine there, or add a fillet.</span><br><button>Refine</button> <button>Add fillet</button></div></div>
+    <div class="issue"><span class="dot ok"></span><div>Reactions balance the loads.</div></div></div>
+</aside>
+</main>
+<div class="status"><b>Ready.</b><span>Click a face to select; Shift-click adds; drag to orbit.</span><span class="spacer"></span><span>Recovery saved 12 s ago</span></div>
+</div>
+<script>
+document.getElementById('theme').onclick = e => { const r = document.documentElement, l = r.dataset.theme !== 'light'; r.dataset.theme = l ? 'light' : ''; e.target.textContent = l ? 'Dark' : 'Light'; };
+for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => {
+  for (const o of document.querySelectorAll('#tabs button')) o.setAttribute('aria-selected', o === b);
+  for (const g of document.querySelectorAll('[data-r]')) g.hidden = g.dataset.r !== b.dataset.t;
+};
+</script>
+</body>
+</html>

@@ -38,3 +38,5 @@ for Sections 13 and 15.
 | [028](ADR-028-bushing-html-window.md) | The Bushing workbench is an HTML window over the one Bushing session, a process of its own | Accepted (owner direction, 2026-12-07; builds on ADR-025, ADR-027) |
 | [029](ADR-029-linux-html-workbench-windows.md) | Linux port of the HTML workbench windows: spec only (WebKitGTK window or loopback server) | Proposed, deferred (owner order, 2026-12-07; builds on ADR-025, 027, 028) |
 | [030](ADR-030-html-workbench-kit.md) | One kit (`app-tui/src/html_kit`) under every HTML workbench window: window, runtime choice, page files, self test | Accepted (owner program, 2026-12-07; builds on ADR-025, 027, 028) |
+| [031](ADR-031-eccentric-html-window.md) | The Eccentric Bushing workbench is an HTML window over `page_host`; the egui window is removed | Accepted (2026-12-08; follows ADR-028, ADR-030) |
+| [036](ADR-036-html-3d-viewport.md) | FEA Workbench, Assembly Joints and dashboard as HTML windows; 3D in WebGL2, binary geometry over the private protocol | Proposed (owner direction, 2026-12-12; design and measurement only) |
