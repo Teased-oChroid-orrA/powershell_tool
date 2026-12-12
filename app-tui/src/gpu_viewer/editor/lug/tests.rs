@@ -13,8 +13,7 @@ fn dir(tag: &str) -> PathBuf {
 }
 /// The default lug, elastic only (the collapse runs are the solver's to test; they only slow these down).
 fn session(tag: &str) -> LugSession {
-    let mut m = LugUiModel::default();
-    m.plastic = false;
+    let m = LugUiModel { plastic: false, ..Default::default() };
     LugSession::new(&LugFile::capture(&m, "clevis lug"), dir(tag).join("case.json"))
 }
 fn act(s: &mut LugSession, a: LugAct) {

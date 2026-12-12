@@ -213,7 +213,7 @@ fn lu01_to_lu19_every_input_takes_a_typed_value_with_the_models_clamps() {
     assert_eq!(input(&s, "Bushing Material")["kind"], "pick");
     assert!(value(&type_into(&mut b, "Bushing Interference", "0.001"), "Bushing Interference").contains("0.0010"));
     assert!(value(&type_into(&mut b, "Bushing Fit Friction", "0.3"), "Bushing Fit Friction").contains("0.3"));
-    assert_eq!(value(&type_into(&mut b, "Bushing Interference", "0.5"), "Bushing Interference").contains("0.5"), false, "an interference over 0.02 is refused");
+    assert!(!value(&type_into(&mut b, "Bushing Interference", "0.5"), "Bushing Interference").contains("0.5"), "an interference over 0.02 is refused");
     click_input(&mut b, "Bushing");
     // LU-14: the pin body cycles through its choices and comes back.
     let first = value(&fresh(&mut b), "Pin Body");
