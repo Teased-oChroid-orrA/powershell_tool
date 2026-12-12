@@ -166,6 +166,8 @@ pub struct Parts<'a> {
     pub status: String,
     pub title: String,
     pub fix: Option<(String, crate::gpu_viewer::controller::UiAction)>,
+    /// The tooltip of an input row, by its label.
+    pub hints: &'a [(String, String)],
 }
 
 pub fn snapshot(p: &Parts, a: &mut Actions) -> Value {
@@ -188,5 +190,6 @@ pub fn snapshot(p: &Parts, a: &mut Actions) -> Value {
         "viewStatus": w.view_status.as_ref().map(|(t, k)| json!({"text": t, "tone": tone(*k)})),
         "dialog": w.dialog.as_ref().map(|d| dialog(a, d)),
         "valueCard": p.value_card.map(|c| value_card(a, c)),
+        "hints": p.hints.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
     })
 }

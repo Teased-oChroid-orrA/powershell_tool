@@ -12,14 +12,19 @@ use super::model::{self, Parts};
 use crate::gpu_viewer::controller::UiAction;
 use crate::gpu_viewer::editor::authoring::Authoring;
 use crate::gpu_viewer::editor::session::{Key, Mods};
+use crate::gpu_viewer::menu::{Entry, Item};
 use crate::gpu_viewer::sketch::Sketch;
 use crate::search_host::bridge::key_of;
 use crate::search_host::model::Actions;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 /// Action tables kept: a click that was sent from a snapshot the host has already replaced still finds its action.
 const TABLES_KEPT: usize = 8;
+
+/// How often unsaved edits are written to the recovery snapshot (`<case>.recovery.json`).
+const RECOVERY_EVERY: Duration = Duration::from_secs(30);
 
 /// The sketches, their rooms and the text size a layout was made from.
 type LaidOut = (Vec<Sketch>, Vec<Option<(f32, f32)>>, Text);
@@ -39,11 +44,12 @@ pub struct Bridge<S: Authoring> {
     last_sketch: Option<Value>,
     /// `Some(dark)`: the person chose a theme in the page; `None`: the app's own choice (circadian).
     pub dark: Option<bool>,
+    recovery_flushed: Instant,
 }
 
 impl<S: Authoring> Bridge<S> {
     pub fn new(session: S) -> Self {
-        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, panes: Vec::new(), text: Text::default(), laid_out: None, last_scene: None, last_sketch: None, dark: None }
+        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, panes: Vec::new(), text: Text::default(), laid_out: None, last_scene: None, last_sketch: None, dark: None, recovery_flushed: Instant::now() }
     }
 
     pub fn session(&self) -> &S {
@@ -69,11 +75,14 @@ impl<S: Authoring> Bridge<S> {
     /// changed. Called about every 100 ms.
     pub fn tick(&mut self) -> Vec<Value> {
         self.session.poll();
+        self.flush_recovery();
         let Some(workbench) = self.session.workbench() else { return Vec::new() };
         let mut out = Vec::new();
-        let menus = self.session.menus();
+        let mut menus = self.session.menus();
+        self.offer_recovery(&mut menus);
         let value_card = self.session.value_card();
-        let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix() };
+        let hints = self.session.field_hints();
+        let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix(), hints: &hints };
         let mut actions = Actions::default();
         let snapshot = model::snapshot(&parts, &mut actions);
         if self.last_snapshot.as_ref() != Some(&snapshot) {
@@ -92,10 +101,52 @@ impl<S: Authoring> Bridge<S> {
         out
     }
 
+    fn recovery_path(&self) -> std::path::PathBuf {
+        self.session.path().with_extension("recovery.json")
+    }
+
+    /// Every 30 s, write unsaved edits next to the case file so a crash loses at most that much (the native window did the
+    /// same). A session with no snapshot to give (`recovery_json` fails) writes nothing.
+    fn flush_recovery(&mut self) {
+        if self.recovery_flushed.elapsed() < RECOVERY_EVERY {
+            return;
+        }
+        self.recovery_flushed = Instant::now();
+        if !self.session.dirty() {
+            return;
+        }
+        if let Ok(json) = self.session.recovery_json() {
+            if let Err(e) = crate::persistence::write(self.recovery_path(), json) {
+                self.session.set_status(format!("Recovery snapshot failed: {e}"));
+            }
+        }
+    }
+
+    /// The 30 s are up: write the snapshot now (a test cannot wait for them).
+    #[cfg(test)]
+    pub(crate) fn flush_recovery_now(&mut self) {
+        self.recovery_flushed = Instant::now().checked_sub(RECOVERY_EVERY).expect("the clock is past 30 s");
+        self.flush_recovery();
+    }
+
+    /// File > Restore recovery snapshot, enabled when a snapshot exists and nothing is computing.
+    fn offer_recovery(&self, menus: &mut [crate::gpu_viewer::menu::Menu]) {
+        let Some(file) = menus.iter_mut().find(|m| m.title == "File") else { return };
+        let rule = if self.session.solving() {
+            Err("a computation is running".into())
+        } else if !self.recovery_path().is_file() {
+            Err("no recovery snapshot".into())
+        } else {
+            Ok(())
+        };
+        file.items.push(Item::Entry(Entry::new("Restore recovery snapshot", "", UiAction::RestoreRecovery).when(rule)));
+    }
+
     /// The 3D picture when the inputs changed it, and the drawings when they or their room changed. A page that has just
     /// (re)loaded gets the last of each again.
     fn drawings(&mut self, sketches: &[Sketch]) -> Vec<Value> {
         let mut out = Vec::new();
+        let fresh = self.laid_out.is_none();
         if self.session.needs_scene() {
             if let Ok(scene) = self.session.scene() {
                 let mut message = draw::scene_message(&scene);
@@ -119,7 +170,9 @@ impl<S: Authoring> Bridge<S> {
             self.laid_out = Some(key);
             out.extend(self.last_sketch.clone());
         }
-        if let Some(view) = self.session.take_view() {
+        // A page that has just loaded looks from the workbench's own starting view (Lug: front, the lug is flat).
+        let view = self.session.take_view().or_else(|| if fresh { self.session.initial_view() } else { None });
+        if let Some(view) = view {
             out.push(json!({"t": "view", "name": format!("{view:?}").to_lowercase()}));
         }
         out
@@ -132,6 +185,13 @@ impl<S: Authoring> Bridge<S> {
     fn act(&mut self, action: UiAction) {
         match action {
             UiAction::Editor(a) => self.session.act(a),
+            UiAction::RestoreRecovery => {
+                let message = match self.session.restore_recovery() {
+                    Ok(()) => "Recovered model as an unsaved edit; review then Save.".into(),
+                    Err(e) => format!("Recovery failed: {e}"),
+                };
+                self.session.set_status(message);
+            }
             // The page lays itself out and has no viewer, tabs or panels.
             other => crate::debug_log::log("workbench page", format!("ignored action {other:?}")),
         }
