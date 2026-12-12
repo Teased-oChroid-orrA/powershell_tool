@@ -18,6 +18,80 @@ pub enum ValidationError {
     NegativeFastenerSegmentLength,
     EmptyMemberStack,
     InvalidFatigueInput(&'static str),
+    InvalidConeAngle,
+    /// Member (0-based): its outer diameter does not exceed its hole.
+    MemberOuterInsideHole(usize),
+    /// Member (0-based): its hole is at least as wide as the pressure cone where the cone reaches it.
+    MemberHoleOutsideContact(usize),
+    Negative(&'static str),
+    TooMany(&'static str, u32),
+}
+
+impl std::fmt::Display for ValidationError {
+    /// Plain sentence without a final period; members are numbered from 1, as the workbench shows them.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use ThreadGeometryError as T;
+        match self {
+            Self::Thread(T::NonPositiveDiameter) => f.write_str("thread diameters must be above zero"),
+            Self::Thread(T::NonPositivePitch) => f.write_str("thread pitch must be above zero"),
+            Self::Thread(T::ZeroStarts) => f.write_str("thread needs at least one start"),
+            Self::Thread(T::MajorNotGreaterThanMinor) => f.write_str("thread major diameter must exceed the minor diameter"),
+            Self::Thread(T::InvalidThreadAngle) => f.write_str("thread angle must be between 0 and 180 degrees"),
+            Self::Thread(T::PitchDiameterOutOfRange) => f.write_str("pitch diameter must lie between the minor and major diameters"),
+            Self::NonPositiveModulus => f.write_str("fastener modulus must be above zero"),
+            Self::InvalidPoissonRatio => f.write_str("Poisson's ratio must be at least 0 and below 0.5"),
+            Self::NegativeFriction => f.write_str("friction coefficients cannot be negative"),
+            Self::ZeroMemberThickness => f.write_str("every member needs a thickness above zero"),
+            Self::NonPositiveMemberModulus => f.write_str("every member needs a modulus above zero"),
+            Self::NonFiniteValue(what) => write!(f, "{what} is not a usable number"),
+            Self::ZeroContactArea => f.write_str("bearing outer radius must exceed the inner radius"),
+            Self::NegativeFastenerSegmentLength => f.write_str("shank length cannot be negative"),
+            Self::EmptyMemberStack => f.write_str("add at least one clamped member"),
+            Self::InvalidFatigueInput(what) => f.write_str(what),
+            Self::InvalidConeAngle => f.write_str("pressure cone half angle must be at least 0 and below 90 degrees"),
+            Self::MemberOuterInsideHole(i) => write!(f, "member {}: outer diameter must exceed its hole", i + 1),
+            Self::MemberHoleOutsideContact(i) => write!(f, "member {}: hole is as wide as the bearing contact, nothing is clamped", i + 1),
+            Self::Negative(what) => write!(f, "{what} cannot be negative"),
+            Self::TooMany(what, max) => write!(f, "{what} is limited to {max}"),
+        }
+    }
+}
+
+impl std::error::Error for ValidationError {}
+
+/// A finite value that is not below zero.
+pub fn validate_not_negative(value: f64, what: &'static str) -> Result<(), ValidationError> {
+    if !value.is_finite() {
+        return Err(ValidationError::NonFiniteValue(what));
+    }
+    if value < 0.0 {
+        return Err(ValidationError::Negative(what));
+    }
+    Ok(())
+}
+
+/// The pressure cone (diameter `contact_diameter` at both faces, opening at `cone_half_angle_deg`) must leave an annulus of
+/// material in every member: without one the slice area is zero and the compliance is meaningless.
+pub fn validate_cone(stack: &MemberStack, contact_diameter: f64, cone_half_angle_deg: f64) -> Result<(), ValidationError> {
+    if !cone_half_angle_deg.is_finite() || !(0.0..90.0).contains(&cone_half_angle_deg) {
+        return Err(ValidationError::InvalidConeAngle);
+    }
+    let tan = cone_half_angle_deg.to_radians().tan();
+    let total = stack.total_thickness();
+    let mut start = 0.0;
+    for (i, m) in stack.members.iter().enumerate() {
+        let end = start + m.thickness;
+        if m.outer_diameter.is_some_and(|od| od.is_nan() || od <= m.hole_diameter) {
+            return Err(ValidationError::MemberOuterInsideHole(i));
+        }
+        // The cone is narrowest where the member comes closest to a face.
+        let nearest = start.min(total - end).max(0.0);
+        if m.hole_diameter >= contact_diameter + 2.0 * nearest * tan {
+            return Err(ValidationError::MemberHoleOutsideContact(i));
+        }
+        start = end;
+    }
+    Ok(())
 }
 
 pub fn validate_thread(thread: &ThreadGeometry) -> Result<(), ValidationError> {

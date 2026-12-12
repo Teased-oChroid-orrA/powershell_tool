@@ -208,11 +208,11 @@ impl NumberTarget {
             NumberTarget::MemberPoissonRatio(i) => format!("Member {} Poisson's Ratio", i + 1),
             NumberTarget::MemberHoleDiameter(i) => format!("Member {} Hole Diameter", i + 1),
             NumberTarget::MemberOuterDiameter(i) => format!("Member {} Outer Diameter (0=unbounded)", i + 1),
-            NumberTarget::MuThreadTolPct => "Thread Friction Tolerance".to_string(),
-            NumberTarget::MuBearingTolPct => "Bearing Friction Tolerance".to_string(),
-            NumberTarget::PitchDiameterTol => "Pitch Diameter Tolerance".to_string(),
-            NumberTarget::BearingRadiusTol => "Bearing Radius Tolerance".to_string(),
-            NumberTarget::TorqueTolPct => "Applied Torque Tolerance".to_string(),
+            NumberTarget::MuThreadTolPct => "Thread Friction Tolerance (\u{b1})".to_string(),
+            NumberTarget::MuBearingTolPct => "Bearing Friction Tolerance (\u{b1})".to_string(),
+            NumberTarget::PitchDiameterTol => "Pitch Diameter Tolerance (\u{b1})".to_string(),
+            NumberTarget::BearingRadiusTol => "Bearing Radius Tolerance (\u{b1})".to_string(),
+            NumberTarget::TorqueTolPct => "Applied Torque Tolerance (\u{b1})".to_string(),
             NumberTarget::MonteCarloSamples => "Monte Carlo Samples".to_string(),
             NumberTarget::MonteCarloSeed => "Monte Carlo Seed".to_string(),
             NumberTarget::EngagedThreads => "Engaged Thread Count".to_string(),
@@ -251,13 +251,33 @@ impl NumberTarget {
                 format!("{value:.0} psi")
             }
             NumberTarget::TurnsAfterSnug => format!("{value:.4} rev"),
-            NumberTarget::MuThreadTolPct | NumberTarget::MuBearingTolPct | NumberTarget::TorqueTolPct => format!("\u{b1}{value:.1}%"),
-            NumberTarget::PitchDiameterTol | NumberTarget::BearingRadiusTol => format!("\u{b1}{value:.4} in"),
+            NumberTarget::MuThreadTolPct | NumberTarget::MuBearingTolPct | NumberTarget::TorqueTolPct => format!("{value:.1} %"),
+            NumberTarget::PitchDiameterTol | NumberTarget::BearingRadiusTol => format!("{value:.4} in"),
             NumberTarget::MonteCarloSamples => format!("{value:.0}"),
             NumberTarget::MonteCarloSeed => format!("{value:.0}"),
             _ => format!("{value:.4} in"),
         }
     }
+}
+
+/// How many intervals each curve is solved over.
+pub const CURVE_STEPS: usize = 40;
+
+/// The joint's two curves (`PreloadModel::curves`), points as `[x, y]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Curves {
+    /// Installation torque (in-lbf) against preload (lbf), up to 1.5 times this joint's torque.
+    pub torque_preload: Vec<[f64; 2]>,
+    /// The worst-case preload band over the same torques; empty without the uncertainty analysis.
+    pub preload_low: Vec<[f64; 2]>,
+    pub preload_high: Vec<[f64; 2]>,
+    /// External axial load (lbf) against bolt load and against clamp load (lbf), past separation.
+    pub bolt_load: Vec<[f64; 2]>,
+    pub clamp_load: Vec<[f64; 2]>,
+    /// The joint as solved: its torque and preload, and the external load that would separate it.
+    pub applied_torque: f64,
+    pub preload: f64,
+    pub separation_load: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,14 +327,13 @@ pub fn row_label(row: FieldRow) -> &'static str {
     }
 }
 
-/// One-line description shown in the bottom "Hint" panel while this row is
-/// selected - same purpose as `bushing/model.rs::field_hint`.
+/// The longer explanation of an input row - the window shows it as the row's tooltip and under a row being typed.
 pub fn field_hint(row: FieldRow) -> &'static str {
     match row {
         FieldRow::Header(_) => "",
         FieldRow::ToggleMode => "Torque Controlled solves preload from applied torque (the physical installation process). Preload Controlled and Nut Rotation Controlled invert the solve for design studies.",
         FieldRow::OpenBoltPicker => "Pick a standard AN3-AN20 aerospace bolt to auto-fill every thread dimension and the shank diameter below - Esc closes without changing anything, and every filled-in value can still be hand-edited afterward.",
-        FieldRow::OpenTemplatePicker => "Pick a common bolted-joint stack-up (washers, plates, shim, fitting, nut...) or press g in the window to generate random joints until one looks right. Applying it fills the member stack, bearing radii, shank length, nut data and a typical torque, then analyzes it - everything stays editable.",
+        FieldRow::OpenTemplatePicker => "Pick a common bolted-joint stack-up (washers, plates, shim, fitting, nut...) or generate random joints until one looks right. Applying it fills the member stack, bearing radii, shank length, nut data and a typical torque, then analyzes it - everything stays editable.",
         FieldRow::ToggleTighteningFrom => "Which component actually rotates during installation - the friction torque path (and which bearing surface's diameter matters) differs between the two.",
         FieldRow::Number(NumberTarget::AppliedTorque) => "Installation torque applied at the wrench. The solver finds the preload whose full thread+bearing+prevailing torque equilibrium matches this value.",
         FieldRow::Number(NumberTarget::TargetPreload) => "Desired clamping force - the solver reports the installation torque that would produce it.",
@@ -323,7 +342,7 @@ pub fn field_hint(row: FieldRow) -> &'static str {
         FieldRow::Number(NumberTarget::MuThread) => "Thread-thread friction coefficient - the dominant term in the full V-thread torque equation.",
         FieldRow::Number(NumberTarget::MuBearing) => "Friction coefficient at the rotating bearing face (under the head, nut, or washer).",
         FieldRow::ToggleBearingModel => "Contact-pressure assumption under the bearing face - Uniform Pressure (new/rigid parts) or Uniform Wear (broken-in/softer parts) - changes the effective friction radius, not the friction coefficient itself.",
-        FieldRow::AdvancedSection => "Friction model, member stiffness model, thread detail (filled in by the Bolt picker), member outer geometry, uncertainty and thread load distribution. Enter, Space or a click opens and closes the section; the solve uses these values whether it is open or not.",
+        FieldRow::AdvancedSection => "Friction model, member stiffness model, thread detail (filled in by the Bolt picker), member outer geometry, uncertainty and thread load distribution. A click opens and closes the section; the solve uses these values whether it is open or not.",
         FieldRow::ToggleMemberStiffness => "How the clamped members' compliance is found. Pressure Cone uses the half-angle below. Finite Element meshes the stack on the general FE kernel (fea-core) and uses the cone half-angle that reproduces its compliance, so the whole solve (preload, load fraction, separation, slip) follows the FE value. Falls back to the cone angle while the FE result is pending or unavailable.",
         FieldRow::Number(NumberTarget::PrevailingTorque) => "Constant torque from a self-locking nut/insert, independent of preload - kept separate from the preload-producing friction torque.",
         FieldRow::Number(NumberTarget::BearingInnerRadius) => "Inner radius of the nut-side annular bearing contact (the clearance hole radius). Always used for clamped-member contact pressure, and for the torque solve when Tightening From is Nut.",
@@ -785,6 +804,43 @@ impl PreloadModel {
         }
     }
 
+    /// The two curves of this joint, or `None` while it has no solution or no preload. Every point is one more solve by
+    /// `fastened-joint-solver`; the Monte Carlo and per-thread parts, which the curves do not show, are left out.
+    pub fn curves(&self) -> Option<Curves> {
+        let solution = self.output.as_ref().ok()?;
+        if !(solution.preload > 0.0 && solution.torque.applied > 0.0) {
+            return None;
+        }
+        let mut base = self.build_inputs();
+        base.monte_carlo = None;
+        base.thread_load_distribution = None;
+        let steps = |top: f64| (0..=CURVE_STEPS).map(move |i| top * i as f64 / CURVE_STEPS as f64);
+
+        let mut curves = Curves { applied_torque: solution.torque.applied, preload: solution.preload, ..Curves::default() };
+        for torque in steps(1.5 * solution.torque.applied) {
+            let mut inputs = base.clone();
+            inputs.mode = AnalysisMode::TorqueControlled { applied_torque: torque };
+            let Ok(point) = compute(&inputs) else { return None };
+            curves.torque_preload.push([torque, point.preload]);
+            if let Some(u) = point.uncertainty {
+                curves.preload_low.push([torque, u.preload_min]);
+                curves.preload_high.push([torque, u.preload_max]);
+            }
+        }
+
+        // Past separation the clamp load is zero and the bolt carries the whole load; show a little of that.
+        let separation = fastened_joint_solver::service::apply_external_load(solution.preload, solution.compliance.load_fraction, 0.0).separation_load;
+        if separation.is_finite() {
+            curves.separation_load = Some(separation);
+            for load in steps(1.3 * separation) {
+                let state = fastened_joint_solver::service::apply_external_load(solution.preload, solution.compliance.load_fraction, load);
+                curves.bolt_load.push([load, state.bolt_load]);
+                curves.clamp_load.push([load, state.member_load]);
+            }
+        }
+        Some(curves)
+    }
+
     pub fn recompute(&mut self) {
         self.output = compute(&self.build_inputs());
     }
@@ -1087,6 +1143,42 @@ mod tests {
         assert_eq!(model.mode, Mode::RotationControlled);
         model.toggle_mode();
         assert_eq!(model.mode, Mode::TorqueControlled);
+    }
+
+    /// Both curves pass through the joint as solved, and follow the load-sharing law on either side of separation.
+    #[test]
+    fn the_curves_pass_through_the_solved_joint() {
+        let mut model = PreloadModel { external_load_enabled: true, uncertainty_enabled: true, ..PreloadModel::default() };
+        model.recompute();
+        let solution = model.output.clone().expect("the default joint solves");
+        let c = model.curves().expect("a solved joint with preload has curves");
+
+        assert_eq!(c.torque_preload.first(), Some(&[0.0, 0.0]));
+        assert_eq!(c.torque_preload.len(), CURVE_STEPS + 1);
+        assert!(c.torque_preload.windows(2).all(|w| w[1][1] >= w[0][1]), "preload rises with torque");
+        // The solved torque is two thirds of the way along the sweep's range.
+        let at = |points: &[[f64; 2]], x: f64| {
+            let i = points.iter().position(|p| p[0] >= x).expect("in range").max(1);
+            let (a, b) = (points[i - 1], points[i]);
+            a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+        };
+        assert!((at(&c.torque_preload, c.applied_torque) / solution.preload - 1.0).abs() < 1e-3);
+        assert!(at(&c.preload_low, c.applied_torque) < solution.preload && solution.preload < at(&c.preload_high, c.applied_torque));
+
+        let separation = c.separation_load.expect("a load fraction below 1 separates");
+        assert_eq!(c.bolt_load[0], [0.0, solution.preload]);
+        assert_eq!(c.clamp_load[0], [0.0, solution.preload]);
+        let last = *c.clamp_load.last().unwrap();
+        assert!(last[0] > separation && last[1] == 0.0, "past separation nothing is clamped");
+        assert_eq!(c.bolt_load.last().unwrap()[1], last[0], "and the bolt carries the whole load");
+    }
+
+    #[test]
+    fn an_unsolvable_joint_has_no_curves() {
+        let mut model = PreloadModel::default();
+        model.commit_number(NumberTarget::MemberThickness(0), 0.0);
+        assert!(model.output.is_err());
+        assert!(model.curves().is_none());
     }
 
     #[test]

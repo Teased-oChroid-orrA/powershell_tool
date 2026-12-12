@@ -1,5 +1,5 @@
 'use strict';
-// The centre of the Bushing page: the 3D picture (WebGL2) and the two dimensioned drawings (SVG). Both are the
+// The centre of a workbench page: the 3D picture (WebGL2) and its dimensioned drawings (SVG). Both are the
 // program's own data (`scene`, `sketch`); nothing here knows engineering. The camera matches the native viewer's
 // (yaw about the vertical axis, then pitch; orthographic; x right, y up, z away), so a standard view looks the same.
 const View = (() => {
@@ -41,14 +41,14 @@ void main(){
 }`;
   const FS_FILL = `#version 300 es
 precision highp float;
-in float vT; in vec3 vV; uniform vec3 uKey[4]; uniform float uParts; out vec4 o;
+in float vT; in vec3 vV; uniform vec3 uKey[4]; uniform float uParts; uniform float uAlpha; out vec4 o;
 void main(){
  vec3 n=cross(dFdx(vV),dFdy(vV));
  float light=max(.12,1.-.42*(1.-abs(n.z)/max(length(n),1e-20)));
  float t=clamp(vT,0.,1.); vec3 c;
  if(uParts>.5){float x=t*3.; int i=int(min(floor(x),2.)); c=mix(uKey[i],uKey[i+1],x-float(i))*light;}
  else c=vec3(t,.3+.6*(1.-abs(2.*t-1.)),1.-t);
- o=vec4(c,1.);
+ o=vec4(c*uAlpha,uAlpha);
 }`;
   const FS_LINE = `#version 300 es
 precision highp float;
@@ -60,7 +60,7 @@ void main(){ o=vec4(uColor,1.); }`;
     const p = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
     const u = {};
-    for (const n of ['uCam', 'uView', 'uBias', 'uRange', 'uKey', 'uParts', 'uColor']) u[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uCam', 'uView', 'uBias', 'uRange', 'uKey', 'uParts', 'uColor', 'uAlpha']) u[n] = gl.getUniformLocation(p, n);
     return { p, u };
   }
   function setup() {
@@ -127,7 +127,7 @@ void main(){ o=vec4(uColor,1.); }`;
     const be = mk(gl.ELEMENT_ARRAY_BUFFER, e.feature), bm = mk(gl.ELEMENT_ARRAY_BUFFER, e.mesh);
     let radius = 0;
     for (let i = 0; i < pos.length; i += 3) radius = Math.max(radius, Math.hypot(pos[i], pos[i + 1], pos[i + 2]));
-    bufs = { vao, b: [bp, bv, bt, be, bm], tri: bt, feature: be, mesh: bm, nTri: tri.length, nFeature: e.feature.length, nMesh: e.mesh.length, radius: radius || 1 };
+    bufs = { vao, b: [bp, bv, bt, be, bm], tri: bt, feature: be, mesh: bm, nTri: tri.length, nFeature: e.feature.length, nMesh: e.mesh.length, radius: radius || 1, seeThrough: scene.translucent || null };
   }
 
   // The colour of the lines: dark on a light ground, light on a dark one (the native viewer's rule).
@@ -167,7 +167,18 @@ void main(){ o=vec4(uColor,1.); }`;
       gl.uniform3fv(prog.fill.u.uKey, key); gl.uniform1f(prog.fill.u.uParts, parts ? 1 : 0);
       gl.colorMask(colour, colour, colour, colour);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.tri);
-      gl.drawElements(gl.TRIANGLES, bufs.nTri, gl.UNSIGNED_INT, 0);
+      // Triangles from `first` on are see-through (what they enclose shows): solid ones first, then those blended
+      // over them without writing depth. A depth-only pass (hidden lines) takes them all as solid.
+      const see = colour && bufs.seeThrough;
+      const solid = see ? Math.min(bufs.nTri, 3 * see.first) : bufs.nTri;
+      gl.uniform1f(prog.fill.u.uAlpha, 1);
+      gl.drawElements(gl.TRIANGLES, solid, gl.UNSIGNED_INT, 0);
+      if (solid < bufs.nTri) {
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+        gl.uniform1f(prog.fill.u.uAlpha, see.opacity);
+        gl.drawElements(gl.TRIANGLES, bufs.nTri - solid, gl.UNSIGNED_INT, 4 * solid);
+        gl.disable(gl.BLEND); gl.depthMask(true);
+      }
       gl.colorMask(true, true, true, true);
     };
     const lines = (buffer, n, colour, depthFunc, bias) => {
@@ -269,6 +280,7 @@ void main(){ o=vec4(uColor,1.); }`;
   function sketches(m) {
     ['skAxial', 'skCross'].forEach((id, i) => {
       const box = $(id), pane = m.panes[i];
+      if (!box) return; // a page with one drawing
       const svg = box.querySelector('.svgbox');
       const html = pane ? sketchSvg(pane) : `<div class="nodraw">${m.any ? '' : 'Nothing to draw: the inputs describe no bushing in a housing yet.'}</div>`;
       if (svg.dataset.html !== html) { svg.dataset.html = html; svg.innerHTML = html; }
