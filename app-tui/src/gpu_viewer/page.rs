@@ -1,6 +1,6 @@
-//! Data for a workbench's page: the pieces the Pressure Vessel window draws over the viewport (case pills, the supported
-//! line drawn to scale with its margin curve, the "Minimum wall by requirement" table). Plain data like `ui`; `gui/page.rs`
-//! draws it and reports clicks as the `action` of the piece clicked.
+//! Data for a workbench's tables and pills, and the Pressure Vessel's supported line drawn to scale with its margin
+//! curve. Plain data like `ui`: `page_host` sends it to the HTML windows, `gui/page.rs` paints the pills and tables of
+//! the native ones, and a click reports the `action` of the piece clicked.
 use super::{controller::UiAction, editor::session::Tone};
 
 /// A rounded chip: a state when `action` is `None`, a button or a choice (`selected`) when it has one.

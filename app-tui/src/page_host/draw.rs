@@ -27,9 +27,9 @@ fn floats(v: impl Iterator<Item = f32>) -> String {
 }
 
 /// The 3D picture: positions (x y z per vertex, scaled to a unit span), one colour value per vertex, triangles. The
-/// colour range and its meaning go with it; `empty` is the session's "Nothing to draw: why" placeholder.
+/// colour range and its meaning go with it; `empty` marks the session's placeholder, whose label the page shows instead.
 pub fn scene_message(s: &Scene) -> Value {
-    let empty = s.label.starts_with("Nothing to draw");
+    let empty = crate::gpu_viewer::editor::drawing::is_empty(s);
     json!({
         "t": "scene", "label": s.label, "field": s.field_label, "range": s.range, "empty": empty,
         "n": s.positions.len(), "triangles": s.triangles.len() / 3,
@@ -132,5 +132,13 @@ mod tests {
         assert_eq!(m["val"].as_str().unwrap().len(), 16, "12 bytes");
         assert_eq!(m["empty"], false);
         assert_eq!(m["field"], "Hoop stress");
+    }
+
+    #[test]
+    fn a_placeholder_scene_is_empty_however_it_is_labelled() {
+        use crate::gpu_viewer::editor::drawing::empty;
+        for label in ["vessel | nothing to draw", "Nothing to draw: no edge distance"] {
+            assert_eq!(scene_message(&empty(label.into(), [0.0, 1.0]))["empty"], true, "{label}");
+        }
     }
 }

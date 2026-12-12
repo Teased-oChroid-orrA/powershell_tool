@@ -113,6 +113,11 @@ impl Inventory {
 }
 
 #[test]
+fn the_page_and_the_files_it_names_are_served() {
+    crate::html_kit::assets::check_page(super::ui::asset, "Pressure Vessel");
+}
+
+#[test]
 fn every_inventory_feature_is_reached_through_the_page() {
     let (mut b, dir) = bridge();
     let mut ve = Inventory(BTreeSet::new());
@@ -268,7 +273,7 @@ fn every_inventory_feature_is_reached_through_the_page() {
     let run = line_items(&s, "run")[0];
     ve.check(&[42], run["curve"].as_array().unwrap().len() > 2 && !run["supports"].as_array().unwrap().is_empty() && run["loads"].as_array().unwrap().len() == 1, "drawing with margin curve");
     let table = line_items(&s, "table").into_iter().find(|t| !t["add"].is_null()).expect("the editable table").clone();
-    ve.check(&[37, 42], table["rows"][0]["cells"][0]["k"] == "edit" && table["rows"][0]["cells"][4]["k"] == "wall", "editable table on the run view");
+    ve.check(&[37, 42], table["rows"][0]["cells"][0]["k"] == "edit" && table["rows"][0]["cells"][4]["k"] == "wall", &format!("editable table on the run view: {table}"));
     let rows = table["rows"].as_array().unwrap().len();
     click(&mut b, &s, &table["add"]["action"]);
     let s = settle(&mut b);
@@ -313,4 +318,39 @@ fn a_line_run_case_opens_and_undoes_without_repeating_its_work() {
     press(&mut b, None, "Redo");
     // One recompute each (it was fifteen): generous for a debug build.
     assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+}
+
+/// Writes the messages a page would get (the 3D picture, then the line run) as JSON, for a browser render harness, and
+/// prints the open / edit latency and the payload sizes:
+/// `VESSEL_DUMP=/path/dump.json cargo test -p app-tui --lib dump_the_vessel_messages -- --ignored --nocapture`.
+#[test]
+#[ignore = "writes a file for the render harness; needs VESSEL_DUMP"]
+fn dump_the_vessel_messages_for_the_render_harness() {
+    let Ok(out) = std::env::var("VESSEL_DUMP") else { return };
+    let t = Instant::now();
+    let (mut b, _dir) = bridge();
+    let first = b.tick();
+    let open = t.elapsed();
+    let bytes = |m: &[Value], kind: &str| m.iter().filter(|m| m["t"] == kind).map(|m| m.to_string().len()).sum::<usize>();
+    eprintln!("open and first tick: {open:?}; snapshot {} bytes, scene {} bytes", bytes(&first, "snap"), bytes(&first, "scene"));
+    let slowest = |b: &mut B, label: &str, values: &[&str]| {
+        values.iter().map(|v| {
+            let s = fresh(b);
+            let i = input(&s, label)["action"].clone();
+            let t = Instant::now();
+            b.handle(&json!({"op": "field", "g": s["g"], "i": i, "text": v}));
+            b.tick();
+            t.elapsed()
+        }).max().unwrap()
+    };
+    eprintln!("slowest typed edit to messages: {:?}", slowest(&mut b, "Outer Diameter", &["7", "8", "9", "6"]));
+    let model = first;
+    press(&mut b, Some("Tools"), "Line run");
+    settle(&mut b);
+    eprintln!("slowest typed edit with the line run on: {:?}", slowest(&mut b, "Run length (in)", &["90", "110", "100", "120"]));
+    settle(&mut b);
+    b.handle(&json!({"op": "ready"}));
+    let line = b.tick();
+    eprintln!("line run: snapshot {} bytes", bytes(&line, "snap"));
+    std::fs::write(out, json!({"model": model, "line": line}).to_string()).unwrap();
 }

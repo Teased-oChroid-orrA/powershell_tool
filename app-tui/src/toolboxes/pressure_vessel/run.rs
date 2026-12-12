@@ -198,7 +198,7 @@ impl PressureVesselModel {
         } else {
             match solve_per_criterion(&inputs, 200, 1e-9) {
                 Ok(s) => s.rows.into_iter().map(|r| (r.requirement, r.outcome)).collect(),
-                Err(e) => return Some(Err(format!("{e:?}"))),
+                Err(e) => return Some(Err(e.to_string())),
             }
         };
         let outcomes = walls::cylinder_outcome(&self.requirements, &slot, &solved);
