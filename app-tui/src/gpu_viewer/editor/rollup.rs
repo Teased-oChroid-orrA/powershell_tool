@@ -249,7 +249,7 @@ pub fn evaluate(kind: Kind, path: &Path, text: &str, ctl: &Ctl) -> Result<Evalua
             Ok(no_margin(&problem.name, "A finite-element problem holds no allowable, so it has no margin of safety. Open it in the FEA Workbench for its stresses."))
         }
         Kind::FeaMembers => {
-            fea_problem::members::MemberProblem::from_json(text)?;
+            serde_json::from_str::<fea_problem::members::MemberProblem>(text).map_err(|e| format!("not a members model: {e}"))?;
             Ok(no_margin("", "A members model holds no allowable stress, so it has no margin of safety. Open it in the FEA Workbench for its results."))
         }
     }
@@ -263,4 +263,4 @@ fn no_margin(name: &str, why: &str) -> Evaluation {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

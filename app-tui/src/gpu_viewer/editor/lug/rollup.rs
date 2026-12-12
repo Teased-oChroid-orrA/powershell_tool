@@ -36,3 +36,29 @@ pub(in super::super) fn evaluate(text: &str, ctl: &Ctl) -> Result<Evaluation, St
     e.skipped = skipped;
     Ok(e)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rollup::tests::{ctl, temp};
+    use super::super::LugSession;
+    use super::*;
+    use crate::gpu_viewer::editor::authoring::Authoring;
+
+    #[test]
+    fn it_agrees_with_the_lug_window() {
+        let base = LugUiModel { plastic: false, ..Default::default() };
+        let heavy = LugUiModel { load: base.load * 40.0, ..base.clone() };
+        for (tag, m) in [("default", base), ("heavy", heavy)] {
+            let file = LugFile::capture(&m, tag);
+            let e = ctl(|c| evaluate(&file.to_json(), c)).unwrap();
+            let mut window = LugSession::new(&file, temp(tag).join("case.json"));
+            let started = std::time::Instant::now();
+            while window.current_run().is_none() && window.error().is_none() {
+                assert!(started.elapsed().as_secs() < 300, "the analysis never answered");
+                window.poll();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert!(window.verdict().starts_with(e.verdict.label()), "{tag}: {:?} against {}", e.verdict, window.verdict());
+        }
+    }
+}

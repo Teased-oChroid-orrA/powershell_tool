@@ -39,3 +39,26 @@ pub(in super::super) fn evaluate(text: &str) -> Result<Evaluation, String> {
     e.skipped = skipped;
     Ok(e)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rollup::tests::temp;
+    use super::super::BushingSession;
+    use super::*;
+    use crate::toolboxes::bushing::model::BushingModel;
+
+    #[test]
+    #[allow(clippy::field_reassign_with_default)] // the model has private fields, so no struct update
+    fn it_agrees_with_the_bushing_window() {
+        let mut thin = BushingModel::default();
+        thin.edge_dist = 0.3;
+        for (tag, m) in [("default", BushingModel::default()), ("thin", thin)] {
+            let file = BushingFile::capture(&m, tag);
+            let e = evaluate(&file.to_json()).unwrap();
+            let window = BushingSession::new(&file, temp(tag).join("case.json"));
+            assert_eq!(e.verdict == Verdict::Pass, window.failing() == 0, "{tag}");
+            let governing = &window.model().output.governing;
+            assert_eq!(e.checks.iter().find(|c| c.name == governing.name).and_then(|c| c.margin), Some(governing.margin), "{tag}");
+        }
+    }
+}

@@ -1,0 +1,48 @@
+/* Margin Summary page: the shell (header, dialog, table, buttons) is html_kit/ui/workbench.css; this file is what only this page has. */
+:root{--soft:color-mix(in srgb,var(--raised) 55%,var(--line));--view:color-mix(in srgb,var(--bg) 80%,var(--panel));--shadow:0 10px 30px #0006}
+.app{grid-template-rows:auto auto minmax(0,1fr);padding-bottom:24px}
+main{grid-template-columns:236px minmax(0,1fr)}
+.tiles{display:flex;gap:8px;align-items:stretch;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto}
+.tileset{display:flex;gap:8px}
+.tile{min-width:100px;flex:none;text-align:left;border-radius:12px;padding:6px 12px;border:1px solid var(--soft);background:var(--raised)}
+.tile b{display:block;font-size:21px;font-variant-numeric:tabular-nums;line-height:1.2}
+.tile span{font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.tile[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.tile.FAIL b{color:var(--err)}.tile.REVIEW b,.tile.UNREADABLE b{color:var(--warn)}.tile.PASS b{color:var(--ok)}.tile.NO b{color:var(--muted)}
+.tile.zero b{color:var(--muted)}
+.run{flex:1;min-width:280px;display:grid;align-content:center;gap:5px;padding:0 6px}
+.run .bar{height:6px;border-radius:9px;background:var(--field);overflow:hidden}
+.run .bar i{display:block;height:100%;background:linear-gradient(90deg,#d96b2b,#ffc47a);transition:width .2s}
+.grid{overflow:auto;background:var(--view);min-height:0}
+.grid th{top:0;background:var(--panel);padding:7px 8px}
+.grid th.r{text-align:right}
+.grid td{padding:7px 8px;vertical-align:top}
+.grid tr.case{cursor:pointer}
+.grid tr.case:hover td{background:color-mix(in srgb,var(--raised) 60%,transparent)}
+.grid tr.case.open td{background:var(--select)}
+.grid td.name{overflow-wrap:break-word;min-width:128px}
+.v{display:inline-block;min-width:74px;text-align:center}
+.tag.none{color:var(--muted)}
+.ms{font-variant-numeric:tabular-nums;font-weight:650;text-align:right;white-space:nowrap}
+.ms.neg{color:var(--err)}.ms.thin{color:var(--warn)}
+.meter{width:110px;height:6px;border-radius:9px;background:var(--field);position:relative;margin-top:6px}
+.meter i{position:absolute;top:0;bottom:0;border-radius:9px;background:var(--ok)}
+.meter i.neg{background:var(--err)}.meter i.thin{background:var(--warn)}
+.meter u{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
+.flag{display:inline-block;border:1px solid var(--warn);color:var(--warn);border-radius:8px;font-size:10px;padding:0 7px;margin:0 4px 3px 0}
+.detail>td{background:var(--field);padding:10px 16px 14px}
+.detail table td{padding:3px 8px}
+.detail table th{position:static;background:transparent}
+.detail ul{margin:6px 0 0;padding-left:18px}
+.src{display:flex;gap:6px;align-items:center;font-size:12px;margin:3px 0;overflow-wrap:anywhere}
+.src span{flex:1;min-width:0}
+.opt{display:flex;justify-content:space-between;width:100%;border:0;background:transparent;border-radius:8px;padding:4px 8px;color:var(--dim)}
+.opt[aria-pressed=true]{background:var(--select);color:var(--text)}
+.opt i{font-style:normal;color:var(--muted);font-size:11px}
+h3{margin:12px 0 6px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.empty{display:grid;justify-items:center;gap:8px;padding:60px 24px;color:var(--muted);text-align:center}
+.empty[hidden]{display:none}
+.empty strong{color:var(--text);font-size:15px}
+.status{position:fixed;left:0;right:0;bottom:0;padding:3px 14px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:5}
+/* The kit stacks its three-pane pages below 1080px; this page has a rail and a table, which stay side by side. */
+@media(max-width:1080px){body{overflow:hidden}.app{height:100vh}main{grid-template-columns:170px minmax(0,1fr)}main>aside.left{grid-column:1;grid-row:1;max-height:none}header{white-space:nowrap}.meter{width:48px}.tile{min-width:84px}.grid td,.grid th{padding:6px 5px}}

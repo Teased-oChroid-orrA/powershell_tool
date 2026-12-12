@@ -100,6 +100,7 @@ nodes.
 | Search workbench window (HTML page over the one `SearchSession` backend; dashboard tile starts it as its own process) | `app-tui/src/search_host/` | `app-tui/src/search_host/AGENTS.md` + `app-tui/src/gpu_viewer/editor/search/AGENTS.md` (backend) | Active. WebView2 / WebKit (ADR-027, supersedes ADR-026); the native egui page was removed. Design: `docs/search-workbench-redesign.md`. |
 | Material Lookup window (HTML page over `MaterialLookupState`; search, facets, table, compare, report) | `app-tui/src/materials_host/` | `app-tui/src/materials_host/AGENTS.md` | Active. ADR-032 (`--gpu-materials-html`); the native egui window was removed. Design: `docs/materials-workbench-redesign.md`. |
 | Preload Analysis window (HTML page over `PreloadSession`) | `app-tui/src/preload_host/` | `app-tui/src/preload_host/AGENTS.md` + `app-tui/src/gpu_viewer/editor/preload/AGENTS.md` | Active. ADR-034; `--gpu-preload-html`. |
+| Margin Summary window (every saved case run again with its own solver, one table worst first, report and CSV) | `app-tui/src/margins_host/` | `app-tui/src/margins_host/AGENTS.md` | Active. ADR-037 (`--gpu-margins-html`); per-workbench rules in `gpu_viewer/editor/*/rollup.rs`. |
 | Taper Surface solver and HTML front end (points located by distance along a multi-tapering surface) | `taper-surface/` | `taper-surface/AGENTS.md` | Active. No GUI dependency; window host `app-tui/src/taper_host` on `html_kit` (WebView2 / WebKit, ADR-025, ADR-030). |
 | Shared math (Lamé, materials) | `engineering-math/`, `mechanics-core/` | *(no node)* | No re-export shim; import directly. |
 | Vendored OCR engine (`ocrs` 0.12.2 plus per-character confidence) | `third_party/ocrs/` | `third_party/ocrs/NOTICE.md` | Active. Excluded from the workspace (own `[workspace]`); `search-core` uses it as a path dependency. Keep the `rten =0.24.0` pin. Standalone tests: `cargo test --release --manifest-path third_party/ocrs/Cargo.toml` (delete the `target/` and `Cargo.lock` it creates). To update: re-vendor upstream, re-apply the `TextChar::confidence` change in `recognition.rs`, rerun `ocr_confidence_eval` (`docs/search-benchmarks.md`). |
@@ -256,7 +257,7 @@ The app writes `toolbench-debug.log` into the folder it was launched from (`app-
 
 ## Architecture Decisions
 
-Formal ADRs live in `docs/adr/` (ADR-001 through ADR-033, plus ADR-036: ADR-001..011
+Formal ADRs live in `docs/adr/` (ADR-001 through ADR-033, plus ADR-034, ADR-036 and ADR-037: ADR-001..011
 cover the Rust/native-search boundary, Tantivy, extraction and index
 location; ADR-012..024 cover the FEA kernel, eigen/transient methods,
 native CAD, sketch history, mesh lifecycle, front end/layout, the

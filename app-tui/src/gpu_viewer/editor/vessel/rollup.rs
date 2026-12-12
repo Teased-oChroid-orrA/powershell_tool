@@ -32,3 +32,25 @@ pub(in super::super) fn evaluate(text: &str) -> Result<Evaluation, String> {
     e.skipped = skipped;
     Ok(e)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rollup::tests::temp;
+    use super::super::VesselSession;
+    use super::*;
+
+    #[test]
+    fn it_agrees_with_the_vessel_window() {
+        let burst = PressureVesselModel { internal_pressure: 1.0e5, ..Default::default() };
+        for (tag, m) in [("default", PressureVesselModel::default()), ("burst", burst)] {
+            let file = VesselFile::capture(&m, tag);
+            let e = evaluate(&file.to_json()).unwrap();
+            let window = VesselSession::new(&file, temp(tag).join("case.json"));
+            // Advisory code checks can turn PASS into REVIEW here; they are outside the window's verdict.
+            let counted = e.checks.iter().filter(|c| !c.advisory).all(|c| c.margin.is_some_and(|m| m >= 0.0) || c.state != super::super::super::rollup::State::Failed);
+            assert_eq!(counted, window.verdict().starts_with("PASS"), "{tag}: {:?} against {}", e.verdict, window.verdict());
+            assert_eq!(e.verdict == Verdict::Fail, window.verdict().starts_with("REVIEW"), "{tag}");
+            assert!(window.verdict().contains(&format!("{} governs", e.governing)), "{tag}: {} against {}", e.governing, window.verdict());
+        }
+    }
+}

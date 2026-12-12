@@ -39,7 +39,7 @@ impl Group {
     }
 }
 
-pub const WORKBENCHES: [Workbench; 15] = [
+pub const WORKBENCHES: [Workbench; 16] = [
     Workbench { id: "search", name: "Search", summary: "Keyword filters across text, Office, zip, rtf and pdf files. HTML report, CSV and JSON export.", kind: EditorKind::Search , group: Group::Data },
     Workbench { id: "plate-edge", name: "Plate Edge", summary: "Pin in a plate near an edge: bearing, shear-out, tear-out, pin; 2D and 3D FE.", kind: EditorKind::PlateEdge, group: Group::Joints },
     Workbench { id: "thread", name: "Thread Workbench", summary: "Unified threads, helical coil and Keensert inserts; strength and damage comparison.", kind: EditorKind::Thread, group: Group::Joints },
@@ -54,6 +54,7 @@ pub const WORKBENCHES: [Workbench; 15] = [
     Workbench { id: "fea", name: "FEA Workbench", summary: "Sketch, STEP or mesh; supports, loads, solve, contour.", kind: EditorKind::Solid , group: Group::Structures },
     Workbench { id: "taper", name: "Taper Surface", summary: "Points on a multi-tapering surface from offsets measured along it; rows, section, revision compare.", kind: EditorKind::Taper , group: Group::Structures },
     Workbench { id: "members", name: "Frame and Truss", summary: "Nodes, truss and frame members, supports and loads.", kind: EditorKind::Members , group: Group::Structures },
+    Workbench { id: "margin-summary", name: "Margin Summary", summary: "Every saved case run again, worst margin first.", kind: EditorKind::Margins, group: Group::Data },
     Workbench { id: "material-lookup", name: "Material Lookup", summary: "About 1,400 materials; type to search.", kind: EditorKind::Materials , group: Group::Data },
 ];
 
@@ -69,7 +70,7 @@ impl Workbench {
     pub fn default_file(&self) -> Option<PathBuf> {
         match self.kind {
             // Search keeps its saved folder unless a recent one is reopened.
-            EditorKind::Assembly | EditorKind::Search | EditorKind::Materials | EditorKind::Taper => None,
+            EditorKind::Assembly | EditorKind::Search | EditorKind::Materials | EditorKind::Margins | EditorKind::Taper => None,
             kind => Some(std::env::current_dir().unwrap_or_default().join(kind.default_file())),
         }
     }
@@ -272,6 +273,9 @@ mod tests {
         assert_eq!(Workbench::find("search").unwrap().default_file(), None, "Search keeps its saved folder");
         assert_eq!(Workbench::find("material-lookup").unwrap().args(None), ["--gpu-materials-html"]);
         assert_eq!(Workbench::find("material-lookup").unwrap().default_file(), None, "Material Lookup has no file");
+        assert_eq!(Workbench::find("margin-summary").unwrap().args(None), ["--gpu-margins-html"]);
+        assert_eq!(Workbench::find("margin-summary").unwrap().default_file(), None, "Margin Summary has no file of its own");
+        assert!(Workbench::find("margin-summary").unwrap().kind.own_window());
         assert!(fea.default_file().unwrap().ends_with("solid-model.json"));
         let lug = Workbench::find("lug").unwrap();
         assert!(lug.default_file().unwrap().ends_with("lug-case.json"));
@@ -347,7 +351,7 @@ mod tests {
         assert_eq!(d.visible().len(), WORKBENCHES.len());
         d.group = Some(Group::Data);
         let names: Vec<_> = d.visible().iter().map(|w| w.name).collect();
-        assert_eq!(names, ["Search", "Material Lookup"]);
+        assert_eq!(names, ["Search", "Margin Summary", "Material Lookup"]);
         assert_eq!(d.count(None), WORKBENCHES.len(), "the buttons count every section, not only the chosen one");
         d.query = "bushing".into();
         assert!(d.visible().is_empty(), "a search no workbench of the section matches");

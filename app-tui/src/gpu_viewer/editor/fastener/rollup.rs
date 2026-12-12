@@ -31,3 +31,23 @@ pub(in super::super) fn evaluate(text: &str) -> Result<Evaluation, String> {
     e.skipped = skipped;
     Ok(e)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rollup::tests::temp;
+    use super::super::FastenerSession;
+    use super::*;
+
+    #[test]
+    fn it_agrees_with_the_fastener_window() {
+        let good = FastenerFile::capture(&FastenerHoleModel::default(), "default");
+        let mut bad = good.clone();
+        bad.dimensions.insert("edge distance".into(), [0.05, 0.05, 0.05]);
+        assert_eq!(evaluate(&bad.to_json()).unwrap().verdict, Verdict::Fail);
+        for (tag, file) in [("default", good), ("short edge", bad)] {
+            let e = evaluate(&file.to_json()).unwrap();
+            let window = FastenerSession::new(&file, temp(tag).join("case.json"));
+            assert_eq!(e.verdict == Verdict::Pass, window.valid() && e.skipped.is_empty(), "{tag}: {e:?}");
+        }
+    }
+}

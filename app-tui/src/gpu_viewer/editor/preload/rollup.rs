@@ -3,7 +3,7 @@
 use super::super::rollup::{Check, Ctl, Evaluation, State, Verdict};
 use super::file::PreloadFile;
 use crate::toolboxes::preload_analysis::{fe_check, model::PreloadModel, report};
-use fastened_joint_solver::SolverStatus;
+use fastened_joint_solver::solve::SolverStatus;
 
 pub(in super::super) fn evaluate(text: &str, ctl: &Ctl) -> Result<Evaluation, String> {
     let file = PreloadFile::from_json(text)?;
@@ -52,4 +52,36 @@ pub(in super::super) fn evaluate(text: &str, ctl: &Ctl) -> Result<Evaluation, St
     e.notes = notes;
     e.skipped = skipped;
     Ok(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rollup::tests::{ctl, temp};
+    use super::super::PreloadSession;
+    use super::*;
+    use crate::gpu_viewer::editor::authoring::Authoring;
+
+    #[test]
+    fn it_agrees_with_the_preload_window() {
+        let separated = PreloadModel { external_load_enabled: true, external_axial_load: 1.0e6, ..Default::default() };
+        let fe = PreloadModel { member_stiffness_fe: true, ..Default::default() };
+        for (tag, m) in [("default", PreloadModel::default()), ("separated", separated), ("fe", fe)] {
+            let file = PreloadFile::capture(&m, tag);
+            let e = ctl(|c| evaluate(&file.to_json(), c)).unwrap();
+            let mut window = PreloadSession::new(&file, temp(tag).join("case.json"));
+            let started = std::time::Instant::now();
+            while window.fe_current().is_none() && window.model().fe_input().is_some() {
+                assert!(started.elapsed().as_secs() < 120, "the member FE never answered");
+                window.poll();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            window.poll();
+            // A case that checks no margin reads NO MARGIN here and PASS in the window.
+            let passes = matches!(e.verdict, Verdict::Pass | Verdict::NoMargin);
+            assert_eq!(passes, window.verdict().starts_with("PASS"), "{tag}: {:?} against {}", e.verdict, window.verdict());
+            if let Some(m) = e.margin.filter(|_| e.verdict != Verdict::NoMargin) {
+                assert!(window.verdict().contains(&crate::theme::fmt_margin(m)), "{tag}: {m} against {}", window.verdict());
+            }
+        }
+    }
 }

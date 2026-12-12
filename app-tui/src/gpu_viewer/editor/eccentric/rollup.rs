@@ -31,3 +31,30 @@ pub(in super::super) fn evaluate(path: &Path, text: &str, ctl: &Ctl) -> Result<E
     e.depends.push(case);
     Ok(e)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rollup::tests::{ctl, temp};
+    use super::*;
+
+    #[test]
+    fn it_agrees_with_the_spin_analysis_and_refuses_a_missing_bushing_case() {
+        let dir = temp("eccentric");
+        let bushing = BushingModel::default();
+        let file = EccentricFile::new("cam", "bush.json", &Default::default());
+        let path = dir.join("ecc.json");
+        std::fs::write(&path, file.to_json()).unwrap();
+        let why = ctl(|c| evaluate(&path, &file.to_json(), c)).unwrap_err();
+        assert!(why.contains("bush.json"), "{why}");
+
+        std::fs::write(dir.join("bush.json"), BushingFile::capture(&bushing, "bush").to_json()).unwrap();
+        let e = ctl(|c| evaluate(&path, &file.to_json(), c)).unwrap();
+        let input = model::build_input(&bushing, &file.ui()).unwrap();
+        let a = eccentric_bushing::analyze(&input).unwrap();
+        assert_eq!(e.verdict == Verdict::Pass, a.wall_ok && (a.margin >= 0.0 || a.margin.is_nan()));
+        if a.wall_ok && a.margin.is_finite() {
+            assert_eq!(e.margin, Some(a.margin));
+        }
+        assert_eq!(e.depends, vec![dir.join("bush.json")]);
+    }
+}

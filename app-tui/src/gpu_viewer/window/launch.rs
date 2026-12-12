@@ -67,7 +67,7 @@ pub(super) fn build_workbench(kind: EditorKind, path: &std::path::Path) -> Resul
         EditorKind::Thread => model(ed::thread_workbench::ThreadSession::open(path)?),
         EditorKind::Assembly => model(ed::assembly::AssemblySession::open(path)?),
         EditorKind::PressureVessel => model(ed::vessel::VesselSession::open(path)?),
-        EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric | EditorKind::Preload | EditorKind::Lug | EditorKind::Materials => Err("this workbench opens in a window of its own".into()),
+        EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric | EditorKind::Preload | EditorKind::Lug | EditorKind::Materials | EditorKind::Margins => Err("this workbench opens in a window of its own".into()),
     }
 }
 
@@ -81,6 +81,7 @@ pub fn run_workbench(kind: EditorKind, path: &std::path::Path) -> Result<(), Str
         EditorKind::Preload => return crate::preload_host::run(path),
         EditorKind::Lug => return crate::lug_host::run(path),
         EditorKind::Materials => return crate::materials_host::run(path),
+        EditorKind::Margins => return crate::margins_host::run(path),
         _ => {}
     }
     let built = build_workbench(kind, path)?;

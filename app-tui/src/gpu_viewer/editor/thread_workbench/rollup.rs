@@ -35,3 +35,34 @@ pub(in super::super) fn evaluate(text: &str) -> Result<Evaluation, String> {
     e.notes.extend(changed.missing.iter().map(|m| format!("Missing: {m}")));
     Ok(e)
 }
+
+#[cfg(test)]
+pub(in super::super) fn default_case_json() -> String {
+    serde_json::to_string(&File::new()).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rollup::tests::temp;
+    use super::super::ThreadSession;
+    use super::*;
+
+    #[test]
+    fn it_gives_the_thread_windows_capacity_over_load() {
+        let mut heavy = File::new();
+        heavy.case.axial_load = 1.0e6;
+        for (tag, file, want) in [("default", File::new(), None), ("heavy", heavy, Some(Verdict::Fail))] {
+            let text = serde_json::to_string(&file).unwrap();
+            let path = temp(tag).join("case.json");
+            std::fs::write(&path, &text).unwrap();
+            ThreadSession::open(&path).unwrap();
+            let e = evaluate(&text).unwrap();
+            let governing = strength::compute(&file.changed()).unwrap().governing.unwrap();
+            assert_eq!(e.margin, Some(governing.lbf / file.case.axial_load - 1.0), "{tag}");
+            assert_eq!(e.governing, governing.name, "{tag}");
+            if let Some(v) = want {
+                assert_eq!(e.verdict, v);
+            }
+        }
+    }
+}
