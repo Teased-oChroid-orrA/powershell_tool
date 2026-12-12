@@ -250,7 +250,8 @@ host({ op: 'ready' });
 // ---- self test (--selftest): drives the page the way a person would and reports what it saw ------------------
 async function runSelftest() {
   await kit.selftest(async (check) => {
-    const press = (key, extra) => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }));
+    // From the body, where a real key press lands when no field has focus (`document` itself is never a target).
+    const press = (key, extra) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }));
     const shownRows = () => document.querySelectorAll('#rows .trow').length;
     check('page has the program\'s first snapshot and rows', await until(() => snap && rows.length > 1000, 20000), rows.length + ' rows');
     check('palette applied', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().startsWith('#'));
