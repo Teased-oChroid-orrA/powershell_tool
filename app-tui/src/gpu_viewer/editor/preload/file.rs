@@ -233,6 +233,8 @@ mod tests {
             *flag = true;
         }
         let mut seen: Vec<NumberTarget> = Vec::new();
+        // The head bearing radii show only when the bolt head is turned.
+        m.tightening_from = cycle_tightening_from(m.tightening_from);
         for mode in [Mode::TorqueControlled, Mode::PreloadControlled, Mode::RotationControlled] {
             m.mode = mode;
             for row in field_rows(&m) {
