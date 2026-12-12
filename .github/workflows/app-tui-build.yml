@@ -1,4 +1,6 @@
 name: Build app-tui Windows executable
+# The release folder: app-tui.exe, notices, licences and the pinned WebView2 Fixed Version runtime the HTML windows run
+# on (docs/webview2-runtime.md). A pull request that changes the packaging runs it too, without uploading.
 
 on:
   workflow_dispatch:
@@ -6,16 +8,44 @@ on:
   push:
     tags:
       - "v*"
+  pull_request:
+    paths:
+      - ".github/workflows/app-tui-build.yml"
+      - "scripts/webview2*"
+      - "scripts/test_webview2_runtime.py"
+      - "app-tui/src/html_kit/runtime.rs"
+      - "app-tui/src/html_kit/window.rs"
+
+concurrency:
+  group: app-tui-build-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-app-tui-windows:
     runs-on: windows-latest
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           lfs: true
+
+      # First, so that a bad pin fails in a minute and not after the build. Running it accepts the runtime's licence
+      # (licenses/webview2-runtime-LICENSE.txt). The log never shows the download address (the licence forbids that).
+      - name: Fetch the pinned WebView2 Fixed Version runtime
+        shell: pwsh
+        run: |
+          python -B scripts/webview2_runtime.py fetch --out dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p test_webview2_runtime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = (Get-Item dist/Microsoft.WebView2.FixedVersionRuntime.*/msedgewebview2.exe).FullName
+          $signature = Get-AuthenticodeSignature $exe
+          "signature: $($signature.Status), $($signature.SignerCertificate.Subject)"
+          if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+            throw "msedgewebview2.exe is not validly signed by Microsoft"
+          }
 
       - name: Setup Rust toolchain (stable, MSVC)
         uses: dtolnay/rust-toolchain@stable
@@ -84,40 +114,106 @@ jobs:
             throw $failure
           }
 
-      - name: Stage the release folder (the executable and its notices)
+      - name: Stage the release folder (executable, runtime, notices)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/licenses | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/app-tui.exe dist/
           Copy-Item THIRD-PARTY-NOTICES.md dist/
           Copy-Item licenses/* dist/licenses/
-          foreach ($f in "THIRD-PARTY-NOTICES.md") {
+          foreach ($f in "app-tui.exe", "THIRD-PARTY-NOTICES.md", "licenses/webview2-runtime-LICENSE.txt") {
             if (-not (Test-Path "dist/$f")) { Write-Error "dist/$f is missing"; exit 1 }
           }
-          Get-ChildItem -Recurse dist | Format-Table FullName, Length
+          Get-ChildItem dist | Format-Table Name, Length
 
       - name: Create ZIP package
         shell: pwsh
         run: |
           # Plain ZIP (Deflate, optimal): Windows opens it with Explorer, no extra tool needed.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = Join-Path $env:RUNNER_TEMP "app-tui-win-x64.zip"
           if (Test-Path $zip) { Remove-Item $zip }
-          Compress-Archive -Path dist/app-tui.exe, dist/THIRD-PARTY-NOTICES.md, dist/licenses -DestinationPath $zip -CompressionLevel Optimal
-          Move-Item $zip dist/app-tui-win-x64.zip
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/app-tui-win-x64.zip))
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path dist), $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
           try {
-            $names = $archive.Entries | ForEach-Object { $_.FullName }
-            $names
+            $names = $archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }
             if ($names -notcontains "app-tui.exe") { throw "app-tui.exe missing from the ZIP" }
+            if (-not ($names -like "Microsoft.WebView2.FixedVersionRuntime.*/msedgewebview2.exe")) { throw "the WebView2 runtime is missing from the ZIP" }
             $exe = $archive.GetEntry("app-tui.exe")
             $stream = $exe.Open(); $total = 0; $buf = New-Object byte[] 1MB
             while (($n = $stream.Read($buf, 0, $buf.Length)) -gt 0) { $total += $n }
             $stream.Dispose()
             if ($total -ne $exe.Length) { throw "app-tui.exe did not read back in full from the ZIP" }
+            "ZIP: $((Get-Item $zip).Length) bytes, $($names.Count) files, longest path inside $(($names | Measure-Object Length -Maximum).Maximum) characters"
           } finally { $archive.Dispose() }
+          Move-Item $zip dist/app-tui-win-x64.zip
 
+      # The ZIP unpacked the way a person without administrator rights has it: their own folder, no access for app
+      # containers (what Windows 10 needs and a ZIP does not carry), and a window run under a basic user token. The
+      # program has to grant that access itself and run from the runtime beside it. The hosted runner is Windows Server,
+      # not Windows 10: this shows the permissions step, not Windows 10's sandbox.
+      - name: Self test from the unzipped folder, without administrator rights
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "unzipped"
+          $app = Join-Path $root "app"
+          $out = Join-Path $root "out"
+          New-Item -ItemType Directory -Force $app, $out | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path dist/app-tui-win-x64.zip), $app)
+          $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+          icacls $root /setowner $me /T /Q
+          icacls $root /inheritance:r /grant:r "${me}:(OI)(CI)F" /Q
+          # /setowner leaves every file with a protected ACL, which a grant on a folder does not reach. An unzipped file
+          # inherits from its folder, so put everything under the program's folder back to that.
+          icacls $app /reset /T /Q
+          $runtime = (Get-Item "$app\Microsoft.WebView2.FixedVersionRuntime.*").FullName
+          $checked = "msedgewebview2.exe", "msedge.dll"
+          foreach ($file in $checked) {
+            $acl = Get-Acl "$runtime\$file"
+            "before, ${file}: $($acl.Sddl)"
+            if ($acl.AreAccessRulesProtected) { throw "$file does not inherit from its folder, unlike an unzipped file" }
+            if ($acl.Sddl -match ';;;AC\)|;;;S-1-15-2-') { throw "$file already gives app containers access; the test would prove nothing" }
+          }
+
+          $report = "$out\bundled.txt"
+          @(
+            "@echo off",
+            "cd /d `"$out`"",
+            "whoami /groups > groups.txt",
+            "`"$app\app-tui.exe`" --gpu-taper --selftest `"$report`" > stdout.txt 2>&1",
+            ">exit.txt echo %ERRORLEVEL%"
+          ) | Set-Content -Encoding ascii "$out\run.cmd"
+          runas /trustlevel:0x20000 "cmd.exe /c $out\run.cmd"
+          for ($i = 0; $i -lt 480 -and -not (Test-Path "$out\exit.txt"); $i++) { Start-Sleep -Seconds 1 }
+          Start-Sleep -Seconds 2
+
+          foreach ($f in "stdout.txt", "bundled.txt", "toolbench-debug.log") {
+            if (Test-Path "$out\$f") { Write-Host "::group::$f"; Get-Content "$out\$f" -Tail 80; Write-Host "::endgroup::" }
+          }
+          if (-not (Test-Path "$out\exit.txt")) {
+            Get-Process app-tui, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path
+            throw "the self test under the basic user token did not finish"
+          }
+          $admins = Select-String -Path "$out\groups.txt" -SimpleMatch "S-1-5-32-544"
+          "administrators group in the test process: $($admins.Line)"
+          if ($admins -and $admins.Line -notmatch "deny only") { throw "the self test ran with administrator rights" }
+          $code = (Get-Content "$out\exit.txt").Trim()
+          if ($code -ne "0") { throw "the self test failed with exit code $code" }
+          if (-not (Select-String -Path $report -Pattern '^SELFTEST PASSED$' -Quiet)) { throw "the self test did not pass" }
+          if (-not (Select-String -Path $report -SimpleMatch "runtime: $runtime" -Quiet)) { throw "the window did not run on the runtime beside the program" }
+          foreach ($file in $checked) {
+            $sddl = (Get-Acl "$runtime\$file").Sddl
+            "after, ${file}: $sddl"
+            if ($sddl -notmatch ';;;AC\)' -or $sddl -notmatch ';;;S-1-15-2-2\)') { throw "the program did not grant app containers access to $file" }
+          }
+          $grant = Measure-Command { icacls $runtime /grant "*S-1-15-2-2:(OI)(CI)(RX)" /Q }
+          "one icacls grant on the runtime folder: $([int]$grant.TotalMilliseconds) ms"
+          Add-Content $env:GITHUB_STEP_SUMMARY ("### Window from the unzipped release, basic user token`n``````n" + ((Get-Content $report) -join "`n") + "`n``````")
+
+      # Not on pull requests: the ZIP carries the runtime and is only for releases.
       - name: Upload app-tui release folder
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: app-tui-win-x64
