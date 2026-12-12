@@ -1,6 +1,6 @@
 # toolboxes/pressure_vessel/ — Pressure Vessel model (window-only)
 
-> TL;DR: Thin bridge over `pressure-vessel-solver`/`mechanics-core`; `model.rs` computes nothing itself. Adds thermal stress (solver-side, `pressure-vessel-solver::thermal`), the shared row text and plain-text report (`report.rs`), the material filter and "add material" form, and persisted custom materials. No terminal toolbox since 2026-11-03: the only head is the Pressure Vessel window (`gpu_viewer/editor/vessel/AGENTS.md`), opened from the dashboard.
+> TL;DR: Thin bridge over `pressure-vessel-solver`/`mechanics-core`; `model.rs` computes nothing itself. Adds thermal stress (solver-side, `pressure-vessel-solver::thermal`), the shared row text and plain-text report (`report.rs`), the material filter and "add material" form, and persisted custom materials. No terminal toolbox since 2026-11-03: the only head is the Pressure Vessel HTML window (`pressure_host` over `gpu_viewer/editor/vessel`), opened from the dashboard.
 
 ## Purpose
 Owns: UI-facing model state (field rows, values, validation), row text and report, material filter + add-material form, custom-material persistence (`settings-tui-pressure-vessel.json`, file name kept so existing files load).
