@@ -326,3 +326,18 @@ fn a_click_from_a_snapshot_just_replaced_still_lands() {
     b.handle(&json!({"op": "theme", "dark": true}));
     assert_eq!(b.dark, Some(true));
 }
+
+/// Dumps what the page receives (every message until the member FE has answered) as a JSON array for the browser render
+/// harness: `PRELOAD_DUMP=/path/dump.json cargo test -p app-tui --lib dump_the_preload_messages -- --ignored`.
+#[test]
+#[ignore = "writes a file for the render harness; needs PRELOAD_DUMP"]
+fn dump_the_preload_messages_for_the_render_harness() {
+    let Ok(out) = std::env::var("PRELOAD_DUMP") else { return };
+    let (mut b, _dir) = bridge();
+    let mut all = Vec::new();
+    for _ in 0..200 {
+        all.extend(b.tick());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::fs::write(out, serde_json::to_string(&all).unwrap()).unwrap();
+}
