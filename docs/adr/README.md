@@ -38,3 +38,5 @@ for Sections 13 and 15.
 | [028](ADR-028-bushing-html-window.md) | The Bushing workbench is an HTML window over the one Bushing session, a process of its own | Accepted (owner direction, 2026-12-07; builds on ADR-025, ADR-027) |
 | [029](ADR-029-linux-html-workbench-windows.md) | Linux port of the HTML workbench windows: spec only (WebKitGTK window or loopback server) | Proposed, deferred (owner order, 2026-12-07; builds on ADR-025, 027, 028) |
 | [030](ADR-030-html-workbench-kit.md) | One kit (`app-tui/src/html_kit`) under every HTML workbench window: window, runtime choice, page files, self test | Accepted (owner program, 2026-12-07; builds on ADR-025, 027, 028) |
+| [031](ADR-031-eccentric-html-window.md) | The Eccentric Bushing workbench is an HTML window over the one Eccentric session, a process of its own | Accepted (2026-12-08; builds on ADR-028, ADR-030) |
+| [032](ADR-032-lug-html-window.md) | The Lug Analysis workbench is an HTML window over the one Lug session, a process of its own | Accepted (2026-12-08; builds on ADR-030, ADR-031) |

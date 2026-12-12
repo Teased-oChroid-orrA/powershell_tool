@@ -37,6 +37,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Pressure line run (supported tube: beam / thermal / pressure / thrust load state, failure criterion by material class, sources and limits) | `docs/pressure-vessel-line-run.md` |
 | Per-criterion minimum wall thickness (yield / von Mises / Tresca / ultimate / buckling, user factors and margins; cylinder and line run) | `docs/pressure-vessel-thickness.md` |
 | Lug Analysis: rigid-pin contact FE (options considered, method, validation numbers, performance, what is not done) | `docs/lug-analysis.md` |
+| Lug Analysis as an HTML window over `page_host` (inventory LU-01..56, reachability, open items) | `docs/lug-workbench-redesign.md`; `docs/adr/ADR-032-lug-html-window.md`; `app-tui/src/lug_host/AGENTS.md` |
 | Lug solver upgrade pass (15 accuracy/robustness items, status and measured outcome of each) | `docs/lug-solver-upgrade-plan.md` |
 | General FEA kernel `fea-core` (2D/3D elements, assembly, faer solver, validation, measured speed, phase plan; Phase 8: FEA Workbench, toolboxes on the kernel, point location, rigid-body check) | `docs/fea-core.md`; decisions `docs/adr/ADR-012-general-fea-kernel.md`, `docs/adr/ADR-013-eigen-and-transient-methods.md` (eigen / transient / adaptive strategy) |
 | Parametric sketch, feature history, constraint / boundary recommendations (issue 12 phase 24) | `docs/issue-12-phase-24.md`; `docs/adr/ADR-015-parametric-sketch-history.md` |

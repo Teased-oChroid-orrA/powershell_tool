@@ -1,22 +1,21 @@
-# gpu_viewer/editor/lug/ - the Lug Analysis workbench in the native window
+# gpu_viewer/editor/lug/ - the Lug Analysis session
 
 > TL;DR: `LugSession` is an `Authoring` over the toolbox's own `LugUiModel` (the same rows, solve, checks, mesh-size test and report), plus the lug flat in the xy plane on the kernel's finite-element mesh, contoured by the nodal field the solve read its results from. No stress is computed here.
 
 ## Purpose
-Owns: the window front end of Lug Analysis (inspector cards, tree, ribbon, menus, typed edits, undo, the case file, the material pickers), the analysis job (settle delay, worker, stale answers, failure memory), the mesh-test job and `drawing.rs`, the picture.
-Does not own: any lug formula or check (`lug-solver` through `toolboxes/lug_analysis/model::{run, evaluate_with}`), the rows, labels, value text and hints (`model::{field_rows, row_label, display_value, field_hint}`, `NumberTarget::label`, `LugUiModel::validation_hint`), the report (`model::report_text`), the mesh-size test (`mesh_test::{run, signature}`), the material catalog and its search (`material_lookup::model::{catalog, filter_sort}`), the field (`lug_solver::LugField`, `FeaLug::analyze_field`) or the mesh builder (`editor/drawing.rs`).
+Owns: the session behind the Lug Analysis HTML window (`lug_host`, `--gpu-lug-html`; ADR-032): the input, result and plot cards (`workbench_data`), menus, typed edits, undo, the case file and recovery content, the material pickers, the analysis job (settle delay, worker, stale answers, failure memory), the mesh-test job and `drawing.rs`, the picture. The native egui window for Lug (tree, ribbon, inspector) was removed.
+Does not own: any lug formula or check (`lug-solver` through `toolboxes/lug_analysis/model::{run, evaluate_with}`), the rows, labels, value text and hints (`model::{field_rows, row_label, display_value, field_hint}`, `NumberTarget::label`, `LugUiModel::validation_hint`), the report (`model::report_text`), the mesh-size test (`mesh_test::{run, signature}`), the material catalog and its search (`material_lookup::model::{catalog, filter_sort}`), the field (`lug_solver::LugField`, `FeaLug::analyze_field`), the mesh builder (`editor/drawing.rs`) or the page (`lug_host/ui`, `page_host`).
 
 ## Code Map
 | Looking for... | Go to |
 |---|---|
 | Session, `LugAct`, `Authoring` impl, typed edits, undo / save / export, analysis and mesh-test jobs (`poll`, `current_run`) | `mod.rs` |
-| Inspector cards (one per form section, Result, Contact, Stress, Ultimate, Finite, Bushing, Pin bending, Comparison, Notes, Bore profile, Load-travel curve, Model, Drawing), tree, ribbon, menus, status verdict | `cards.rs` |
+| Input cards, verdict card, result cards, plots, `workbench_data`, menus, row tooltips | `cards.rs` |
 | Lug / bushing / pin-strength material picker (search field 0, 12 shown, current first) | `picker.rs` |
 | The picture: Q9 -> 8 triangles, half model mirrored; von Mises / hoop / displacement; part codes before the field | `drawing.rs` |
 | The saved case (JSON: numbers by key, materials by name, choices by label, switches, overrides) | `file.rs` |
 | Session tests | `tests.rs` |
-| Input-level test (click Pin Load P, type, open the material picker) | `gpu_viewer/window/tests/workbenches.rs` `the_lug_workbench_*` |
-| GPU snapshots (parts, inputs / results dark and light, narrow, picker) | `gpu_viewer/render/snapshot_tests/analysis_workbenches.rs` `lug_snapshot` (`FEA_SNAPSHOT_LUG_OUT=dir`, ignored) |
+| The page, its self test, and the LU-01..56 walk through the bridge | `lug_host/`, `docs/lug-workbench-redesign.md` |
 
 ## Contracts
 - **One model.** The window wraps `LugUiModel` directly; never re-implement a row, a check or a formula here.
@@ -28,4 +27,4 @@ Does not own: any lug formula or check (`lug-solver` through `toolboxes/lug_anal
 
 ## Pitfalls
 - Tests and snapshots must poll (`poll()`) until `current_run()` is in before asserting results; the kernel run takes seconds in debug (the session tests turn the plastic collapse off to stay fast).
-- Repeated labels (e.g. "Bushing" is a section title and a row) make `target(&v, "X")` hit the first; use `find_target_after("<card>", "<label>")` in window tests.
+- Card ids are unique across inputs, results and plots (the page keys fold state by id): inputs are `lug-<section>`, the bushing result card is `lug-bushing-fit`.

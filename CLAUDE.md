@@ -52,8 +52,8 @@ Thread Workbench,
 Pressure Vessel Analyzer, Preload Analysis, Lug Analysis, Taper Surface (points on a multi-tapering surface), an FEA Workbench
 (define a 2D / extruded / imported-mesh problem, solve it on `fea-core`, contour
 the result) and Material Lookup
-(placeholders remain for Dupes/Rename/Logs). Search and Taper Surface are HTML
-windows, each a process of its own started from the dashboard tile (ADR-025, ADR-027); the other workbenches open in the dashboard's
+(placeholders remain for Dupes/Rename/Logs). Search, Taper Surface, Bushing, Eccentric Bushing and Lug Analysis are HTML
+windows, each a process of its own started from the dashboard tile (ADR-025, ADR-027, ADR-028, ADR-031, ADR-032); the other workbenches open in the dashboard's
 native window (ADR-024: parked tabs behind a nav strip; Shift-click or New window gives it a process of its own); Pressure Vessel, Preload, Lug and Material Lookup
 have no terminal toolbox any more (removed 2026-11-03).
 
@@ -254,12 +254,13 @@ The app writes `toolbench-debug.log` into the folder it was launched from (`app-
 
 ## Architecture Decisions
 
-Formal ADRs live in `docs/adr/` (ADR-001 through ADR-030: ADR-001..011
+Formal ADRs live in `docs/adr/` (ADR-001 through ADR-032: ADR-001..011
 cover the Rust/native-search boundary, Tantivy, extraction and index
 location; ADR-012..024 cover the FEA kernel, eigen/transient methods,
 native CAD, sketch history, mesh lifecycle, front end/layout, the
 OpenCascade solid kernel, failure guidance, thermal studies and hybrid
-meshing, OpenCascade retirement, in-window workbenches, the HTML workbench window, the Search HTML window). See `docs/AGENTS.md` for the
+meshing, OpenCascade retirement, in-window workbenches, the HTML workbench window, the Search HTML window, the
+HTML kit, the Eccentric and Lug HTML windows). See `docs/AGENTS.md` for the
 full index mapping decision topics to ADR numbers.
 
 ## Entry Points
@@ -273,6 +274,7 @@ full index mapping decision topics to ADR numbers.
 | Change bushing/pressure-vessel solvers | `bushing-solver/AGENTS.md` |
 | Change the edge-distance cross-checks | `edge-check/AGENTS.md` |
 | Change the lug FE (mesh, contact, solve) | `lug-solver/AGENTS.md` |
+| Change the Lug Analysis window (page, host, session cards) | `app-tui/src/lug_host/AGENTS.md`, `app-tui/src/gpu_viewer/editor/lug/AGENTS.md` |
 | Change the Bushing or Eccentric Bushing window (inputs, checks, housing/bushing FE view) or the dashboard | `app-tui/src/gpu_viewer/editor/{bushing,eccentric}/AGENTS.md`, `app-tui/AGENTS.md` (Native window) |
 | Change the Plate Edge workbench (allowables by failure mode, 2D/3D FE) | `app-tui/src/gpu_viewer/editor/plate_edge/AGENTS.md`, `edge-check/AGENTS.md`, `lug-solver/AGENTS.md` |
 | Change the Taper Surface workbench | `taper-surface/AGENTS.md` |
