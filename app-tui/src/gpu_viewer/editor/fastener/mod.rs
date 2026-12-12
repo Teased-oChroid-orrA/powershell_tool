@@ -4,6 +4,7 @@
 //! Inputs live in the inspector (a click types a number or cycles a choice), the results follow every edit in their own
 //! cards, the tree lists both, the ribbon has the steps Inputs and Report. Nothing here computes a dimension: the
 //! toolbox's `domain/` does, through `FastenerHoleModel::recompute`.
+pub(super) mod rollup;
 mod cards;
 pub mod drawing;
 mod edge;

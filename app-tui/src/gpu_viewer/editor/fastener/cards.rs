@@ -14,7 +14,7 @@ use crate::gpu_viewer::{
 };
 use crate::toolboxes::fastener_hole::{
     domain::{CountersinkSolveFor, FitClassification, SecondaryCountersinkMethod, TolerancedValue},
-    model::{self, FieldRow, HoleType},
+    model::{self, FastenerHoleModel, FieldRow, HoleType},
     view,
 };
 
@@ -48,15 +48,19 @@ fn ok_tone(ok: bool) -> Tone {
     }
 }
 
+/// Every result the inputs give is valid (nothing reads INVALID). Also the Margin Summary's pass rule.
+pub(super) fn geometry_valid(m: &FastenerHoleModel) -> bool {
+    if m.edge_web.is_some_and(|c| !c.clear()) || m.pitch_web.is_some_and(|c| !c.clear()) { return false; }
+    match m.hole_type {
+        HoleType::Regular => m.regular_secondary.is_ok(),
+        HoleType::Countersunk => m.countersink_primary.is_ok() && m.countersink_secondary.is_ok() && m.knife_edge.is_none_or(|c| c.clear),
+    }
+}
+
 impl FastenerSession {
-    /// Every result the inputs give is valid (nothing reads INVALID).
+    /// The model's results are all valid (`geometry_valid`).
     pub(super) fn valid(&self) -> bool {
-        let m = &self.st.model;
-        if m.edge_web.is_some_and(|c| !c.clear()) || m.pitch_web.is_some_and(|c| !c.clear()) { return false; }
-        match m.hole_type {
-            HoleType::Regular => m.regular_secondary.is_ok(),
-            HoleType::Countersunk => m.countersink_primary.is_ok() && m.countersink_secondary.is_ok() && m.knife_edge.is_none_or(|c| c.clear),
-        }
+        geometry_valid(&self.st.model)
     }
 
     /// One line for the status bar: the answer to the question the hole type asks.

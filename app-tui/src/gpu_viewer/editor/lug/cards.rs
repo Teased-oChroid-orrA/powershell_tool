@@ -57,9 +57,9 @@ fn diff(a: f64, b: f64) -> String {
 
 /// The one-word answer over the checks (FAIL, REVIEW, PASS), what it rests on, the lowest margin as a phrase, and
 /// whether every check is met.
-struct Verdict {
-    word: &'static str,
-    because: String,
+pub(super) struct Verdict {
+    pub(super) word: &'static str,
+    pub(super) because: String,
     lowest: String,
     pass: bool,
 }
@@ -73,7 +73,7 @@ impl Verdict {
         format!("{}{}", self.because, self.lowest)
     }
 }
-fn verdict(checks: &[Check]) -> Verdict {
+pub(super) fn verdict(checks: &[Check]) -> Verdict {
     let failing: Vec<&Check> = checks.iter().filter(|c| c.status == Status::Fail).collect();
     let warning = checks.iter().filter(|c| c.status == Status::Warn).count();
     let lowest = checks.iter().filter_map(|c| c.margin.map(|m| (m, c.name))).min_by(|a, b| a.0.total_cmp(&b.0));

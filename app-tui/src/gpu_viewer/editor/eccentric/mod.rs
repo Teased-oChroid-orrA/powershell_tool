@@ -5,6 +5,7 @@
 //! file, so nothing is entered twice. Before an analysis the picture is the housing, the offset bushing and the pin load
 //! as an FEA problem (`fe`); after it, the solved model of the analysis itself (`vtu`): the housing, bushing and pin with
 //! their stresses.
+pub(super) mod rollup;
 mod cards;
 mod case_picker;
 pub mod fe;

@@ -5,6 +5,7 @@
 //! Inputs live in the inspector (a click types a number, cycles the end condition or opens the material picker), the
 //! checks follow every edit in their own cards, the ribbon has the steps Inputs, Results and Report. Nothing here
 //! computes a stress: `pressure-vessel-solver` does, through `PressureVesselModel::commit_number` / `recompute`.
+pub(super) mod rollup;
 mod cards;
 mod page;
 pub mod drawing;

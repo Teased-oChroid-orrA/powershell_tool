@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Margin Summary - mockup</title>
+<link rel="stylesheet" href="../app-tui/src/html_kit/ui/kit.css">
+<link rel="stylesheet" href="../app-tui/src/html_kit/ui/workbench.css">
+<style>
+:root{color-scheme:dark;--bg:#1b1714;--panel:#25201b;--raised:#302922;--field:#1f1a16;--line:#453a30;--text:#f4ede4;--dim:#d5c8ba;--muted:#ab9d8f;--accent:#f0a85a;--accentInk:#241505;--select:#4a3420;--ok:#9cc68a;--warn:#f3c453;--err:#f08a73;--accent2:#8fb7e8;
+--soft:color-mix(in srgb,var(--raised) 55%,var(--line));--view:color-mix(in srgb,var(--bg) 80%,var(--panel));--shadow:0 10px 30px #0006}
+.app{grid-template-rows:auto auto minmax(0,1fr)}
+main{grid-template-columns:236px minmax(0,1fr)}
+.tiles{display:flex;gap:8px;align-items:stretch;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto}
+.tile{min-width:104px;text-align:left;border-radius:12px;padding:6px 12px;border:1px solid var(--soft);background:var(--raised)}
+.tile b{display:block;font-size:21px;font-variant-numeric:tabular-nums;line-height:1.2}
+.tile span{font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.tile[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.tile.fail b{color:var(--err)}.tile.review b,.tile.error b{color:var(--warn)}.tile.pass b{color:var(--ok)}.tile.none b{color:var(--muted)}
+.run{flex:1;min-width:280px;display:grid;align-content:center;gap:5px;padding:0 6px}
+.run .bar{height:6px;border-radius:9px;background:var(--field);overflow:hidden}
+.run .bar i{display:block;height:100%;background:linear-gradient(90deg,#d96b2b,#ffc47a)}
+.grid{overflow:auto;background:var(--view);min-height:0}
+.grid table th{top:0;background:var(--panel);padding:7px 8px;cursor:pointer}
+.grid td{padding:7px 8px;vertical-align:top}
+.grid tr.case{cursor:pointer}
+.grid tr.case:hover td{background:color-mix(in srgb,var(--raised) 60%,transparent)}
+.grid tr.case.open td{background:var(--select)}
+.v{display:inline-block;min-width:74px;text-align:center}
+.tag.none{color:var(--muted)}
+.ms{font-variant-numeric:tabular-nums;font-weight:650;text-align:right;white-space:nowrap}
+.ms.neg{color:var(--err)}.ms.thin{color:var(--warn)}
+.meter{width:120px;height:6px;border-radius:9px;background:var(--field);position:relative;margin-top:6px}
+.meter i{position:absolute;top:0;bottom:0;border-radius:9px}
+.meter u{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
+.flag{display:inline-block;border:1px solid var(--warn);color:var(--warn);border-radius:99px;font-size:10px;padding:0 7px;margin:0 4px 3px 0}
+.detail td{background:var(--field);padding:10px 16px 14px}
+.detail table td{padding:3px 8px}
+.detail table th{position:static;background:transparent;cursor:default}
+.src{display:flex;gap:6px;align-items:center;font-size:12px;margin:3px 0}
+.src span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;flex:1}
+.opt{display:flex;justify-content:space-between;width:100%;border:0;background:transparent;border-radius:8px;padding:4px 8px;color:var(--dim)}
+.opt[aria-pressed=true]{background:var(--select);color:var(--text)}
+.opt i{font-style:normal;color:var(--muted);font-size:11px}
+h3{margin:12px 0 6px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.status{position:fixed;left:0;right:0;bottom:0;padding:3px 14px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app{padding-bottom:24px}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-7"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1>Margin Summary</h1></span>
+  <span class="spacer"></span>
+  <button>Add files</button><button>Add folder</button><button>Re-run all</button>
+  <button class="primary">Export report</button><button>CSV</button>
+  <button class="ghost">Help</button><button class="ghost">Light</button>
+</header>
+<section class="tiles">
+  <button class="tile fail"><b>2</b><span>FAIL</span></button>
+  <button class="tile review"><b>1</b><span>REVIEW</span></button>
+  <button class="tile pass"><b>4</b><span>PASS</span></button>
+  <button class="tile none"><b>1</b><span>NO MARGIN</span></button>
+  <button class="tile error"><b>1</b><span>UNREADABLE</span></button>
+  <div class="run">
+    <div class="row between"><span>Running 9 of 12 · <b>lug-main-fitting.json</b> (Lug Analysis) · 3.4 s</span><button>Cancel</button></div>
+    <div class="bar"><i style="width:72%"></i></div>
+    <div class="sub">Closed-form cases run first; finite-element cases last.</div>
+  </div>
+</section>
+<main>
+<aside class="left"><div class="scroll">
+  <h3>Workbench</h3>
+  <button class="opt" aria-pressed="true">All<i>9</i></button>
+  <button class="opt">Bushing<i>2</i></button><button class="opt">Preload Analysis<i>2</i></button><button class="opt">Lug Analysis<i>1</i></button><button class="opt">Pressure Vessel<i>1</i></button><button class="opt">Fastener Holes<i>1</i></button><button class="opt">Plate Edge<i>1</i></button>
+  <h3>Sources</h3>
+  <div class="src"><span>/Projects/Gearbox/cases</span><button class="ghost" title="Remove">×</button></div>
+  <h3>Not case files</h3>
+  <div class="sub">3 other JSON files were skipped. <button class="ghost">Show</button></div>
+</div></aside>
+<section class="grid">
+<table>
+<thead><tr><th>Result</th><th>Case</th><th>Workbench</th><th>Governing check</th><th style="text-align:right">MS</th><th></th><th>Checks</th><th>Flags</th></tr></thead>
+<tbody>
+<tr class="case"><td><span class="tag warn v">UNREADABLE</span></td><td><b>old-joint.json</b></td><td>Preload Analysis</td><td class="sub">written by a newer version (format 3, this build reads 1)</td><td class="ms">—</td><td></td><td>—</td><td></td></tr>
+<tr class="case open"><td><span class="tag err v">FAIL</span></td><td><b>flap-hinge-bushing.json</b><div class="sub">Flap hinge</div></td><td>Bushing</td><td>Straight wall thickness</td><td class="ms neg">-0.21</td><td><div class="meter"><u></u><i style="right:50%;width:21%;background:var(--err)"></i></div></td><td>5 / 7</td><td><span class="flag">report older than case</span></td></tr>
+<tr class="detail"><td colspan="8">
+  <div class="row between"><span class="sub">/Projects/Gearbox/cases/flap-hinge-bushing.json · saved 2026-12-10 14:02</span><span><button>Open in Bushing</button> <button>Re-run</button></span></div>
+  <table><tr><th>Check</th><th style="text-align:right">MS</th><th>Result</th><th>Note</th></tr>
+  <tr><td>Straight wall thickness</td><td class="ms neg">-0.21</td><td><span class="tag err">NOT MET</span></td><td class="sub">0.0395 in, minimum 0.0500 in</td></tr>
+  <tr><td>Edge distance (sequencing)</td><td class="ms neg">-0.04</td><td><span class="tag err">NOT MET</span></td><td></td></tr>
+  <tr><td>Edge distance (strength)</td><td class="ms">+0.38</td><td><span class="tag ok">MET</span></td><td></td></tr></table>
+</td></tr>
+<tr class="case"><td><span class="tag err v">FAIL</span></td><td><b>tank-shell.json</b></td><td>Pressure Vessel</td><td>Hoop yield</td><td class="ms neg">-0.07</td><td><div class="meter"><u></u><i style="right:50%;width:7%;background:var(--err)"></i></div></td><td>6 / 7</td><td></td></tr>
+<tr class="case"><td><span class="tag warn v">REVIEW</span></td><td><b>lug-main-fitting.json</b></td><td>Lug Analysis</td><td>Ultimate</td><td class="ms thin">+0.02</td><td><div class="meter"><u></u><i style="left:50%;width:2%;background:var(--warn)"></i></div></td><td>5 / 6</td><td><span class="flag">1 input not applied</span></td></tr>
+<tr class="case"><td><span class="tag ok v">PASS</span></td><td><b>root-joint.json</b></td><td>Preload Analysis</td><td>Separation</td><td class="ms">+0.12</td><td><div class="meter"><u></u><i style="left:50%;width:12%;background:var(--ok)"></i></div></td><td>8 / 8</td><td><span class="flag">unsaved edits in recovery file</span></td></tr>
+<tr class="case"><td><span class="tag none v">NO MARGIN</span></td><td><b>edge-pin.json</b></td><td>Plate Edge</td><td>Bearing onset: 4,210 lbf allowable</td><td class="ms">—</td><td></td><td>—</td><td></td></tr>
+</tbody>
+</table>
+</section>
+</main>
+</div>
+<div class="status">Read-only: case files are never written. 9 cases from 1 folder.</div>
+</body>
+</html>
