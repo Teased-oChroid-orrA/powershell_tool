@@ -1,4 +1,4 @@
-//! An editor session (Bushing, Eccentric Bushing) behind the web page, without a window: the page's messages go in, the messages the page needs
+//! An editor session (Bushing, Eccentric Bushing, Preload Analysis) behind the web page, without a window: the page's messages go in, the messages the page needs
 //! come out. What the page shows is the session's own `Workbench` (the one the native window draws); this file turns
 //! changes of it into a message, so it is tested headless.
 //!
@@ -151,6 +151,9 @@ impl<S: Authoring> Bridge<S> {
             if let Ok(scene) = self.session.scene() {
                 let mut message = draw::scene_message(&scene);
                 message["keys"] = json!(self.session.key_labels());
+                if let Some((first, opacity)) = self.session.translucent() {
+                    message["translucent"] = json!({"first": first, "opacity": opacity});
+                }
                 // Whether the colours are the parts (a key the person can recolour) or a field, and the field's unit.
                 message["parts"] = json!(self.session.geometry_view());
                 message["unit"] = json!(self.session.field_unit(&scene.field_label));
@@ -202,6 +205,11 @@ impl<S: Authoring> Bridge<S> {
     /// step, nothing for an unchanged value) apply as in the native window.
     fn edit(&mut self, action: UiAction, text: &str) {
         let Some(act) = model::typing(action) else { return };
+        // The prompts skip characters they do not take, so "1/4" would become 14: refuse what is not a number.
+        if model::is_number(action) && !text.trim().parse::<f64>().is_ok_and(f64::is_finite) {
+            self.session.set_status(format!("{:?} is not a number; nothing changed.", text.trim()));
+            return;
+        }
         self.session.act(act);
         if !self.session.prompting() {
             return;

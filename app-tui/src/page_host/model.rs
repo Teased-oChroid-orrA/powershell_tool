@@ -1,4 +1,4 @@
-//! What a workbench page (Bushing, Eccentric Bushing) shows (`ui::Workbench`, the menus, the value card and the status line) as JSON.
+//! What a workbench page (Bushing, Eccentric Bushing, Preload Analysis) shows (`ui::Workbench`, the menus, the value card and the status line) as JSON.
 //!
 //! The rules are Search's (`search_host::model`): every action becomes a small number indexing the snapshot's action
 //! table (`Actions`), so the page never holds an action; the dock items it has in common with Search are converted by
@@ -8,12 +8,14 @@ use crate::gpu_viewer::editor::authoring::Card;
 use crate::gpu_viewer::controller::UiAction;
 use crate::gpu_viewer::editor::bushing::BushingAct;
 use crate::gpu_viewer::editor::eccentric::EccentricAct;
+use crate::gpu_viewer::editor::preload::PreloadAct;
 use crate::gpu_viewer::editor::session::EditorAction;
 use crate::gpu_viewer::menu::{Item, Menu};
 use crate::gpu_viewer::page::{Cell, DockTable};
 use crate::gpu_viewer::ui::*;
 use crate::toolboxes::bushing::model::{FieldRow, NumberTarget};
 use crate::toolboxes::eccentric_bushing::model::FieldRow as EccentricRow;
+use crate::toolboxes::preload_analysis::model::FieldRow as PreloadRow;
 use crate::search_host::model::{dock_item as shared_dock_item, entries, entry, opt, tone, Actions};
 use serde_json::{json, Value};
 
@@ -55,6 +57,12 @@ fn field_kind(action: &Option<UiAction>) -> (&'static str, bool) {
             EccentricRow::AdvancedSection => ("advanced", false),
             _ => ("cycle", false),
         },
+        Some(UiAction::Editor(EditorAction::Preload(PreloadAct::Row(row)))) => match row {
+            PreloadRow::Number(_) => ("number", false),
+            PreloadRow::AdvancedSection => ("advanced", false),
+            PreloadRow::OpenBoltPicker | PreloadRow::OpenTemplatePicker => ("pick", false),
+            _ => ("cycle", false),
+        },
         Some(UiAction::Editor(EditorAction::Bushing(act))) => match act {
             BushingAct::Row(FieldRow::Number(NumberTarget::BoreDia | NumberTarget::IdBushing | NumberTarget::Friction)) => ("number", true),
             BushingAct::Row(FieldRow::Number(_)) | BushingAct::EdgeCv(_) => ("number", false),
@@ -67,13 +75,18 @@ fn field_kind(action: &Option<UiAction>) -> (&'static str, bool) {
     }
 }
 
+/// The field behind `action` takes a number (not a tolerance or other text).
+pub fn is_number(action: UiAction) -> bool {
+    field_kind(&Some(action)).0 == "number"
+}
+
 /// The action that opens the typed prompt of the field behind `action` (the page's edit box replaces the window's prompt),
 /// or `None` for an action that is not a field of a workbench page. A click on the Bushing bore, ID and friction rows
 /// opens their picker; typing goes straight to the number.
 pub fn typing(action: UiAction) -> Option<EditorAction> {
     match action {
         UiAction::Editor(EditorAction::Bushing(BushingAct::Row(FieldRow::Number(t)))) => Some(EditorAction::Bushing(BushingAct::TypeValue(t))),
-        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_))) => Some(a),
+        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Preload(_))) => Some(a),
         _ => None,
     }
 }

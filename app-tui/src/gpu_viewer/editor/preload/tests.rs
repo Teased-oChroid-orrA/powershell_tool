@@ -31,6 +31,11 @@ fn edit(s: &mut PreloadSession, t: NumberTarget, value: &str) {
 fn texts(cards: &[Card]) -> String {
     cards.iter().flat_map(|c| std::iter::once(c.title.clone()).chain(c.items.iter().filter_map(|i| i.plain_text()))).collect::<Vec<_>>().join("\n")
 }
+/// Every card the page shows but the report's text.
+fn cards(s: &PreloadSession) -> Vec<Card> {
+    let w = s.workbench().expect("a workbench");
+    w.inputs.into_iter().chain(w.results).chain(w.under).filter(|c| c.id != "preload-report").collect()
+}
 fn ids(cards: &[Card]) -> Vec<String> {
     cards.iter().map(|c| c.id.clone()).collect()
 }
@@ -52,10 +57,13 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_fe_stress() {
     let mut s = session("open");
     assert_eq!(s.title(), "Preload Analysis | lap joint");
     assert!(s.benches().is_empty());
-    assert_eq!(s.ribbon().into_iter().map(|t| t.title).collect::<Vec<_>>(), ["Inputs", "Results", "Report"]);
-    let cards = s.inspector();
+    assert!(s.has_workbench());
+    let w = s.workbench().unwrap();
+    assert_eq!(w.actions.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["Undo", "Redo", "Save", "Export report"]);
+    assert_eq!(s.menus().into_iter().map(|m| m.title).collect::<Vec<_>>(), ["File", "Edit", "Tools"]);
+    let all = cards(&s);
     assert_eq!(
-        ids(&cards),
+        ids(&all),
         [
             "preload-tightening",
             "preload-friction",
@@ -66,19 +74,21 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_fe_stress() {
             "preload-material-strength-limits",
             "preload-advanced-settings",
             "preload-joint",
+            "preload-verdict",
             "preload-result",
             "preload-torque",
             "preload-stress",
             "preload-deformation",
             "preload-rotation",
             "preload-fe",
-            "preload-drawing"
+            "preload-drawing",
+            "preload-curves"
         ]
     );
-    let t = texts(&cards);
+    let t = texts(&all);
     // The rows are the model's labels and values, worded for a click; the results are the solver's.
     assert!(t.contains("Analysis Mode  Torque Controlled") && t.contains("Bolt (AN Standard)  AN6"), "{t}");
-    assert!(t.contains("Joint Template  1 member") && t.contains("Add Joint Member  Add (1/6)") && t.contains("Advanced settings  Show"), "{t}");
+    assert!(t.contains("Joint Template  1 member") && t.contains("Members (1/6) [ ] Add [ ] Remove last") && t.contains("Advanced settings  Show"), "{t}");
     let preload = s.model().output.as_ref().unwrap().preload;
     assert!(t.contains(&format!("Preload  {preload:.0} lbf")) && t.contains("Solver  CONVERGED"), "{t}");
     // No strength limit, service load or slip check is on, so there is no margin to count.
@@ -90,7 +100,7 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_fe_stress() {
     if s.fe_current().is_none() {
         assert!(s.geometry_view() && !s.shows_result());
         assert_eq!(s.scene().unwrap().field_label, "part (see color key)");
-        assert!(texts(&s.inspector()).contains("coloured by part"));
+        assert!(texts(&cards(&s)).contains("coloured by part"));
     }
     wait_for_fe(&mut s);
     assert!(s.shows_result() && !s.geometry_view());
@@ -98,7 +108,7 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_fe_stress() {
     let scene = s.scene().unwrap();
     assert_eq!(scene.field_label, "Axial stress");
     assert!(!s.needs_scene());
-    let t = texts(&s.inspector());
+    let t = texts(&cards(&s));
     assert!(t.contains("FE C_m") && t.contains("Equivalent cone") && t.contains("as the finite-element model solved them"), "{t}");
 }
 
@@ -125,7 +135,7 @@ fn a_typed_value_reaches_the_solver_and_undo_returns() {
     // A bearing face inside the hole makes no joint: said, and nothing drawn.
     edit(&mut s, NumberTarget::BearingOuterRadius, "0");
     assert!(s.status().starts_with("Invalid input"), "{}", s.status());
-    assert!(texts(&s.inspector()).contains("Nothing to draw"));
+    assert!(texts(&cards(&s)).contains("Nothing to draw"));
     assert_eq!(s.scene().unwrap().positions.len(), 3);
     s.key(Key::Char('z'), Mods { command: true, ..Mods::default() });
     s.key(Key::Char('z'), Mods { command: true, ..Mods::default() });
@@ -140,17 +150,17 @@ fn switches_members_and_the_advanced_section_follow_the_model_rows() {
     // Showing the advanced rows is not an edit of the joint.
     act(&mut s, PreloadAct::Row(FieldRow::AdvancedSection));
     assert!(s.model().advanced_open && !s.dirty() && s.undo.is_empty());
-    let t = texts(&s.inspector());
+    let t = texts(&cards(&s));
     assert!(t.contains("Advanced settings  Hide") && t.contains("Member Stiffness  Pressure Cone"), "{t}");
     act(&mut s, PreloadAct::Row(FieldRow::ToggleAddMember));
     assert_eq!(s.model().members.len(), 2);
-    assert!(texts(&s.inspector()).contains("Remove Last Joint Member  Remove"));
+    assert!(texts(&cards(&s)).contains("Members (2/6)"));
     act(&mut s, PreloadAct::Row(FieldRow::ToggleRemoveMember));
     assert_eq!(s.model().members.len(), 1);
     act(&mut s, PreloadAct::Row(FieldRow::ToggleExternalLoadEnabled));
-    assert!(ids(&s.inspector()).contains(&"preload-service".to_string()));
+    assert!(ids(&cards(&s)).contains(&"preload-service".to_string()));
     act(&mut s, PreloadAct::Row(FieldRow::ToggleSlipEnabled));
-    assert!(ids(&s.inspector()).contains(&"preload-slip".to_string()));
+    assert!(ids(&cards(&s)).contains(&"preload-slip".to_string()));
     assert_eq!(s.undo.len(), 4);
     // Finite Element stiffness: pending until the member model answers, then the solver uses its cone angle.
     act(&mut s, PreloadAct::Row(FieldRow::ToggleMemberStiffness));
@@ -158,7 +168,7 @@ fn switches_members_and_the_advanced_section_follow_the_model_rows() {
     let angle = s.fe_current().unwrap().as_ref().unwrap().0.equivalent_angle_deg.unwrap();
     assert!(s.model().uses_fe_stiffness());
     assert_eq!(s.model().solver_cone_angle_deg(), angle);
-    assert!(texts(&s.inspector()).contains(&format!("Finite Element (cone {angle:.1} deg)")));
+    assert!(texts(&cards(&s)).contains(&format!("Finite Element (cone {angle:.1} deg)")));
     // The member compliance is then the FE one (to the angle bisection tolerance).
     let fe_c = s.fe_current().unwrap().as_ref().unwrap().0.fe.compliance;
     let c_m = s.model().output.as_ref().unwrap().compliance.c_m;
@@ -238,6 +248,37 @@ fn save_and_reopen_round_trips_the_joint_and_export_writes_the_report_with_the_f
     edit(&mut s, NumberTarget::TargetPreload, "3100");
     act(&mut s, PreloadAct::Save);
     assert!(s.status().starts_with("Save conflict"), "{}", s.status());
+}
+
+#[test]
+fn the_curves_and_the_section_follow_the_joint_and_reload_takes_the_file() {
+    let mut s = session("views");
+    let curves = |s: &PreloadSession| s.curves.clone().expect("curves");
+    let before = curves(&s);
+    edit(&mut s, NumberTarget::AppliedTorque, "480");
+    assert!(curves(&s).preload > before.preload, "the curves are of the joint shown");
+    act(&mut s, PreloadAct::ShowView(View::Section));
+    let w = s.workbench().unwrap();
+    assert_eq!(w.show, crate::gpu_viewer::ui::WorkbenchView::Sketch(0));
+    assert_eq!(w.sketches.len(), 1);
+    // A joint that cannot be solved has neither: the page goes back to the (empty) 3D view.
+    edit(&mut s, NumberTarget::BearingOuterRadius, "0");
+    let w = s.workbench().unwrap();
+    assert!(w.sketches.is_empty() && w.under.is_empty() && s.curves.is_none());
+    assert_eq!(w.show, crate::gpu_viewer::ui::WorkbenchView::Model);
+    act(&mut s, PreloadAct::Undo);
+
+    act(&mut s, PreloadAct::Save);
+    let mut changed = PreloadModel::default();
+    changed.commit_number(NumberTarget::AppliedTorque, 222.0);
+    crate::persistence::write(&s.path, PreloadFile::capture(&changed, "").to_json()).unwrap();
+    act(&mut s, PreloadAct::Reload);
+    assert_eq!(s.model().applied_torque, 222.0);
+    assert!(!s.dirty() && s.status().starts_with("Reloaded"), "{}", s.status());
+    act(&mut s, PreloadAct::Save);
+    assert!(s.status().starts_with("Saved"), "the session matches the file again: {}", s.status());
+    act(&mut s, PreloadAct::Undo);
+    assert_eq!(s.model().applied_torque, 480.0, "a reload is one undo step");
 }
 
 #[test]

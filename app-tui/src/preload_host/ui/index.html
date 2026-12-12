@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preload Analysis</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="panes.css">
+<style>
+#under{max-height:250px;overflow:auto}
+#under .card{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+#reportDlg{width:min(720px,94vw)}
+#reportText{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;max-height:64vh;overflow:auto}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.7" stroke-linejoin="round"><path d="M8 3h8v4H8zM10 7v10M14 7v10M4 11h6M14 11h6M8 17h8v4H8z"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1 id="title">Preload Analysis</h1></span>
+  <span id="chips" class="row"></span>
+  <span class="spacer"></span>
+  <span id="actions" class="row"></span>
+  <span id="menus" class="row"></span>
+  <button id="bHelp" title="Keyboard and how the results are found">Help</button>
+  <button id="bTheme" title="Light or dark">Light</button>
+</header>
+<nav class="steps" aria-label="Workflow" id="steps">
+  <button class="step on" data-go="inputs"><b>1</b>Inputs</button>
+  <button class="step" data-go="results"><b>2</b>Results</button>
+  <button class="step" data-go="report"><b>3</b>Report</button>
+  <span class="hint" id="hint"></span>
+</nav>
+<main>
+<aside class="left" id="leftPane" aria-label="Inputs">
+  <div class="scroll" id="inputs"></div>
+</aside>
+<section class="center" aria-label="Joint views">
+  <div class="stage" id="stage">
+    <div class="float glass" id="float"></div>
+    <div class="views one" id="views" data-show="model">
+      <div class="v3d" id="v3d"><canvas id="gl3d" aria-label="3D joint. Drag to orbit, wheel to zoom, Shift-drag to pan, double-click to reset."></canvas>
+        <div class="ttl3" id="ttl3"></div>
+        <div class="glass vlegend" id="vlegend" hidden></div>
+        <div class="viewfoot" id="vfoot"></div>
+        <div class="empty3d" id="empty3d"></div>
+      </div>
+      <div class="sk" id="skAxial"><span class="ttl"></span><div class="svgbox"></div></div>
+    </div>
+  </div>
+  <div class="drawer" id="drawer" hidden>
+    <div class="head" id="plotHead" role="button" tabindex="0" aria-expanded="false"><strong>Joint curves</strong><span class="sub">torque to preload, and bolt and clamp load under external load</span><span class="spacer"></span><span class="ghostbtn" id="plotToggle">Expand</span></div>
+    <div class="body" id="under" hidden></div>
+  </div>
+</section>
+<aside class="right" id="rightPane" aria-label="Results">
+  <div id="hero"></div>
+  <div class="scroll" id="rscroll">
+    <div id="tab-results"></div>
+  </div>
+</aside>
+</main>
+</div>
+<button class="edgetab" id="edgeTab" aria-controls="rightPane" aria-expanded="false"><span class="chip2" id="edgeChip"></span> Results</button>
+<button class="lefttab" id="leftTab" aria-controls="leftPane" aria-expanded="false">Inputs</button>
+<div class="status" id="status"></div>
+<div class="menu" id="menu" hidden></div>
+<div class="overlay" id="overlay" hidden></div>
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<dialog id="reportDlg" aria-labelledby="repTitle">
+  <div class="dh"><strong id="repTitle">Report</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><pre id="reportText"></pre></div>
+  <div class="df" id="reportActions"></div>
+</dialog>
+<dialog id="helpDlg" aria-labelledby="hlpTitle">
+  <div class="dh"><strong id="hlpTitle">Keyboard and help</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><table class="tbl">
+    <tr><td><kbd>Ctrl/Cmd+S</kbd></td><td>Save the case</td></tr>
+    <tr><td><kbd>Ctrl/Cmd+Z</kbd> · <kbd>Shift+Ctrl/Cmd+Z</kbd> · <kbd>Ctrl+Y</kbd></td><td>Undo · Redo</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Cancel an edit, close a picker</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Apply a typed value</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Mesh edges on the 3D view</td></tr>
+    <tr><td>Drag · wheel · Shift-drag · double-click</td><td>Orbit · zoom · pan · reset the 3D view</td></tr></table>
+    <ul><li><b>Results follow every edit.</b> The joint is solved as you type; the finite-element model of the members runs a moment after the joint stops changing.</li>
+    <li>Hover an input for what it means. The members are drawn see-through so the bolt shows; <b>Section</b> gives the dimensioned cut through the axis.</li>
+    <li>A preliminary design tool: the friction coefficients govern the preload, and no result replaces a test.</li></ul></div>
+  <div class="df"><button class="primary" data-close>Close</button></div>
+</dialog>
+<script src="kit.js"></script>
+<script src="view.js"></script>
+<script src="panes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
