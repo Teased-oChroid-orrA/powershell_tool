@@ -1,5 +1,5 @@
 //! The Lug Analysis workbench as a window of its own (`--gpu-lug-html [case]`): the HTML page in `ui/` over the one Lug
-//! backend, `LugSession` (decision: `docs/adr/ADR-032-lug-html-window.md`). Windows uses WebView2, macOS the system
+//! backend, `LugSession` (decision: `docs/adr/ADR-033-lug-html-window.md`). Windows uses WebView2, macOS the system
 //! WebKit; the window, the runtime choice and the shared page files are `html_kit` (ADR-030). The snapshot and the bridge
 //! are `page_host` (shared with Bushing and Eccentric Bushing) and have no window, so they are tested everywhere.
 

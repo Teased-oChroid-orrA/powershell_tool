@@ -1,6 +1,6 @@
 # Lug Analysis workbench redesign (HTML window)
 
-Status: built 2026-12-08 (one branch, P1-P3). Decision: `docs/adr/ADR-032-lug-html-window.md`. Audit that fixed the
+Status: built 2026-12-08 (one branch, P1-P3). Decision: `docs/adr/ADR-033-lug-html-window.md`. Audit that fixed the
 inventory: Lug Analysis read-only audit at `main b507760` (ids LU-01..56; findings 1-6 below).
 
 Request (owner, 2026-12-07): move the remaining workbenches to the HTML window design (Taper, Search, Bushing,

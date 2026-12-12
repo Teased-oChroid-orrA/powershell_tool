@@ -3,7 +3,7 @@
 > TL;DR: `LugSession` is an `Authoring` over the toolbox's own `LugUiModel` (the same rows, solve, checks, mesh-size test and report), plus the lug flat in the xy plane on the kernel's finite-element mesh, contoured by the nodal field the solve read its results from. No stress is computed here.
 
 ## Purpose
-Owns: the session behind the Lug Analysis HTML window (`lug_host`, `--gpu-lug-html`; ADR-032): the input, result and plot cards (`workbench_data`), menus, typed edits, undo, the case file and recovery content, the material pickers, the analysis job (settle delay, worker, stale answers, failure memory), the mesh-test job and `drawing.rs`, the picture. The native egui window for Lug (tree, ribbon, inspector) was removed.
+Owns: the session behind the Lug Analysis HTML window (`lug_host`, `--gpu-lug-html`; ADR-033): the input, result and plot cards (`workbench_data`), menus, typed edits, undo, the case file and recovery content, the material pickers, the analysis job (settle delay, worker, stale answers, failure memory), the mesh-test job and `drawing.rs`, the picture. The native egui window for Lug (tree, ribbon, inspector) was removed.
 Does not own: any lug formula or check (`lug-solver` through `toolboxes/lug_analysis/model::{run, evaluate_with}`), the rows, labels, value text and hints (`model::{field_rows, row_label, display_value, field_hint}`, `NumberTarget::label`, `LugUiModel::validation_hint`), the report (`model::report_text`), the mesh-size test (`mesh_test::{run, signature}`), the material catalog and its search (`material_lookup::model::{catalog, filter_sort}`), the field (`lug_solver::LugField`, `FeaLug::analyze_field`), the mesh builder (`editor/drawing.rs`) or the page (`lug_host/ui`, `page_host`).
 
 ## Code Map

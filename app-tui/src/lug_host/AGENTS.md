@@ -1,6 +1,6 @@
 # lug_host: the Lug Analysis workbench as an HTML window
 
-`--gpu-lug-html [case]` (and `--selftest [report]`). Decision: `docs/adr/ADR-032-lug-html-window.md`; the inventory
+`--gpu-lug-html [case]` (and `--selftest [report]`). Decision: `docs/adr/ADR-033-lug-html-window.md`; the inventory
 (LU-01..56) and what each became: `docs/lug-workbench-redesign.md`. Same pattern and shared parts as `eccentric_host`
 (read `eccentric_host/AGENTS.md`, `bushing_host/AGENTS.md` for the protocol): `page_host::bridge::Bridge<LugSession>` over
 `editor::lug::LugSession`, `html_kit/ui/{panes.js,panes.css,view.js}` for the shell and the 3D picture.

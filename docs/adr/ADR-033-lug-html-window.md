@@ -1,4 +1,4 @@
-# ADR-032: Lug Analysis as an HTML window
+# ADR-033: Lug Analysis as an HTML window
 
 Status: accepted 2026-12-08. Follows ADR-030 (the kit) and ADR-031 (Eccentric Bushing).
 

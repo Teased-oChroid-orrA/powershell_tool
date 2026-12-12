@@ -1,7 +1,7 @@
 # html_kit: what every HTML workbench window shares
 
 > TL;DR: one `winit` + `wry` window, one web view runtime choice, one set of page files (style sheets, page glue,
-> NumberFlow). A workbench (Taper Surface, Search, Bushing, the ports to come) supplies a `Spec` and a `Workbench`
+> NumberFlow). A workbench (Taper Surface, Search, Bushing, Eccentric Bushing, Lug Analysis, Material Lookup, the ports to come) supplies a `Spec` and a `Workbench`
 > impl and its own page. Decision: `docs/adr/ADR-030-html-workbench-kit.md`.
 
 ## Map

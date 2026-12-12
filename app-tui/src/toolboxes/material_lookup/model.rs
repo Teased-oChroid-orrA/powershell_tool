@@ -458,6 +458,16 @@ fn facet_words(q: &Query) -> String {
     s
 }
 
+/// One CSV field: quoted (with `"` doubled) when it holds a comma, a quote or a line break. Material names and
+/// handbook group names ("Titanium Alloys: Beta, Near-Beta ...") contain commas.
+fn csv_field(text: &str) -> String {
+    if text.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    } else {
+        text.to_string()
+    }
+}
+
 /// Plain-text export of the current result list (and the comparison, when
 /// materials are marked), written by `Effect::WriteTextFileAndOpen`.
 pub fn report_text(q: &Query, hits: &[usize], marked: &[usize]) -> String {
@@ -489,13 +499,13 @@ pub fn report_text(q: &Query, hits: &[usize], marked: &[usize]) -> String {
     for &i in hits {
         let m = cat[i];
         s.push_str(&format!(
-            "{}, {}, {}, {}, {}, {:.0}, {}\n",
-            m.name.replace(',', ";"),
-            group_of(m),
+            "{}, {}, {}, {}, {}, {}, {}\n",
+            csv_field(m.name),
+            csv_field(group_of(m)),
             format_value((m.ftu_ksi > 0.0).then_some(m.ftu_ksi), 1),
             format_value((m.sy_ksi > 0.0).then_some(m.sy_ksi), 1),
             format_value((m.fbru_ksi > 0.0).then_some(m.fbru_ksi), 1),
-            m.e_ksi,
+            format_value((m.e_ksi > 0.0).then_some(m.e_ksi), 0),
             format_value(density(m), 3)
         ));
     }
@@ -611,6 +621,58 @@ mod tests {
         assert!(text.contains("text \"4340\"") && text.contains("Comparison") && text.contains("Fty"), "{text}");
         let rows = text.lines().skip_while(|l| !l.starts_with("name, group")).skip(1).filter(|l| !l.is_empty()).count();
         assert_eq!(rows, hits.len(), "one CSV row per hit");
+    }
+
+    /// Parse one report line as CSV (quotes doubled inside a quoted field).
+    fn csv_cells(line: &str) -> Vec<String> {
+        let (mut cells, mut cur, mut quoted) = (Vec::new(), String::new(), false);
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' if quoted && chars.peek() == Some(&'"') => {
+                    cur.push('"');
+                    chars.next();
+                }
+                '"' => quoted = !quoted,
+                ',' if !quoted => cells.push(std::mem::take(&mut cur).trim().to_string()),
+                _ => cur.push(c),
+            }
+        }
+        cells.push(cur.trim().to_string());
+        cells
+    }
+
+    #[test]
+    fn the_report_quotes_group_names_with_commas_so_every_row_has_seven_columns() {
+        // The beta titanium group is "Beta, Near-Beta and Metastable-Beta Titanium Alloys".
+        let q = Query { text: "Ti-13V-11Cr-3Al".into(), ..Query::default() };
+        let hits = filter_sort(&q);
+        assert!(!hits.is_empty());
+        let text = report_text(&q, &hits, &[]);
+        let rows: Vec<&str> = text.lines().skip_while(|l| !l.starts_with("name, group")).skip(1).filter(|l| !l.is_empty()).collect();
+        assert_eq!(rows.len(), hits.len());
+        for (row, &i) in rows.iter().zip(&hits) {
+            let cells = csv_cells(row);
+            assert_eq!(cells.len(), 7, "{row}");
+            assert_eq!(cells[0], catalog()[i].name, "the name survives whole: {row}");
+            assert_eq!(cells[1], group_of(catalog()[i]), "{row}");
+        }
+        assert!(rows[0].contains("\"Beta, Near-Beta and Metastable-Beta Titanium Alloys\""), "{}", rows[0]);
+    }
+
+    #[test]
+    fn every_report_row_of_the_whole_catalog_has_seven_columns_and_a_missing_value_is_a_dash() {
+        let q = Query::default();
+        let hits = filter_sort(&q);
+        let text = report_text(&q, &hits, &[]);
+        let rows: Vec<&str> = text.lines().skip_while(|l| !l.starts_with("name, group")).skip(1).filter(|l| !l.is_empty()).collect();
+        assert_eq!(rows.len(), catalog().len());
+        for (row, &i) in rows.iter().zip(&hits) {
+            let cells = csv_cells(row);
+            assert_eq!(cells.len(), 7, "{row}");
+            // E prints a dash, like the other values, when the catalog gives none (never a bare "0").
+            assert_eq!(cells[5] == "-", catalog()[i].e_ksi <= 0.0, "{row}");
+        }
     }
 
     #[test]
