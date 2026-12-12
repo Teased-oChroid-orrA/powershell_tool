@@ -9,6 +9,7 @@ pub mod app;
 pub mod bushing_host;
 pub mod eccentric_host;
 pub mod preload_host;
+pub mod pressure_host;
 pub mod command_palette;
 pub mod console;
 pub mod debug_log;

@@ -66,8 +66,7 @@ pub(super) fn build_workbench(kind: EditorKind, path: &std::path::Path) -> Resul
         EditorKind::PlateEdge => model(ed::plate_edge::PlateEdgeSession::open(path)?),
         EditorKind::Thread => model(ed::thread_workbench::ThreadSession::open(path)?),
         EditorKind::Assembly => model(ed::assembly::AssemblySession::open(path)?),
-        EditorKind::PressureVessel => model(ed::vessel::VesselSession::open(path)?),
-        EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric | EditorKind::Preload | EditorKind::Lug | EditorKind::Materials => Err("this workbench opens in a window of its own".into()),
+        EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric | EditorKind::PressureVessel | EditorKind::Preload | EditorKind::Lug | EditorKind::Materials => Err("this workbench opens in a window of its own".into()),
     }
 }
 
@@ -78,6 +77,7 @@ pub fn run_workbench(kind: EditorKind, path: &std::path::Path) -> Result<(), Str
         EditorKind::Search => return crate::search_host::run(path),
         EditorKind::Bushing => return crate::bushing_host::run(path),
         EditorKind::Eccentric => return crate::eccentric_host::run(path),
+        EditorKind::PressureVessel => return crate::pressure_host::run(path),
         EditorKind::Preload => return crate::preload_host::run(path),
         EditorKind::Lug => return crate::lug_host::run(path),
         EditorKind::Materials => return crate::materials_host::run(path),
