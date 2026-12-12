@@ -81,7 +81,7 @@ pub fn build_report_text(model: &PreloadModel, fe: Option<&Result<FeResult, Stri
     let solution = match &model.output {
         Ok(s) => s,
         Err(e) => {
-            s.push_str(&format!("Invalid input: {e:?}\n"));
+            s.push_str(&format!("Invalid input: {e}.\n"));
             return s;
         }
     };

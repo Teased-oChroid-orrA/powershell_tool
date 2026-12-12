@@ -401,8 +401,44 @@ pub fn validate(inputs: &JointInputs) -> Result<(), ValidationError> {
     validation::validate_contact_annulus(inputs.geometry.bearing_inner_radius, inputs.geometry.bearing_outer_radius)?;
     validation::validate_fastener_segments(&inputs.fastener_segments)?;
     validation::validate_member_stack(&inputs.member_stack)?;
+    validation::validate_cone(&inputs.member_stack, 2.0 * inputs.geometry.bearing_outer_radius, inputs.cone_half_angle_deg)?;
+    validate_loads(inputs)?;
     if let Some(f) = &inputs.fatigue {
         crate::fatigue::check(f).map_err(validation::ValidationError::InvalidFatigueInput)?;
+    }
+    Ok(())
+}
+
+/// Largest Monte Carlo sample count and engaged-thread count accepted: beyond these the solve takes minutes or runs out of
+/// memory (the thread model builds a dense matrix of that order).
+pub const MAX_MONTE_CARLO_SAMPLES: u32 = 1_000_000;
+pub const MAX_ENGAGED_THREADS: u32 = 1_000;
+
+fn validate_loads(inputs: &JointInputs) -> Result<(), ValidationError> {
+    use validation::validate_not_negative as positive;
+    match inputs.mode {
+        AnalysisMode::TorqueControlled { applied_torque } => positive(applied_torque, "applied torque")?,
+        AnalysisMode::PreloadControlled { target_preload } => positive(target_preload, "target preload")?,
+        AnalysisMode::RotationControlled { turns_after_snug, snug_preload } => {
+            positive(turns_after_snug, "turns after snug")?;
+            positive(snug_preload, "snug preload")?;
+        }
+    }
+    positive(inputs.friction.prevailing_torque, "prevailing torque")?;
+    positive(inputs.embedment_settlement.unwrap_or(0.0), "embedment settlement")?;
+    positive(inputs.thread_engagement_length.unwrap_or(0.0), "thread engagement length")?;
+    positive(inputs.thread_shear_strength.unwrap_or(0.0), "thread shear strength")?;
+    for &mu in &inputs.friction_interfaces {
+        validation::validate_friction(mu)?;
+    }
+    if inputs.monte_carlo.is_some_and(|m| m.samples > MAX_MONTE_CARLO_SAMPLES) {
+        return Err(ValidationError::TooMany("Monte Carlo samples", MAX_MONTE_CARLO_SAMPLES));
+    }
+    if let Some(t) = &inputs.thread_load_distribution {
+        if t.engaged_threads > MAX_ENGAGED_THREADS {
+            return Err(ValidationError::TooMany("engaged threads", MAX_ENGAGED_THREADS));
+        }
+        validation::validate_material(t.nut_modulus, t.nut_poisson_ratio)?;
     }
     Ok(())
 }
@@ -1143,5 +1179,39 @@ mod tests {
         let solution = compute(&inputs).unwrap();
         let elastic = solution.energy.fastener_strain_energy + solution.energy.member_strain_energy;
         assert!(solution.energy.tightening_work >= elastic * 0.5, "tightening work {} implausibly small next to elastic energy {}", solution.energy.tightening_work, elastic);
+    }
+
+    #[test]
+    fn inputs_that_would_silently_give_nonsense_are_rejected() {
+        use ValidationError as E;
+        let base = || base_inputs(AnalysisMode::TorqueControlled { applied_torque: 45_000.0 });
+        let reject = |change: &dyn Fn(&mut JointInputs), expected: E| {
+            let mut i = base();
+            change(&mut i);
+            assert_eq!(compute(&i).err(), Some(expected));
+        };
+        assert!(compute(&base()).is_ok());
+        // The pressure cone would have no material to pass through.
+        reject(&|i| i.member_stack.members[0].hole_diameter = 19.0, E::MemberHoleOutsideContact(0));
+        reject(&|i| i.member_stack.members[0].outer_diameter = Some(11.0), E::MemberOuterInsideHole(0));
+        reject(&|i| i.cone_half_angle_deg = 90.0, E::InvalidConeAngle);
+        reject(&|i| i.cone_half_angle_deg = f64::NAN, E::InvalidConeAngle);
+        reject(&|i| i.mode = AnalysisMode::TorqueControlled { applied_torque: -1.0 }, E::Negative("applied torque"));
+        reject(&|i| i.mode = AnalysisMode::PreloadControlled { target_preload: -1.0 }, E::Negative("target preload"));
+        reject(&|i| i.mode = AnalysisMode::RotationControlled { turns_after_snug: -0.1, snug_preload: 0.0 }, E::Negative("turns after snug"));
+        reject(&|i| i.friction.prevailing_torque = f64::INFINITY, E::NonFiniteValue("prevailing torque"));
+        reject(&|i| i.monte_carlo = Some(MonteCarloSettings { samples: u32::MAX, seed: 1 }), E::TooMany("Monte Carlo samples", MAX_MONTE_CARLO_SAMPLES));
+        let threads = ThreadLoadDistributionInputs { engaged_threads: 8, nut_modulus: 200_000.0, nut_poisson_ratio: 0.29, nut_outer_diameter: 17.0 };
+        reject(&|i| i.thread_load_distribution = Some(ThreadLoadDistributionInputs { engaged_threads: u32::MAX, ..threads }), E::TooMany("engaged threads", MAX_ENGAGED_THREADS));
+        reject(&|i| i.thread_load_distribution = Some(ThreadLoadDistributionInputs { nut_modulus: 0.0, ..threads }), E::NonPositiveModulus);
+    }
+
+    /// An inner member may have a wider hole than the contact face, because the cone has opened by the time it gets there.
+    #[test]
+    fn a_counterbored_inner_member_the_cone_still_covers_is_accepted() {
+        let mut i = base_inputs(AnalysisMode::TorqueControlled { applied_torque: 45_000.0 });
+        let member = i.member_stack.members[0];
+        i.member_stack.members = vec![member, Member { hole_diameter: 20.0, ..member }, member];
+        assert!(compute(&i).is_ok());
     }
 }

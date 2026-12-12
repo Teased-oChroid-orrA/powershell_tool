@@ -72,7 +72,7 @@ impl PreloadSession {
     /// One line for the status bar: the verdict, the preload and the smallest margin, or why there is none.
     pub(super) fn verdict(&self) -> String {
         match &self.model.output {
-            Err(e) => format!("Invalid input: {e:?}."),
+            Err(e) => format!("Invalid input: {e}."),
             Ok(s) => {
                 let least = margins(s).into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, m)| format!("; {n} governs, MS {}", fmt_margin(m))).unwrap_or_default();
                 format!("{}: preload {:.0} lbf from {:.1} in-lbf, {}{least}.", if self.all_pass() { "PASS" } else { "REVIEW" }, s.preload, s.torque.applied, status_label(s.status).0.to_lowercase())
@@ -154,7 +154,7 @@ impl PreloadSession {
     fn result_card(&self) -> Card {
         let m = &self.model;
         let items = match &m.output {
-            Err(e) => vec![line(format!("Invalid input: {e:?}."), Tone::Warn), line("Every result needs a joint the solver accepts: check the members, bearing radii and thread.", Tone::Dim)],
+            Err(e) => vec![line(format!("Invalid input: {e}."), Tone::Warn), line("Every result needs a joint the solver accepts: check the members, bearing radii and thread.", Tone::Dim)],
             Ok(s) => {
                 let (status, status_tone) = status_label(s.status);
                 let all = margins(s);
