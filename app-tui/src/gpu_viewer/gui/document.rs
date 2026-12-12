@@ -4,7 +4,6 @@
 //! inspector, and adapts to that width: the bar's inputs stack on a narrow window. The table and the detail are placed
 //! by `page_layout`: a card dragged by its grip to a side of the room goes there and the other makes room, the
 //! splitter between them sets their shares, and both are kept between sessions (`PageLayout` in the display settings).
-mod rail;
 mod stackup;
 use super::{
     page_layout,
@@ -17,7 +16,7 @@ use crate::gpu_viewer::{
     editor::session::Tone,
     menu::{Entry, Outcome},
     ui::{
-        DocBlock, DocDetail, DocGrid, DocHelp, DocInput, DocModal, DocPanel, DocProgress, DocTable,
+        DocBlock, DocDetail, DocHelp, DocInput, DocModal, DocPanel, DocProgress, DocTable,
         DocText, DockItem, Document,
     },
 };
@@ -233,8 +232,6 @@ impl Gui {
             }
             return;
         }
-        // The basket tray takes the page's bottom edge and the Refine rail its left edge; the page keeps the rest.
-        let area = self.rail_and_basket(ui, area, doc, p, out, hint);
         let inner = area.shrink2(Vec2::new(16.0, 6.0));
         // A press outside the open popover (and outside the control that opened it) closes it, as a menu does.
         if self.doc.open.is_some() {
@@ -2199,8 +2196,6 @@ impl Gui {
             );
         }
         let mut x = rect.left() + 14.0;
-        // Where the row's basket box was drawn: a click inside it sets the row aside instead of highlighting it.
-        let mut mark_box: Option<Rect> = None;
         for (k, (cell, w)) in row.cells.iter().zip(cols).enumerate() {
             let r = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(*w - 8.0, ROW_H));
             let clip = painter.with_clip_rect(r.intersect(painter.clip_rect()));
@@ -2210,26 +2205,6 @@ impl Gui {
             if k == 0 {
                 // The badge leads the name: a long name is cut at the cell's edge, the badge must still show.
                 let mut name_x = r.left() + 4.0;
-                if let Some(mark) = row.mark {
-                    let b = Rect::from_center_size(Pos2::new(name_x + 8.0, r.top() + 14.0), Vec2::splat(15.0));
-                    mark_box = Some(b.expand(4.0));
-                    let over = resp.hovered() && ui.input(|x| x.pointer.latest_pos()).is_some_and(|at| b.expand(4.0).contains(at));
-                    self.targets.push((format!("Basket {}", cell), b));
-                    clip.rect(
-                        b,
-                        CornerRadius::same(4),
-                        if mark.on { p.accent } else if over { p.raised } else { Color32::TRANSPARENT },
-                        Stroke::new(1.0, if mark.on || over { p.accent } else { p.muted }),
-                        egui::StrokeKind::Inside,
-                    );
-                    if mark.on {
-                        let c = b.center();
-                        let tick = Stroke::new(1.6, p.on_accent);
-                        clip.line_segment([c + Vec2::new(-3.5, 0.5), c + Vec2::new(-1.0, 3.0)], tick);
-                        clip.line_segment([c + Vec2::new(-1.0, 3.0), c + Vec2::new(3.5, -2.5)], tick);
-                    }
-                    name_x += 24.0;
-                }
                 if let Some(b) = &row.badge {
                     let g = clip.layout_no_wrap(b.clone(), FontId::monospace(10.0), p.accent);
                     let br = Rect::from_min_size(
@@ -2253,7 +2228,7 @@ impl Gui {
                     sub_clip = clip.with_clip_rect(Rect::from_min_max(r.min, Pos2::new(pill.left() - 6.0, r.max.y)).intersect(clip.clip_rect()));
                 }
                 let sub = sub_clip.layout_no_wrap(row.sub.clone(), FontId::proportional(11.5), p.dim);
-                sub_clip.galley(Pos2::new(r.left() + 4.0 + if row.mark.is_some() { 24.0 } else { 0.0 }, r.top() + 23.0), sub, p.dim);
+                sub_clip.galley(Pos2::new(r.left() + 4.0, r.top() + 23.0), sub, p.dim);
             } else if let Some(fraction) = relevance_fraction(&t.columns[k].title, cell) {
                 // A relevance score is a short bar and its number, so a column of them reads at a glance.
                 let bar = Rect::from_min_size(
@@ -2288,13 +2263,10 @@ impl Gui {
             }
             x += w;
         }
-        let on_box = |resp: &egui::Response| mark_box.zip(resp.interact_pointer_pos()).is_some_and(|(b, at)| b.contains(at));
-        if let (true, Some(mark)) = (resp.clicked() && on_box(&resp), row.mark) {
-            out.push(Outcome::Action(mark.action));
-        } else if resp.clicked() || resp.secondary_clicked() {
+        if resp.clicked() || resp.secondary_clicked() {
             out.push(Outcome::Action(row.select));
         }
-        if resp.double_clicked() && !on_box(&resp) {
+        if resp.double_clicked() {
             if let Some(a) = row.open {
                 out.push(Outcome::Action(a));
             }
@@ -2526,13 +2498,6 @@ impl Gui {
                         self.section_drawing(ui, drawing, p, out, height);
                         ui.label(RichText::new(&d.empty).small().color(p.dim));
                     });
-                return;
-            }
-            if let Some(g) = &d.grid {
-                egui::ScrollArea::both()
-                    .id_salt(("doc-grid", &d.title))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| property_grid(ui, g, p));
                 return;
             }
             if let Some(text) = &d.text {
@@ -2879,61 +2844,6 @@ fn stat_tiles(ui: &mut egui::Ui, stats: &[(String, String)], p: &Palette) {
                 });
         }
     });
-}
-
-/// Labelled values in columns (a material's properties, a comparison): dim small-caps header, striped rows, values in
-/// monospace so digits line up, the best of a row in the good colour.
-fn property_grid(ui: &mut egui::Ui, g: &DocGrid, p: &Palette) {
-    egui::Grid::new("doc-grid")
-        .striped(true)
-        .spacing(Vec2::new(18.0, 7.0))
-        .show(ui, |ui| {
-            if !g.columns.is_empty() {
-                for c in &g.columns {
-                    ui.label(RichText::new(c.to_uppercase()).size(10.5).color(p.dim));
-                }
-                ui.end_row();
-            }
-            for (i, r) in g.rows.iter().enumerate() {
-                if r.section {
-                    // A short blank row between sections (`add_space` is not allowed inside a grid).
-                    if i > 0 {
-                        ui.label(RichText::new(" ").size(4.0));
-                        ui.end_row();
-                    }
-                    ui.label(
-                        RichText::new(r.cells.first().map_or("", String::as_str))
-                            .strong()
-                            .size(12.5)
-                            .color(p.accent),
-                    );
-                    ui.end_row();
-                    continue;
-                }
-                for (k, cell) in r.cells.iter().enumerate() {
-                    if k == 0 {
-                        ui.label(RichText::new(cell).color(p.text));
-                    } else if r.best.contains(&k) {
-                        ui.label(RichText::new(cell).monospace().strong().color(p.good));
-                    } else {
-                        ui.label(RichText::new(cell).monospace().color(
-                            if k + 1 == r.cells.len()
-                                && g.columns.last().is_some_and(|c| c == "Unit")
-                            {
-                                p.dim
-                            } else {
-                                p.text
-                            },
-                        ));
-                    }
-                }
-                ui.end_row();
-            }
-        });
-    if !g.note.is_empty() {
-        ui.add_space(10.0);
-        ui.add(egui::Label::new(RichText::new(&g.note).small().color(p.dim)).wrap());
-    }
 }
 
 /// One matching line with its neighbours: a line-number gutter, the matched filters as tags, the context lines dim

@@ -1110,7 +1110,6 @@ impl Authoring for StackupSession {
                             select: action(StackupAct::Select(index)),
                             open: None,
                             badge: None,
-                            mark: None,
                             cue: None,
                             snippets: Vec::new(),
                         }
@@ -1183,7 +1182,6 @@ impl Authoring for StackupSession {
                 select: action(StackupAct::Select(index)),
                 open: None,
                 badge: None,
-                mark: None,
                 cue: None,
                 snippets: Vec::new(),
             };
@@ -1267,7 +1265,7 @@ impl Authoring for StackupSession {
             ]));
         }
         doc.policy = Some(policy);
-        doc.detail=Some(DocDetail{drawing:Some(self.drawing(r)),grid:None,title:"Stack section, x-z".into(),signals:Vec::new(),related:Vec::new(),notes:Vec::new(),subtitle:"Shared limiting scenario, true scale. Orange original, green bore, blue common axis. Click a layer to edit.".into(),actions:vec![],match_navigation:None,scroll_to_line:None,scroll_request:None,blocks:vec![],text:None,empty:format!("Selected {} #{}. OD center x={:.5} in. Resulting bore capacity is the largest common circular reamer diameter allowed locally by selected OD and wall; actual requested ID remains shared. {}",m.name,m.id,r.layers[self.selected].center_x,if self.current(){""}else{"DRAWING STALE"})});
+        doc.detail=Some(DocDetail{drawing:Some(self.drawing(r)),title:"Stack section, x-z".into(),signals:Vec::new(),related:Vec::new(),notes:Vec::new(),subtitle:"Shared limiting scenario, true scale. Orange original, green bore, blue common axis. Click a layer to edit.".into(),actions:vec![],match_navigation:None,scroll_to_line:None,scroll_request:None,blocks:vec![],text:None,empty:format!("Selected {} #{}. OD center x={:.5} in. Resulting bore capacity is the largest common circular reamer diameter allowed locally by selected OD and wall; actual requested ID remains shared. {}",m.name,m.id,r.layers[self.selected].center_x,if self.current(){""}else{"DRAWING STALE"})});
         Some(doc)
     }
 }

@@ -519,7 +519,6 @@ mod tests {
             select: search(SearchAct::Run),
             open: None,
             badge: None,
-            mark: None,
             cue: None,
             snippets: Vec::new(),
         };
