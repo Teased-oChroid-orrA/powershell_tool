@@ -25,8 +25,8 @@ fn field_values(s: &StressState) -> [f64; 5] {
 
 /// The picture of `m` (drawn in inches, coloured in psi), or why there is none (inputs that make no vessel).
 pub fn scene(m: &PressureVesselModel, name: &str) -> Result<Scene, String> {
-    let geometry = m.geometry.map_err(|e| format!("the geometry is invalid ({e:?})"))?;
-    let pressure = m.pressure.map_err(|e| format!("the pressure is invalid ({e:?})"))?;
+    let geometry = m.geometry.map_err(|e| format!("the geometry is invalid ({e})"))?;
+    let pressure = m.pressure.map_err(|e| format!("the pressure is invalid ({e})"))?;
     let thermal = m.thermal_loading(m.material());
     let (a, b) = (geometry.inner_radius, geometry.outer_radius);
     let length = LENGTH_PER_OD * 2.0 * b;

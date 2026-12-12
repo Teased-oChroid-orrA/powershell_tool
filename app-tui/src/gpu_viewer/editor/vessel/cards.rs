@@ -1,7 +1,7 @@
-//! What the Pressure Vessel workbench shows: the inspector's cards, the tree, the ribbon and the menus. Plain data built
-//! from the model; the window draws it. Row labels, values, margins and their tones are the model's
-//! (`model::row_label`, `report::display_value`, `theme::{fmt_margin, tone_for_margin}`), every number comes from
-//! `pressure-vessel-solver`.
+//! What the Pressure Vessel window shows: the chips and actions, the input and result cards of its panes, the line run's
+//! view and the menus. Plain data built from the model; the page draws it. Row labels, values, margins and their tones are
+//! the model's (`model::row_label`, `report::display_value`, `theme::{fmt_margin, tone_for_margin}`), every number comes
+//! from `pressure-vessel-solver`.
 use super::super::authoring::slug;
 use super::{drawing, VesselAct, VesselSession};
 use crate::gpu_viewer::{
@@ -11,20 +11,20 @@ use crate::gpu_viewer::{
         session::{EditorAction, Tone},
     },
     menu::{Entry, Item, Menu},
-    ui::{DockItem, RibbonTab, TreeNode},
+    ui::{DockItem, Look, Mark, Plot, Series, Workbench, WorkbenchView},
 };
 use crate::theme::{fmt_margin, tone_for_margin, StatusTone};
 use crate::toolboxes::pressure_vessel::{
     edit::Edit,
     model::{self, FieldRow},
-    report::{display_value, head_error_text, passes},
+    report::{self, display_value, head_error_text, passes},
 };
 use mechanics_core::lame::lame_constants;
 use pressure_vessel_solver::{
     buckling::BucklingApplicability,
     failure::{governing, tresca_stress, von_mises_stress},
     geometry::{classify, GeometryClassification},
-    stress::{stress_at_inner_surface_with_thermal, stress_at_outer_surface_with_thermal},
+    stress::{stress_at_inner_surface_with_thermal, stress_at_outer_surface_with_thermal, stress_at_radius_with_thermal},
     thickness::ThicknessSolverOutcome,
 };
 
@@ -70,8 +70,8 @@ impl VesselSession {
     pub(super) fn verdict(&self) -> String {
         let m = &self.model;
         match (&m.geometry, &m.pressure) {
-            (Err(e), _) => format!("Invalid geometry: {e:?}."),
-            (_, Err(e)) => format!("Invalid pressure: {e:?}."),
+            (Err(e), _) => format!("Invalid geometry: {e}."),
+            (_, Err(e)) => format!("Invalid pressure: {e}."),
             _ if m.rows.is_empty() => String::new(),
             _ => {
                 let passed = m.rows.iter().filter(|r| passes(r)).count();
@@ -81,18 +81,111 @@ impl VesselSession {
         }
     }
 
-    // ------------------------------------------------------------------ inspector
+    // ------------------------------------------------------------------ the window
 
-    pub(super) fn inspector_cards(&self) -> Vec<Card> {
-        let mut cards = self.input_cards();
-        cards.extend(self.line_cards());
-        cards.extend(self.requirement_cards());
-        cards.extend(self.walls_card());
-        cards.push(self.result_card());
+    pub(super) fn workbench_data(&self) -> Workbench {
+        let m = &self.model;
+        let never = |what: &str| Err(format!("nothing to {what}"));
+        let valid = m.geometry.is_ok() && m.pressure.is_ok();
+        let mut chips = vec![("in \u{b7} lbf \u{b7} psi".to_string(), Tone::Normal)];
+        chips.push(match (valid, self.all_pass()) {
+            (false, _) => ("INVALID".into(), Tone::Warn),
+            (true, true) => ("PASS".into(), Tone::On),
+            (true, false) => ("REVIEW".into(), Tone::Warn),
+        });
+        chips.push((if self.dirty { "unsaved" } else if self.path.exists() { "saved" } else { "not saved yet" }.into(), Tone::Dim));
+        if self.walls.is_running() {
+            chips.push(("solving walls".into(), Tone::Dim));
+        }
+        let view = self.shown_view();
+        let views = if m.line.enabled { vec![entry("3D vessel", "", VesselAct::ShowView(0)).checked(view == 0), entry("Line run", "", VesselAct::ShowView(1)).checked(view == 1)] } else { Vec::new() };
+        let mut inputs = self.input_cards();
+        inputs.extend(self.requirement_cards());
+        inputs.extend(self.line_input_cards());
+        let mut under = Vec::new();
+        if m.line.enabled {
+            under.push(Card::new("vessel-line-page", "Line run", Relevance::Primary, self.page_items()));
+        }
+        under.extend(self.curves_card());
+        Workbench {
+            chips,
+            actions: vec![
+                entry("Undo", "Ctrl/Cmd+Z", VesselAct::Undo).when(if self.undo.is_empty() { never("undo") } else { Ok(()) }),
+                entry("Redo", "Ctrl/Cmd+Shift+Z", VesselAct::Redo).when(if self.redo.is_empty() { never("redo") } else { Ok(()) }),
+                entry("Save", "Ctrl/Cmd+S", VesselAct::Save),
+                entry("Export report", "", VesselAct::Export),
+            ],
+            inputs,
+            inputs_note: "US customary inputs only (in, lbf, psi, ksi, deg F). The checks follow every edit.".into(),
+            views,
+            show: if view == 1 { WorkbenchView::Sketch(0) } else { WorkbenchView::Model },
+            fields: Vec::new(),
+            switches: Vec::new(),
+            view_note: "View only \u{b7} the inputs drive the picture".into(),
+            model_title: if valid { format!("{} \u{b7} remaining wall, coloured by stress", m.material().name) } else { "nothing to draw".into() },
+            model_hint: "Drag to orbit \u{b7} wheel to zoom \u{b7} the drawn length is only for the picture".into(),
+            hero: None,
+            sketches: Vec::new(),
+            results: self.result_cards(),
+            dialog: None,
+            look: Look::BoxedTwoRow,
+            under,
+            view_status: Some((self.verdict(), if self.all_pass() { Tone::On } else { Tone::Warn })),
+        }
+    }
+
+    fn result_cards(&self) -> Vec<Card> {
+        let mut cards = vec![self.verdict_card(), self.result_card()];
         cards.extend(self.check_cards());
+        cards.extend(self.walls_card());
         cards.push(self.heads_card());
+        cards.extend(self.line_result_cards());
         cards.push(self.drawing_card());
+        cards.push(self.report_card());
         cards
+    }
+
+    /// The answer the page draws as its headline.
+    fn verdict_card(&self) -> Card {
+        let m = &self.model;
+        let (headline, detail) = match (&m.geometry, &m.pressure) {
+            (Err(e), _) => ("INVALID", format!("Invalid geometry: {e}.")),
+            (_, Err(e)) => ("INVALID", format!("Invalid pressure: {e}.")),
+            _ if m.rows.is_empty() => ("INVALID", "No check could be made.".into()),
+            _ => {
+                let passed = m.rows.iter().filter(|r| passes(r)).count();
+                let g = governing(&m.rows);
+                (if self.all_pass() { "PASS" } else { "REVIEW" }, format!("{passed} / {} checks pass; {} governs, MS {}.", m.rows.len(), g.name, fmt_margin(g.margin)))
+            }
+        };
+        let item = DockItem::Verdict { headline: headline.into(), detail, tone: ok_tone(self.all_pass()), actions: Vec::new() };
+        Card::new("vessel-verdict", "Verdict", Relevance::Primary, vec![item])
+    }
+
+    /// The report as it would be written, for the page's report step.
+    fn report_card(&self) -> Card {
+        let items = report::build_report_text(&self.model).lines().map(|l| line(l, Tone::Normal)).collect();
+        Card::new("vessel-report", "Report", Relevance::Info, items)
+    }
+
+    /// Hoop, radial, axial and von Mises stress from the bore to the outside.
+    fn curves_card(&self) -> Option<Card> {
+        const STATIONS: usize = 40;
+        let m = &self.model;
+        let (Ok(g), Ok(p)) = (m.geometry, m.pressure) else { return None };
+        let thermal = m.thermal_loading(m.material());
+        let states: Vec<(f64, _)> = (0..=STATIONS)
+            .map(|k| {
+                let r = g.inner_radius + g.wall_thickness() * k as f64 / STATIONS as f64;
+                (r, stress_at_radius_with_thermal(&g, &p, thermal.as_ref(), r.min(g.outer_radius)))
+            })
+            .collect();
+        let series = |label: &str, color: u8, f: &dyn Fn(&pressure_vessel_solver::stress::StressState) -> f64| Series { label: label.into(), points: states.iter().map(|(r, s)| [*r, f(s) / 1000.0]).collect(), color, dashed: false };
+        let list = vec![series("hoop", 0, &|s| s.hoop), series("radial", 2, &|s| s.radial), series("axial", 3, &|s| s.axial), series("von Mises", 1, &|s| von_mises_stress(s))];
+        let peak = states.iter().map(|(r, s)| (*r, von_mises_stress(s) / 1000.0)).max_by(|a, b| a.1.total_cmp(&b.1));
+        let marks = peak.map(|(r, v)| Mark { at: [r, v], text: format!("{v:.1} ksi"), color: 1 }).into_iter().collect();
+        let plot = Plot { x_label: "radius (in)".into(), y_label: "ksi".into(), series: list, bands: Vec::new(), marks };
+        Some(Card::new("vessel-curves", "Stress through the wall", Relevance::Context, vec![DockItem::Plot(plot)]))
     }
 
     /// One card per section of the input rows (`field_rows`), in the form's own order, each row's warning under it.
@@ -105,18 +198,13 @@ impl VesselSession {
                 continue;
             }
             let editing = self.prompt.as_ref().filter(|p| matches!(row, FieldRow::Number(t) if p.edit == Edit::Number(t)));
-            let text = editing.map_or_else(|| display_value(m, row), |p| format!("{}_", p.text));
-            // The window draws a Warn value as an edit box: only the row being typed is one.
+            let text = editing.map_or_else(|| display_value(m, row), |p| p.text.clone());
             let tone = if editing.is_some() { Tone::Warn } else { Tone::Normal };
             let mut items = vec![DockItem::field(model::row_label(row), text, tone, Some(act(VesselAct::Row(row))), editing.is_some())];
             if let FieldRow::Number(t) = row {
                 if let Some(hint) = t.validation_hint(m) {
                     items.push(line(format!("{}: {hint}", model::row_label(row)), Tone::Warn));
                 }
-            }
-            if editing.is_some() {
-                items.push(line(model::field_hint(row), Tone::Dim));
-                items.push(line("Type a value, Enter applies, Esc cancels.", Tone::Dim));
             }
             match sections.last_mut() {
                 Some(s) => s.1.extend(items),
@@ -127,22 +215,20 @@ impl VesselSession {
             .into_iter()
             .map(|(title, items)| {
                 let title = if title.is_empty() { "Inputs".to_string() } else { title };
-                Card::new(format!("vessel-{}", slug(&title)), title, Relevance::Primary, items).for_steps(&["Inputs"])
+                Card::new(format!("vessel-{}", slug(&title)), title, Relevance::Primary, items)
             })
             .collect()
     }
 
-    /// The verdict, what governs it and how the wall classifies: shown at every step.
+    /// What governs and how the wall classifies.
     fn result_card(&self) -> Card {
         let m = &self.model;
         let items = match (&m.geometry, &m.pressure) {
-            (Err(e), _) => vec![line(format!("Invalid geometry: {e:?}."), Tone::Warn), line("Use a positive nominal bore and remaining wall, nonnegative corrosion, and mill undertolerance below 100%.", Tone::Dim)],
-            (_, Err(e)) => vec![line(format!("Invalid pressure: {e:?}."), Tone::Warn)],
+            (Err(e), _) => vec![line(format!("Invalid geometry: {e}."), Tone::Warn), line("Use a positive nominal bore and remaining wall, nonnegative corrosion, and mill undertolerance below 100%.", Tone::Dim)],
+            (_, Err(e)) => vec![line(format!("Invalid pressure: {e}."), Tone::Warn)],
             (Ok(g), Ok(_)) => {
-                let passed = m.rows.iter().filter(|r| passes(r)).count();
                 let gov = governing(&m.rows);
                 vec![
-                    line(format!("{}  {passed} / {} checks pass", if self.all_pass() { "PASS" } else { "REVIEW" }, m.rows.len()), ok_tone(self.all_pass())),
                     value("Governing", gov.name),
                     DockItem::field("Margin of safety", fmt_margin(gov.margin), margin_tone(gov.margin), None, false),
                     value("Classification", if classify(g) == GeometryClassification::ThinWall { "Thin-wall" } else { "Thick-wall" }),
@@ -173,15 +259,18 @@ impl VesselSession {
             line(format!("Thermal: {:+.1} \u{b0}F (inner - outer) superposed into the stress checks.", m.temperature_differential), Tone::Normal)
         });
         let thickness = match &m.thickness_outcome {
-            Some(ThicknessSolverOutcome::Converged(sol)) => vec![
-                value(format!("Minimum remaining wall for MS {:.2}", m.required_ms), format!("{:.4} in", sol.wall_thickness)),
-                value("Minimum nominal wall", format!("{:.4} in", m.wall_allowance().unwrap().nominal_thickness(sol.wall_thickness))),
+            Some(ThicknessSolverOutcome::Converged(sol)) => {
+                let mut v = vec![value(format!("Minimum remaining wall for MS {:.2}", m.required_ms), format!("{:.4} in", sol.wall_thickness))];
+                v.extend(m.wall_allowance().map(|a| value("Minimum nominal wall", format!("{:.4} in", a.nominal_thickness(sol.wall_thickness)))));
+                v.extend([
                 value("Sizing outer diameter", format!("{:.4} in", 2.0 * sol.outer_radius)),
                 line(format!("Entered nominal wall {:.4} in; remaining wall {:.4} in.", m.wall_thickness, geometry.wall_thickness()), ok_tone(geometry.wall_thickness() >= sol.wall_thickness)),
                 line("Pressure only, without thermal stress or buckling. Sizing holds the analyzed bore fixed and grows OD.", Tone::Dim),
-            ],
+                ]);
+                v
+            }
             Some(ThicknessSolverOutcome::Infeasible { largest_radius_tried, best_margin_found }) => vec![
-                line(format!("No wall up to {largest_radius_tried:.1} in reaches MS {:.2} (best {}).", m.required_ms, fmt_margin(*best_margin_found)), Tone::Warn),
+                line(format!("No outer radius up to {largest_radius_tried:.1} in reaches MS {:.2} (best {}).", m.required_ms, fmt_margin(*best_margin_found)), Tone::Warn),
             ],
             None => Vec::new(),
         };
@@ -198,11 +287,11 @@ impl VesselSession {
             wall.push(value("Radial / hoop / axial", format!("{:.0} / {:.0} / {:.0} psi", s.radial, s.hoop, s.axial)));
             wall.push(value("von Mises / Tresca", format!("{:.0} / {:.0} psi", von_mises_stress(&s), tresca_stress(&s))));
         }
-        let mut cards = vec![Card::new("vessel-checks", "Failure checks", Relevance::Primary, checks).for_steps(&["Results", "Report"])];
+        let mut cards = vec![Card::new("vessel-checks", "Failure checks", Relevance::Primary, checks)];
         if !thickness.is_empty() {
-            cards.push(Card::new("vessel-thickness", "Minimum wall thickness", Relevance::Context, thickness).for_steps(&["Results", "Report"]));
+            cards.push(Card::new("vessel-thickness", "Minimum wall thickness", Relevance::Context, thickness));
         }
-        cards.push(Card::new("vessel-wall", "Stress through the wall", Relevance::Context, wall).for_steps(&["Results"]));
+        cards.push(Card::new("vessel-wall", "Surface stresses", Relevance::Context, wall));
         cards
     }
 
@@ -229,13 +318,13 @@ impl VesselSession {
             None => {}
         }
         items.push(line("Thin-wall code rules (UG-27, UG-32). Dimensions in the corroded condition; S and E are entered, not looked up.", Tone::Dim));
-        Card::new("vessel-heads", "Head / shell code check", Relevance::Context, items).for_steps(&["Results", "Report"])
+        Card::new("vessel-heads", "Head / shell code check", Relevance::Context, items)
     }
 
     fn drawing_card(&self) -> Card {
         let items = match (&self.model.geometry, &self.model.pressure) {
             (Ok(g), Ok(_)) => vec![line(
-                format!("Remaining wall, to scale, with a quarter cut away, coloured by stress. Nominal OD stays fixed; mill loss and internal corrosion enlarge the bore. The drawn length ({:.2} in, {} outer diameters) is only for the picture. Click the legend's title for the next stress.", drawing::LENGTH_PER_OD * 2.0 * g.outer_radius, drawing::LENGTH_PER_OD),
+                format!("Remaining wall, to scale, with a quarter cut away, coloured by stress. Nominal OD stays fixed; mill loss and internal corrosion enlarge the bore. The drawn length ({:.2} in, {} outer diameters) is only for the picture. Colour by chooses the stress.", drawing::LENGTH_PER_OD * 2.0 * g.outer_radius, drawing::LENGTH_PER_OD),
                 Tone::Dim,
             )],
             _ => vec![line("Nothing to draw: the inputs make no vessel.", Tone::Warn)],
@@ -243,51 +332,30 @@ impl VesselSession {
         Card::new("vessel-drawing", "Drawing", Relevance::Info, items)
     }
 
-    // ------------------------------------------------------------------ tree
-
-    pub(super) fn tree_nodes(&self) -> Vec<TreeNode> {
-        let m = &self.model;
-        let step = |s: &'static str| act(VesselAct::Step(s));
-        let mut out = vec![TreeNode::new(1, 0, 'V', format!("Pressure vessel: {}", self.name)).on_click(step("Inputs"))];
-        out.push(TreeNode::new(2, 1, '+', "Inputs").folder().selected(self.step == "Inputs").on_click(step("Inputs")));
-        for (k, r) in model::field_rows().into_iter().enumerate() {
-            if let FieldRow::Header(h) = r {
-                out.push(TreeNode::new(10 + k as u32, 2, '#', h).on_click(step("Inputs")));
-            }
-        }
-        out.push(TreeNode::new(3, 1, '+', format!("Results ({})", if self.all_pass() { "pass" } else { "review" })).folder().tone(ok_tone(self.all_pass())).selected(self.step == "Results").on_click(step("Results")));
-        for (k, r) in m.rows.iter().enumerate() {
-            let ok = passes(r);
-            out.push(TreeNode::new(40 + k as u32, 2, if ok { '^' } else { '!' }, r.name).tone(ok_tone(ok)).on_click(step("Results")));
-        }
-        out.push(TreeNode::new(4, 1, 'R', "Report").selected(self.step == "Report").on_click(step("Report")));
-        out
-    }
-
-    // ------------------------------------------------------------------ ribbon and menus
-
-    pub(super) fn ribbon_tabs(&self) -> Vec<RibbonTab> {
-        let never = |what: &str| Err(format!("nothing to {what}"));
-        let edit = vec![
-            entry("Undo", "Ctrl/Cmd+Z", VesselAct::Undo).when(if self.undo.is_empty() { never("undo") } else { Ok(()) }),
-            entry("Redo", "Ctrl/Cmd+Shift+Z", VesselAct::Redo).when(if self.redo.is_empty() { never("redo") } else { Ok(()) }),
-            entry("Save", "Ctrl/Cmd+S", VesselAct::Save),
-        ];
-        vec![
-            RibbonTab::new("Inputs").group("Vessel", vec![entry("End condition", "", VesselAct::Row(FieldRow::ToggleEndCondition)), entry("Code component", "", VesselAct::Row(FieldRow::ToggleHeadComponent)), entry("Material", "", VesselAct::Row(FieldRow::OpenMaterialPicker))]).group("Edit", edit),
-            RibbonTab::new("Results").group("Results", vec![entry("Export report", "", VesselAct::Export)]),
-            RibbonTab::new("Report").group("Report", vec![entry("Export report", "", VesselAct::Export), entry("Save", "Ctrl/Cmd+S", VesselAct::Save)]),
-        ]
-    }
+    // ------------------------------------------------------------------ menus
 
     pub(super) fn menu_bar(&self) -> Vec<Menu> {
-        let tabs = self.ribbon_tabs();
-        let all = |tab: &str| tabs.iter().find(|t| t.title == tab).map(|t| t.groups.iter().flat_map(|g| g.buttons.clone()).collect::<Vec<_>>()).unwrap_or_default();
-        let pick = |tab: &str, labels: &[&str]| all(tab).into_iter().filter(|e| labels.contains(&e.label.as_str())).map(Item::Entry).collect::<Vec<_>>();
+        let never = |what: &str| Err(format!("nothing to {what}"));
+        let item = |label: &str, shortcut: &str, a: VesselAct| Item::Entry(entry(label, shortcut, a));
+        let reload = entry("Reload from file", "", VesselAct::Reload).when(if self.path.exists() { Ok(()) } else { Err("the case has not been saved yet".into()) });
         vec![
-            Menu { title: "File".into(), items: pick("Report", &["Save", "Export report"]) },
-            Menu { title: "Edit".into(), items: pick("Inputs", &["Undo", "Redo"]) },
-            Menu { title: "Tools".into(), items: pick("Inputs", &["End condition", "Code component", "Material"]) },
+            Menu { title: "File".into(), items: vec![item("Save", "Ctrl/Cmd+S", VesselAct::Save), item("Export report", "", VesselAct::Export), Item::Entry(reload)] },
+            Menu {
+                title: "Edit".into(),
+                items: vec![
+                    Item::Entry(entry("Undo", "Ctrl/Cmd+Z", VesselAct::Undo).when(if self.undo.is_empty() { never("undo") } else { Ok(()) })),
+                    Item::Entry(entry("Redo", "Ctrl/Cmd+Shift+Z", VesselAct::Redo).when(if self.redo.is_empty() { never("redo") } else { Ok(()) })),
+                ],
+            },
+            Menu {
+                title: "Tools".into(),
+                items: vec![
+                    item("End condition", "", VesselAct::Row(FieldRow::ToggleEndCondition)),
+                    item("Code component", "", VesselAct::Row(FieldRow::ToggleHeadComponent)),
+                    item("Material", "", VesselAct::Row(FieldRow::OpenMaterialPicker)),
+                    Item::Entry(entry("Line run", "", VesselAct::ToggleLineRun).checked(self.model.line.enabled)),
+                ],
+            },
         ]
     }
 }

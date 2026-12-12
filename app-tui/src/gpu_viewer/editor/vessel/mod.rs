@@ -1,10 +1,9 @@
-//! The Pressure Vessel workbench in the native window: the thick-wall (Lamé) cylinder of `toolboxes::pressure_vessel`
-//! (the same model, form rows, checks, minimum-thickness solve and report), with the vessel drawn to scale and coloured
-//! by its stress through the wall.
+//! The Pressure Vessel workbench session behind its HTML window (`pressure_host`): the thick-wall (Lamé) cylinder of
+//! `toolboxes::pressure_vessel` (the same model, form rows, checks, minimum-thickness solve and report), with the vessel
+//! drawn to scale and coloured by its stress through the wall.
 //!
-//! Inputs live in the inspector (a click types a number, cycles the end condition or opens the material picker), the
-//! checks follow every edit in their own cards, the ribbon has the steps Inputs, Results and Report. Nothing here
-//! computes a stress: `pressure-vessel-solver` does, through `PressureVesselModel::commit_number` / `recompute`.
+//! Inputs are typed or clicked in the left pane, the checks follow every edit, the line run has a view of its own.
+//! Nothing here computes a stress: `pressure-vessel-solver` does, through `PressureVesselModel::recompute`.
 mod cards;
 mod page;
 pub mod drawing;
@@ -20,12 +19,12 @@ use crate::gpu_viewer::{
     bench::Bench,
     controller::StandardView,
     menu::{Item, Menu},
-    ui::{DockItem, RibbonTab, TreeNode, ValueCard},
+    ui::{DockItem, RibbonTab, TreeNode, ValueCard, Workbench},
     Scene,
 };
 use crate::toolboxes::pressure_vessel::{
     edit::Edit,
-    model::{FieldRow, PressureVesselModel},
+    model::{self, FieldRow, PressureVesselModel},
     persistence, report,
     walls::WallOutcome,
 };
@@ -38,8 +37,10 @@ use std::path::{Path, PathBuf};
 pub enum VesselAct {
     /// An input row: type the number, flip the end condition, or open the material picker.
     Row(FieldRow),
-    /// Bring the tools of a step (the tree).
-    Step(&'static str),
+    /// Show the 3D vessel (0) or the line run (1).
+    ShowView(u8),
+    /// Read the case file again, dropping the inputs shown (Undo brings them back).
+    Reload,
     /// The `i`th material of the catalog (`material_catalog` order).
     PickMaterial(usize),
     /// The picker's form for a material of one's own, and back to the list.
@@ -82,7 +83,7 @@ pub enum VesselAct {
 struct Prompt {
     edit: Edit,
     text: String,
-    /// Nothing typed yet: the first character replaces the value instead of extending it.
+    /// Nothing typed yet: the first character (or Backspace) replaces the value instead of extending it.
     fresh: bool,
 }
 
@@ -98,7 +99,8 @@ pub struct VesselSession {
     /// Where materials added here are kept between runs (`toolboxes::pressure_vessel::persistence`; `None`: nowhere).
     library: Option<PathBuf>,
     status: String,
-    step: &'static str,
+    /// The view picked while the line run is on (0 the 3D vessel, 1 the line run).
+    view: u8,
     saved_revision: Option<String>,
     /// The picture is rebuilt only after an edit.
     drawn: bool,
@@ -125,7 +127,7 @@ impl VesselSession {
             picker: None,
             library: persistence::config_path(),
             status,
-            step: "Inputs",
+            view: 1,
             drawn: false,
             walls: Worker::new("vessel-walls"),
         }
@@ -193,6 +195,10 @@ impl VesselSession {
         f(&mut self.model);
         self.changed();
     }
+    /// 1 while the line run is on and its view is picked, else the 3D vessel.
+    fn shown_view(&self) -> u8 {
+        if self.model.line.enabled { self.view } else { 0 }
+    }
     fn set_from(&mut self, file: &VesselFile) {
         let skipped = file.apply(&mut self.model);
         if !skipped.is_empty() {
@@ -216,7 +222,7 @@ impl VesselSession {
     }
     fn save(&mut self) {
         if crate::persistence::revision(&self.path) != self.saved_revision {
-            self.status = "Save conflict: file changed externally; reopen before saving.".into();
+            self.status = format!("Save conflict: {} changed on disk. File > Reload from file takes it (Undo brings yours back).", self.path.display());
             return;
         }
         match crate::persistence::write(&self.path, self.snapshot().to_json()) {
@@ -226,6 +232,26 @@ impl VesselSession {
                 self.status = format!("Saved {}.", self.path.display());
             }
             Err(e) => self.status = format!("Could not save {}: {e}", self.path.display()),
+        }
+    }
+    fn reload(&mut self) {
+        let file = std::fs::read_to_string(&self.path).map_err(|e| e.to_string()).and_then(|t| VesselFile::from_json(&t));
+        let file = match file {
+            Ok(f) => f,
+            Err(e) => {
+                self.status = format!("Could not reload {}: {e}", self.path.display());
+                return;
+            }
+        };
+        self.checkpoint();
+        if !file.name.is_empty() {
+            self.name = file.name.clone();
+        }
+        self.set_from(&file);
+        self.dirty = false;
+        self.saved_revision = crate::persistence::revision(&self.path);
+        if self.status.is_empty() {
+            self.status = format!("Reloaded {}.", self.path.display());
         }
     }
     /// The plain-text report, beside the case file (`name.report.txt`).
@@ -259,13 +285,14 @@ impl VesselSession {
             FieldRow::OpenMaterialPicker => self.open_picker(),
         }
     }
-    /// Open the typed edit of a field; a number starts selected (the first character replaces it), a name does not.
+    /// Open the typed edit of a field, its value selected (the first character replaces it).
     fn begin_edit(&mut self, edit: Edit) {
         self.picker = None;
         if let Some(text) = self.model.edit_text(edit) {
-            self.prompt = Some(Prompt { edit, text, fresh: !edit.is_text() });
+            self.prompt = Some(Prompt { edit, text, fresh: true });
         }
     }
+    /// A refused value keeps the prompt, with what was typed, beside the reason.
     fn commit_prompt(&mut self) {
         let Some(p) = self.prompt.take() else { return };
         let before = self.snapshot();
@@ -276,7 +303,10 @@ impl VesselSession {
                 self.checkpoint_with(before);
                 self.changed();
             }
-            Err(e) => self.status = e,
+            Err(e) => {
+                self.status = e;
+                self.prompt = Some(p);
+            }
         }
     }
     fn prompt_char(&mut self, c: char) {
@@ -295,7 +325,8 @@ impl VesselSession {
         self.status.clear();
         match a {
             VesselAct::Row(r) => self.activate_row(r),
-            VesselAct::Step(s) => self.step = s,
+            VesselAct::ShowView(v) => self.view = v.min(1),
+            VesselAct::Reload => self.reload(),
             VesselAct::PickMaterial(i) => self.pick_material(i),
             VesselAct::NewMaterial => self.new_material(true),
             VesselAct::ListMaterials => self.new_material(false),
@@ -306,7 +337,10 @@ impl VesselSession {
             VesselAct::AddRequirement => self.edit_model(|m| m.add_requirement()),
             VesselAct::RemoveRequirement(i) => self.edit_model(|m| m.remove_requirement(i)),
             VesselAct::ToggleKind => self.edit_model(|m| m.toggle_kind()),
-            VesselAct::ToggleLineRun => self.edit_model(|m| m.toggle_line_run()),
+            VesselAct::ToggleLineRun => {
+                self.view = 1;
+                self.edit_model(|m| m.toggle_line_run())
+            }
             VesselAct::AddCase => self.edit_model(|m| m.add_case()),
             VesselAct::AddSupport => self.edit_model(|m| m.add_support()),
             VesselAct::AddLoad => self.edit_model(|m| m.add_load()),
@@ -327,8 +361,14 @@ impl VesselSession {
             }
             VesselAct::Undo => self.undo(),
             VesselAct::Redo => self.redo(),
-            VesselAct::Save => self.save(),
-            VesselAct::Export => self.export(),
+            VesselAct::Save => {
+                self.prompt = None;
+                self.save()
+            }
+            VesselAct::Export => {
+                self.prompt = None;
+                self.export()
+            }
         }
     }
 }
@@ -349,6 +389,10 @@ impl Authoring for VesselSession {
         }
     }
     fn key(&mut self, key: Key, mods: Mods) -> KeyResult {
+        // Save, Undo and Redo drop an open prompt (one a refused value left) and run.
+        if mods.command && matches!(key, Key::Char(c) if matches!(c.to_ascii_lowercase(), 's' | 'z' | 'y')) {
+            self.prompt = None;
+        }
         if self.prompt.is_some() {
             match key {
                 Key::Escape => self.prompt = None,
@@ -413,9 +457,6 @@ impl Authoring for VesselSession {
         self.kick_walls();
         answered
     }
-    fn page(&self) -> Vec<DockItem> {
-        self.page_items()
-    }
     fn prompting(&self) -> bool {
         self.prompt.is_some()
     }
@@ -466,30 +507,28 @@ impl Authoring for VesselSession {
     fn dirty(&self) -> bool {
         self.dirty
     }
-    fn focus_step(&self) -> Option<&'static str> {
-        Some(self.step)
-    }
+    // Three fixed panes instead of the tree, ribbon and inspector.
     fn tree(&self) -> Vec<TreeNode> {
-        self.tree_nodes()
+        Vec::new()
     }
     fn properties(&self) -> Vec<DockItem> {
-        super::authoring::flatten(self.inspector())
+        let w = self.workbench_data();
+        super::authoring::flatten([w.inputs, w.results, w.under].concat())
     }
     fn inspector(&self) -> Vec<Card> {
-        self.inspector_cards()
+        Vec::new()
     }
     fn ribbon(&self) -> Vec<RibbonTab> {
-        self.ribbon_tabs()
+        Vec::new()
     }
-    fn step_state(&self, tab: &str) -> Option<super::authoring::StepState> {
-        use super::authoring::StepState::{Done, Todo};
-        Some(match tab {
-            "Inputs" if self.model.geometry.is_ok() && self.model.pressure.is_ok() => Done,
-            "Results" if self.all_pass() => Done,
-            "Report" if !self.dirty && self.path.exists() => Done,
-            "Inputs" | "Results" | "Report" => Todo,
-            _ => return None,
-        })
+    fn workbench(&self) -> Option<Workbench> {
+        Some(self.workbench_data())
+    }
+    fn has_workbench(&self) -> bool {
+        true
+    }
+    fn field_hints(&self) -> Vec<(String, String)> {
+        model::field_rows().into_iter().filter(|r| !matches!(r, FieldRow::Header(_))).map(|r| (model::row_label(r).to_string(), model::field_hint(r).to_string())).collect()
     }
     fn menus(&self) -> Vec<Menu> {
         self.menu_bar()

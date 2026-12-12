@@ -1,7 +1,8 @@
 //! The material picker as a value card: a search field over a short list of the catalog's best matches, and a form for
 //! a material of one's own. The filter, the form's fields and their checks, and what adding sets are the toolbox
 //! model's (`material_picker::{visible_indices, AddMaterialForm}`, `PressureVesselModel::add_custom_material`); an
-//! added material is kept between runs (`persistence::save_at`).
+//! added material is kept between runs (`persistence::add_at`), and the ones other windows added are merged in when the
+//! picker opens.
 use super::{VesselAct, VesselSession};
 use crate::gpu_viewer::{
     controller::UiAction,
@@ -11,7 +12,7 @@ use crate::gpu_viewer::{
 use crate::toolboxes::pressure_vessel::{
     material_picker::{visible_indices, AddMaterialField, AddMaterialForm, ADD_MATERIAL_FIELDS},
     model::is_custom,
-    persistence,
+    persistence::{self, PersistedMaterial},
 };
 
 /// Entries the picker lists at once; the search narrows the rest.
@@ -36,6 +37,12 @@ fn form_fields() -> impl Iterator<Item = AddMaterialField> {
 impl VesselSession {
     pub(super) fn open_picker(&mut self) {
         self.prompt = None;
+        if let Some(library) = &self.library {
+            match persistence::read_at(library) {
+                Ok(list) => self.model.merge_custom_materials(&list),
+                Err(e) => self.status = format!("Your own materials were not read: {e}."),
+            }
+        }
         self.picker = Some(Picker::default());
     }
 
@@ -115,13 +122,15 @@ impl VesselSession {
             Err(e) => form.error = Some(e),
             Ok((name, e_ksi, sy_ksi, ftu_ksi, nu, alpha)) => {
                 self.checkpoint();
+                let material = PersistedMaterial { name: name.clone(), e_ksi, sy_ksi, ftu_ksi, nu, alpha_u_f: alpha };
                 self.model.add_custom_material(name.clone(), e_ksi, sy_ksi, ftu_ksi, nu, alpha);
-                if let Some(library) = &self.library {
-                    persistence::save_at(library, &self.model.persisted_custom_materials());
-                }
+                let kept = self.library.as_ref().map_or(Ok(()), |l| persistence::add_at(l, &material));
                 self.picker = None;
                 self.changed();
-                self.status = format!("{name} added to the catalog and selected.");
+                self.status = match kept {
+                    Ok(()) => format!("{name} added to the catalog and selected."),
+                    Err(e) => format!("{name} selected, but not kept for the next run: {e}."),
+                };
             }
         }
     }

@@ -1,5 +1,5 @@
-//! The Pressure Vessel window's "Minimum wall by requirement" table and the supported line run: the page drawn over the
-//! viewport while the line run is on, the table the Results step shows for the cylinder, and the inspector cards for the
+//! The Pressure Vessel window's "Minimum wall by requirement" table and the supported line run: the line run's view, the
+//! table the results pane shows for the cylinder, and the cards for the
 //! requirement rows, the allowables and the line run's lists. Plain data from the model; every number is the solver's
 //! (`PressureVesselModel::walls`, `line_result`).
 use super::{VesselAct, VesselSession};
@@ -46,7 +46,7 @@ impl VesselSession {
     }
     /// A field's text, or what is being typed in it.
     fn field_text(&self, e: Edit, shown: String) -> String {
-        self.prompt.as_ref().filter(|p| p.edit == e).map_or(shown, |p| format!("{}_", p.text))
+        self.prompt.as_ref().filter(|p| p.edit == e).map_or(shown, |p| p.text.clone())
     }
     /// A labelled row that types into `e` when clicked.
     fn edit_row(&self, label: &str, e: Edit, shown: String) -> DockItem {
@@ -62,7 +62,7 @@ impl VesselSession {
 
     // ------------------------------------------------------------------ the table
 
-    /// The requirements with their minimum walls. `compact` (the inspector) leaves the editable columns to the Requirements
+    /// The requirements with their minimum walls. `compact` (the results pane) leaves the editable columns to the Requirements
     /// card, where each field is its own row.
     pub(super) fn requirements_table(&self, compact: bool) -> DockItem {
         let m = &self.model;
@@ -166,7 +166,7 @@ impl VesselSession {
 
     // ------------------------------------------------------------------ the line run's page
 
-    /// The page over the viewport: only while the line run is on (the 3D vessel stays the picture otherwise).
+    /// The line run's view, only while the line run is on (the 3D vessel stays the picture otherwise).
     pub(super) fn page_items(&self) -> Vec<DockItem> {
         let m = &self.model;
         if !m.line.enabled {
@@ -270,7 +270,7 @@ impl VesselSession {
         })))
     }
 
-    // ------------------------------------------------------------------ inspector cards
+    // ------------------------------------------------------------------ cards
 
     /// The Results step's table card for the cylinder (the line run shows it on the page).
     pub(super) fn walls_card(&self) -> Option<Card> {
@@ -278,7 +278,7 @@ impl VesselSession {
         if m.line.enabled || m.walls.is_none() {
             return None;
         }
-        Some(Card::new("vessel-walls", "Minimum wall by requirement", Relevance::Primary, vec![self.requirements_table(true)]).for_steps(&["Results", "Report"]))
+        Some(Card::new("vessel-walls", "Minimum wall by requirement", Relevance::Primary, vec![self.requirements_table(true)]))
     }
 
     /// The requirement rows' own fields, the class and the allowables.
@@ -306,8 +306,8 @@ impl VesselSession {
             DockItem::text("Catalog values unless you type others; typing the catalog value again clears the override.", Tone::Dim),
         ];
         vec![
-            Card::new("vessel-requirements", "Requirements", Relevance::Primary, rows).for_steps(&["Inputs"]),
-            Card::new("vessel-allowables", "Allowables", Relevance::Context, allow).for_steps(&["Inputs"]).folded(),
+            Card::new("vessel-requirements", "Requirements", Relevance::Primary, rows),
+            Card::new("vessel-allowables", "Allowables", Relevance::Context, allow).folded(),
         ]
     }
 
@@ -340,11 +340,11 @@ impl VesselSession {
             }
             rows.push(DockItem::text(SEGMENT_NOTE, Tone::Dim));
         }
-        Card::new("vessel-segment", "Segment", Relevance::Primary, rows).for_steps(&["Inputs"])
+        Card::new("vessel-segment", "Segment", Relevance::Primary, rows)
     }
 
-    /// The line run's switch and lists (Inputs), and its Tube, Governing and Reactions cards (Results).
-    pub(super) fn line_cards(&self) -> Vec<Card> {
+    /// The line run's switch and lists.
+    pub(super) fn line_input_cards(&self) -> Vec<Card> {
         let m = &self.model;
         let l = &m.line;
         let mut run = vec![self.switch_row("Supported line run", if l.enabled { "On" } else { "Off" }, VesselAct::ToggleLineRun)];
@@ -358,7 +358,7 @@ impl VesselSession {
         } else {
             run.push(DockItem::text("Supports, point loads and load cases along the vessel, solved as a beam with the stress checks at every station.", Tone::Dim));
         }
-        let mut cards = vec![Card::new("vessel-line-run", "Line run", Relevance::Primary, run).for_steps(&["Inputs"])];
+        let mut cards = vec![Card::new("vessel-line-run", "Line run", Relevance::Primary, run)];
         if !l.enabled {
             return cards;
         }
@@ -374,7 +374,7 @@ impl VesselSession {
             supports.push(DockItem::row("  Remove support", Tone::Dim, Some(act(VesselAct::RemoveSupport(i))), false));
         }
         supports.push(DockItem::row("+ Add support", Tone::Normal, Some(act(VesselAct::AddSupport)), false));
-        cards.push(Card::new("vessel-supports", "Supports", Relevance::Primary, supports).for_steps(&["Inputs"]));
+        cards.push(Card::new("vessel-supports", "Supports", Relevance::Primary, supports));
         let mut loads = Vec::new();
         for (i, ld) in l.loads.iter().enumerate() {
             loads.push(self.edit_row(&format!("Load {} label", i + 1), Edit::LoadLabel(i), ld.label.clone()));
@@ -386,7 +386,7 @@ impl VesselSession {
             loads.push(DockItem::row("  Remove load", Tone::Dim, Some(act(VesselAct::RemoveLoad(i))), false));
         }
         loads.push(DockItem::row("+ Add point load (a valve, a fitting)", Tone::Normal, Some(act(VesselAct::AddLoad)), false));
-        cards.push(Card::new("vessel-loads", "Point loads", Relevance::Context, loads).for_steps(&["Inputs"]));
+        cards.push(Card::new("vessel-loads", "Point loads", Relevance::Context, loads));
         let mut cs = Vec::new();
         for (i, c) in l.cases.iter().enumerate() {
             cs.push(self.edit_row(&format!("Case {} name", i + 1), Edit::CaseName(i), c.name.clone()));
@@ -403,17 +403,27 @@ impl VesselSession {
         }
         cs.push(DockItem::row("+ Add case", Tone::Normal, Some(act(VesselAct::AddCase)), false));
         cs.push(DockItem::text("Load factors scale gravity, applied loads and contents along x, y, z (z down is -1).", Tone::Dim));
-        cards.push(Card::new("vessel-cases", "Load cases", Relevance::Context, cs).for_steps(&["Inputs"]));
+        cards.push(Card::new("vessel-cases", "Load cases", Relevance::Context, cs));
 
-        // Results.
-        if let Some(Ok(g)) = Some(&m.geometry) {
+        cards
+    }
+
+    /// The line run's Tube, Governing, Segment bound and Reactions cards (none while it is off).
+    pub(super) fn line_result_cards(&self) -> Vec<Card> {
+        let m = &self.model;
+        let l = &m.line;
+        let mut cards = Vec::new();
+        if !l.enabled {
+            return cards;
+        }
+        if let Ok(g) = &m.geometry {
             let tube = vec![
                 DockItem::field("Outer diameter", format!("{:.4} in", 2.0 * g.outer_radius), Tone::Normal, None, false),
                 DockItem::field("Remaining wall", format!("{:.4} in", g.wall_thickness()), Tone::Normal, None, false),
                 DockItem::field("Material", format!("{} ({})", m.material().name, m.kind().label()), Tone::Normal, None, false),
                 DockItem::field("Run length", format!("{} in", trim(l.length)), Tone::Normal, None, false),
             ];
-            cards.push(Card::new("vessel-tube", "Tube", Relevance::Primary, tube).for_steps(&["Results", "Report"]));
+            cards.push(Card::new("vessel-tube", "Tube", Relevance::Primary, tube));
         }
         if let Some(Ok(w)) = &m.walls {
             if let Some(g) = w.governing() {
@@ -430,7 +440,7 @@ impl VesselSession {
                 if let Some(x) = m.worst_point() {
                     items.push(DockItem::field("Worst station", format!("x {:.2} in", x[0]), Tone::Normal, None, false));
                 }
-                cards.push(Card::new("vessel-governing", "Governing", Relevance::Primary, items).for_steps(&["Results", "Report"]));
+                cards.push(Card::new("vessel-governing", "Governing", Relevance::Primary, items));
             }
         }
         if m.bounds.is_some() {
@@ -441,7 +451,7 @@ impl VesselSession {
                 .collect();
             items.push(DockItem::text("Worse of the pinned and clamped segment, with each row's factor.", Tone::Dim));
             items.push(DockItem::text(SEGMENT_NOTE, Tone::Dim));
-            cards.push(Card::new("vessel-bound", "Segment bound", Relevance::Primary, items).for_steps(&["Results", "Report"]));
+            cards.push(Card::new("vessel-bound", "Segment bound", Relevance::Primary, items));
         }
         let mut react: Vec<DockItem> = m
             .reactions()
@@ -458,7 +468,7 @@ impl VesselSession {
             }
         }
         if !react.is_empty() {
-            cards.push(Card::new("vessel-reactions", "Reactions", Relevance::Primary, react).for_steps(&["Results", "Report"]));
+            cards.push(Card::new("vessel-reactions", "Reactions", Relevance::Primary, react));
         }
         cards
     }
