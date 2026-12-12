@@ -37,6 +37,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Pressure line run (supported tube: beam / thermal / pressure / thrust load state, failure criterion by material class, sources and limits) | `docs/pressure-vessel-line-run.md` |
 | Per-criterion minimum wall thickness (yield / von Mises / Tresca / ultimate / buckling, user factors and margins; cylinder and line run) | `docs/pressure-vessel-thickness.md` |
 | Lug Analysis: rigid-pin contact FE (options considered, method, validation numbers, performance, what is not done) | `docs/lug-analysis.md` |
+| Lug Analysis as an HTML window over `page_host` (inventory LU-01..56, reachability, open items) | `docs/lug-workbench-redesign.md`; `docs/adr/ADR-033-lug-html-window.md`; `app-tui/src/lug_host/AGENTS.md` |
 | Lug solver upgrade pass (15 accuracy/robustness items, status and measured outcome of each) | `docs/lug-solver-upgrade-plan.md` |
 | General FEA kernel `fea-core` (2D/3D elements, assembly, faer solver, validation, measured speed, phase plan; Phase 8: FEA Workbench, toolboxes on the kernel, point location, rigid-body check) | `docs/fea-core.md`; decisions `docs/adr/ADR-012-general-fea-kernel.md`, `docs/adr/ADR-013-eigen-and-transient-methods.md` (eigen / transient / adaptive strategy) |
 | Parametric sketch, feature history, constraint / boundary recommendations (issue 12 phase 24) | `docs/issue-12-phase-24.md`; `docs/adr/ADR-015-parametric-sketch-history.md` |
@@ -84,6 +85,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Bushing workbench as an HTML window (host, bridge, page; inventory and mockup C) | `docs/bushing-workbench-redesign.md`; `docs/adr/ADR-028-bushing-html-window.md` |
 | Shared HTML workbench kit (window, runtime choice, page files, self test; checklist for a new workbench) | `app-tui/src/html_kit/AGENTS.md`; `docs/adr/ADR-030-html-workbench-kit.md` |
 | Eccentric Bushing workbench as an HTML window over `page_host` (host, shared panes kit, inventory EC-01..47) | `docs/eccentric-workbench-redesign.md`; `docs/adr/ADR-031-eccentric-html-window.md`; `app-tui/src/eccentric_host/AGENTS.md` |
+| Material Lookup as an HTML window (inventory ML-01..15, host, page) | `docs/materials-workbench-redesign.md`; `docs/adr/ADR-032-materials-html-window.md`; `app-tui/src/materials_host/AGENTS.md` |
 | Preload Analysis workbench as an HTML window (inventory PR-01..56, section view, joint curves) | `docs/preload-workbench-redesign.md`; `docs/adr/ADR-034-preload-html-window.md`; `app-tui/src/preload_host/AGENTS.md` |
 | HTML FEA Workbench, Assembly Joints and dashboard: design, feature inventory, phase plan, 3D measurements (not yet built) | `docs/html-fea-assembly-dashboard-design.md`; `docs/adr/ADR-036-html-3d-viewport.md`; prototype `.audit/html-3d-prototype/` |
 | Linux port of the HTML workbench windows (spec only, deferred: WebKitGTK window or loopback server; work breakdown) | `docs/adr/ADR-029-linux-html-workbench-windows.md` |

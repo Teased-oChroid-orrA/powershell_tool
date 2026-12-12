@@ -13,8 +13,7 @@ fn dir(tag: &str) -> PathBuf {
 }
 /// The default lug, elastic only (the collapse runs are the solver's to test; they only slow these down).
 fn session(tag: &str) -> LugSession {
-    let mut m = LugUiModel::default();
-    m.plastic = false;
+    let m = LugUiModel { plastic: false, ..Default::default() };
     LugSession::new(&LugFile::capture(&m, "clevis lug"), dir(tag).join("case.json"))
 }
 fn act(s: &mut LugSession, a: LugAct) {
@@ -31,6 +30,11 @@ fn edit(s: &mut LugSession, t: NumberTarget, value: &str) {
     type_text(s, value);
     s.key(Key::Enter, Mods::default());
     assert!(!s.prompting());
+}
+/// Every card the page shows: the inputs, the results and the plots under the picture.
+fn cards(s: &LugSession) -> Vec<Card> {
+    let w = s.workbench_data();
+    [w.inputs, w.results, w.under].concat()
 }
 fn texts(cards: &[Card]) -> String {
     cards.iter().flat_map(|c| std::iter::once(c.title.clone()).chain(c.items.iter().filter_map(|i| i.plain_text()))).collect::<Vec<_>>().join("\n")
@@ -57,10 +61,9 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_kernel_field() {
     assert_eq!(s.title(), "Lug Analysis | clevis lug");
     assert!(s.benches().is_empty());
     assert_eq!(s.initial_view(), Some(StandardView::Front));
-    assert_eq!(s.ribbon().into_iter().map(|t| t.title).collect::<Vec<_>>(), ["Inputs", "Results", "Report"]);
-    // One card per section of the input rows, then the result and the drawing.
-    assert_eq!(ids(&s.inspector()), ["lug-lug-geometry", "lug-material", "lug-bushing", "lug-pin", "lug-load", "lug-advanced-settings", "lug-result", "lug-drawing"]);
-    let t = texts(&s.inspector());
+    // One card per section of the input rows (the Advanced settings row ends the Load card), then the result and the drawing.
+    assert_eq!(ids(&cards(&s)), ["lug-lug-geometry", "lug-material", "lug-bushing", "lug-pin", "lug-load", "lug-verdict", "lug-drawing"]);
+    let t = texts(&cards(&s));
     assert!(t.contains("Hole Diameter D") && t.contains("Head Shape  Round (e = W/2)") && t.contains("Pin Load P"), "{t}");
     assert!(t.contains("Advanced settings  Show, ") && t.contains("Bushing  Off (pin bears on the hole)"), "{t}");
     assert_eq!(s.field_unit("von Mises stress"), "psi");
@@ -70,7 +73,7 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_kernel_field() {
     if s.current_run().is_none() {
         assert!(s.geometry_view() && !s.shows_result());
         assert_eq!(s.scene().unwrap().field_label, "part (see color key)");
-        assert!(texts(&s.inspector()).contains("coloured by part"));
+        assert!(texts(&cards(&s)).contains("coloured by part"));
         assert_eq!(s.status(), "Analysing the lug...");
     }
     wait_for_run(&mut s);
@@ -79,7 +82,7 @@ fn it_opens_on_the_models_inputs_draws_the_parts_then_the_kernel_field() {
     assert!(s.needs_scene(), "the answer redraws");
     assert_eq!(s.scene().unwrap().field_label, "von Mises stress");
     assert!(!s.needs_scene());
-    let cards = s.inspector();
+    let cards = cards(&s);
     for id in ["lug-contact", "lug-stress", "lug-bore", "lug-model"] {
         assert!(ids(&cards).contains(&id.to_string()), "{id} in {:?}", ids(&cards));
     }
@@ -102,7 +105,7 @@ fn a_typed_value_reaches_the_solver_and_undo_returns() {
     assert!(s.dirty() && s.title().ends_with('*') && s.needs_scene());
     // The last answer stays on show (marked stale) until the new one is in.
     assert!(s.current_run().is_none() && s.run.is_some());
-    assert!(texts(&s.inspector()).contains("the last completed analysis is shown") || texts(&s.inspector()).contains("the inputs have changed"));
+    assert!(texts(&cards(&s)).contains("the last completed analysis is shown") || texts(&cards(&s)).contains("the inputs have changed"));
     wait_for_run(&mut s);
     assert!(s.current_run().unwrap().solution.peak_hoop > before);
     // Typing the value it already has is not an edit; a non-number and an out-of-range value are refused with a reason.
@@ -122,7 +125,7 @@ fn a_typed_value_reaches_the_solver_and_undo_returns() {
     // A hole wider than the lug makes no lug: said, and nothing drawn.
     edit(&mut s, NumberTarget::HoleDia, "1.9");
     assert!(s.status().starts_with("Cannot analyse"), "{}", s.status());
-    assert!(texts(&s.inspector()).contains("Nothing to draw"));
+    assert!(texts(&cards(&s)).contains("Nothing to draw"));
     assert_eq!(s.scene().unwrap().positions.len(), 3);
     s.key(Key::Char('z'), Mods { command: true, ..Mods::default() });
     assert_eq!(s.model().hole_dia, 0.5);
@@ -142,15 +145,15 @@ fn switches_and_the_advanced_section_follow_the_model_rows() {
     // Showing the advanced rows is not an edit of the lug.
     act(&mut s, LugAct::Row(FieldRow::MeshSection));
     assert!(s.model().mesh_open && !s.dirty() && s.undo.is_empty());
-    let t = texts(&s.inspector());
+    let t = texts(&cards(&s));
     assert!(t.contains("Advanced settings  Hide") && t.contains("Mesh Size Test  Not run: click runs a brief test") && t.contains("Solver  General kernel (fea-core)"), "{t}");
-    assert!(ids(&s.inspector()).contains(&"lug-analysis".to_string()));
+    assert!(ids(&cards(&s)).contains(&"lug-analysis".to_string()));
     act(&mut s, LugAct::Row(FieldRow::ToggleHeadShape));
     assert!(!s.model().head_round);
-    assert!(texts(&s.inspector()).contains("Edge Distance e"));
+    assert!(texts(&cards(&s)).contains("Edge Distance e"));
     act(&mut s, LugAct::Row(FieldRow::ToggleBushing));
     assert!(s.model().bushing);
-    assert!(texts(&s.inspector()).contains("Bushing Material"));
+    assert!(texts(&cards(&s)).contains("Bushing Material"));
     // A preset replaces a typed element count.
     edit(&mut s, NumberTarget::ElementsAround, "40");
     assert_eq!(s.model().elements_around, Some(40));
@@ -202,7 +205,7 @@ fn the_legacy_solver_gives_no_field_so_the_picture_stays_the_parts() {
     assert!(s.current_run().unwrap().field.is_none());
     assert!(!s.shows_result() && s.geometry_view());
     assert_eq!(s.scene().unwrap().field_label, "part (see color key)");
-    assert!(texts(&s.inspector()).contains("the legacy solver gives no nodal field"));
+    assert!(texts(&cards(&s)).contains("the legacy solver gives no nodal field"));
 }
 
 #[test]
@@ -309,4 +312,43 @@ fn pin_strength_picker_selects_catalog_and_clears_overrides_with_undo() {
     s.model.pin_fty_override = Some(75_000.0);
     edit(&mut s, NumberTarget::PinFty, "0");
     assert!(s.model.pin_fty_override.is_none(), "zero clears override and restores catalog value");
+}
+
+#[test]
+fn an_answer_for_older_inputs_is_dropped_but_its_cache_is_kept() {
+    let mut s = session("stale-answer");
+    wait_for_run(&mut s);
+    let older = s.model().input().unwrap();
+    let (run, cache) = model::run(&older, None);
+    assert!(cache.is_some() && run.is_ok());
+    // The inputs move on while the job for the older ones is out; its answer arrives.
+    edit(&mut s, NumberTarget::Thickness, "0.3");
+    s.cache = None;
+    s.run = None;
+    s.job_input = Some((99, older));
+    assert!(!s.take_answer(99, Ok((run, cache))), "an answer for other inputs changes nothing on show");
+    assert!(s.run.is_none(), "the older run is not shown for the newer inputs");
+    assert!(s.cache.is_some(), "the cache comes back either way: the next job starts from it");
+    // An answer nobody is waiting for (another tag) is ignored altogether.
+    assert!(!s.take_answer(100, Ok((Err("late".into()), None))));
+}
+
+#[test]
+fn inputs_the_analysis_failed_for_are_not_retried_until_an_edit() {
+    let mut s = session("failed-memory");
+    // Let the job the session starts on opening finish, then take other inputs (their job waits for them to settle).
+    wait_for_run(&mut s);
+    edit(&mut s, NumberTarget::Thickness, "0.3");
+    s.run = None;
+    let input = s.model().input().unwrap();
+    s.job_input = Some((5, input.clone()));
+    assert!(s.take_answer(5, Ok((Err("no convergence".into()), None))));
+    assert_eq!(s.error().as_deref(), Some("analysis failed: no convergence"));
+    // Polling for as long as the settle delay starts no job for the same inputs.
+    std::thread::sleep(WAIT + Duration::from_millis(50));
+    s.poll();
+    assert!(s.job_input.is_none() && !s.job.is_busy(), "the failed inputs are not run again");
+    // An edit is another input: the failure no longer applies.
+    edit(&mut s, NumberTarget::Thickness, "0.35");
+    assert_eq!(s.error(), None);
 }

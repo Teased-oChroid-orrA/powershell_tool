@@ -1,6 +1,6 @@
 # toolboxes/lug_analysis/ — Lug Analysis model (window-only)
 
-> TL;DR: Thin bridge over `lug-solver`: editable lug/bushing/pin/load fields, an automatic background re-analysis (elastic contact FE + plane-strain plastic collapse) **on the general kernel by default** (legacy / compare selectable), a collapsible mesh section with a brief mesh-size test and recommendation, margins against the material allowables, and a bore profile. No terminal toolbox since 2026-11-03: the only head is the Lug window (`gpu_viewer/editor/lug/AGENTS.md`), opened from the dashboard; it owns the workers, the material pickers and all input handling.
+> TL;DR: Thin bridge over `lug-solver`: editable lug/bushing/pin/load fields, an automatic background re-analysis (elastic contact FE + plane-strain plastic collapse) **on the general kernel by default** (legacy / compare selectable), a collapsible mesh section with a brief mesh-size test and recommendation, margins against the material allowables, and a bore profile. No terminal toolbox since 2026-11-03: the only head is the Lug HTML window (`lug_host/AGENTS.md`), opened from the dashboard over the session in `gpu_viewer/editor/lug/AGENTS.md`, which owns the workers, the material pickers and all input handling.
 
 ## Purpose
 Owns: UI-facing model state, the analysis pipeline wrapper (`model::run`, caching of the condensed model), margin checks, row text (`model::display_value`), the report, the mesh-size test.

@@ -1473,13 +1473,13 @@ fn pin_allowable_check(name: &'static str, stress: f64, allowable: Option<f64>, 
     match allowable.filter(|v| v.is_finite() && *v > 0.0) {
         Some(a) if stress.is_finite() && stress > 0.0 => {
             let margin = a / stress - 1.0;
-            Check { name, detail: format!("{} vs {label} {:.1} ksi", format!("{:.1} ksi", stress / 1000.0), a / 1000.0), margin: Some(margin), status: if margin >= 0.0 { Status::Pass } else { Status::Fail } }
+            Check { name, detail: format!("{:.1} ksi vs {label} {:.1} ksi", stress / 1000.0, a / 1000.0), margin: Some(margin), status: if margin >= 0.0 { Status::Pass } else { Status::Fail } }
         }
         _ => Check { name, detail: format!("{label} not available for selected pin strength material"), margin: None, status: Status::Warn },
     }
 }
 
-/// Plain-text report (written by the `e` key).
+/// Plain-text report (Export report).
 pub fn report_text(run: &LugRun) -> String {
     let i = &run.input;
     let g = &i.geometry;
@@ -1666,8 +1666,7 @@ mod tests {
 
     #[test]
     fn the_new_rows_follow_their_switches() {
-        let mut m = LugUiModel::default();
-        m.mesh_open = true; // the analysis switches sit in the Advanced section
+        let mut m = LugUiModel { mesh_open: true, ..Default::default() }; // the analysis switches sit in the Advanced section
         let has = |m: &LugUiModel, r: FieldRow| field_rows(m).contains(&r);
         assert!(has(&m, FieldRow::TogglePinBody) && has(&m, FieldRow::ToggleSecondOrder) && has(&m, FieldRow::TogglePinBending));
         assert!(has(&m, FieldRow::Number(NumberTarget::TemperatureChange)));
@@ -1796,8 +1795,7 @@ mod tests {
         assert_eq!(m.flow_for(FlowRule::Mean, 0.1), m.flow_stress());
         assert_eq!(m.flow_for(FlowRule::Ultimate, 0.1), 77_000.0);
         assert!((m.flow_for(FlowRule::TrueUltimate, 0.10) - 84_700.0).abs() < 1e-6);
-        let mut ui = LugUiModel::default();
-        ui.mesh_open = true; // the analysis switches sit in the Advanced section
+        let mut ui = LugUiModel { mesh_open: true, ..Default::default() }; // the analysis switches sit in the Advanced section
         assert_eq!(ui.flow_rule, FlowRule::Ultimate, "the validated, never-high rule is the default");
         assert!(field_hint(FieldRow::TogglePlastic).contains("Ftu by default"), "the hint names the default rule");
         let has = |m: &LugUiModel, r: FieldRow| field_rows(m).contains(&r);

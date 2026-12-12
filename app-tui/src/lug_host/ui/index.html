@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lug Analysis</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="panes.css">
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.7" stroke-linejoin="round"><path d="M3 9h8a6 6 0 1 1 0 6H3z"/><circle cx="17" cy="12" r="2.2"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1 id="title">Lug Analysis</h1></span>
+  <span id="chips" class="row"></span>
+  <span class="spacer"></span>
+  <span id="actions" class="row"></span>
+  <span id="menus" class="row"></span>
+  <button id="bHelp" title="Keyboard and how the pictures work">Help</button>
+  <button id="bTheme" title="Light or dark">Light</button>
+</header>
+<nav class="steps" aria-label="Workflow" id="steps">
+  <button class="step on" data-go="inputs"><b>1</b>Inputs</button>
+  <button class="step" data-go="results"><b>2</b>Results</button>
+  <span class="hint" id="hint"></span>
+</nav>
+<main>
+<aside class="left" id="leftPane" aria-label="Inputs">
+  <div class="scroll" id="inputs"></div>
+</aside>
+<section class="center" aria-label="Lug picture">
+  <div class="stage" id="stage">
+    <div class="float glass" id="float"></div>
+    <div class="views one" id="views" data-show="model">
+      <div class="v3d" id="v3d"><canvas id="gl3d" aria-label="3D picture. Drag to orbit, wheel to zoom, Shift-drag to pan, double-click to reset."></canvas>
+        <div class="ttl3" id="ttl3"></div>
+        <div class="glass vlegend" id="vlegend" hidden></div>
+        <div class="viewfoot" id="vfoot"></div>
+        <div class="empty3d" id="empty3d"></div>
+      </div>
+    </div>
+  </div>
+  <div class="viewstatus" id="viewStatus" hidden></div>
+  <div class="drawer" id="drawer" hidden>
+    <div class="head" id="plotHead" role="button" tabindex="0" aria-expanded="false"><strong>Plots</strong><span class="sub">bore profile and load against pin travel</span><span class="spacer"></span><span class="ghostbtn" id="plotToggle">Expand</span></div>
+    <div class="body" id="under" hidden></div>
+  </div>
+</section>
+<aside class="right" id="rightPane" aria-label="Results">
+  <div id="hero"></div>
+  <div class="scroll" id="rscroll">
+    <div id="tab-results"></div>
+  </div>
+</aside>
+</main>
+</div>
+<button class="edgetab" id="edgeTab" aria-controls="rightPane" aria-expanded="false"><span class="chip2" id="edgeChip"></span> Results</button>
+<button class="lefttab" id="leftTab" aria-controls="leftPane" aria-expanded="false">Inputs</button>
+<div class="status" id="status"></div>
+<div class="menu" id="menu" hidden></div>
+<div class="overlay" id="overlay" hidden></div>
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<dialog id="helpDlg" aria-labelledby="hlpTitle">
+  <div class="dh"><strong id="hlpTitle">Keyboard and help</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db"><table class="tbl">
+    <tr><td><kbd>Ctrl/Cmd+S</kbd></td><td>Save the case</td></tr>
+    <tr><td><kbd>Ctrl/Cmd+Z</kbd> · <kbd>Shift+Ctrl/Cmd+Z</kbd> · <kbd>Ctrl+Y</kbd></td><td>Undo · Redo</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Cancel an edit, close the material list</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Apply a typed value</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Mesh edges on the 3D view</td></tr>
+    <tr><td>Drag · wheel · Shift-drag · double-click</td><td>Orbit · zoom · pan · reset the 3D view</td></tr></table>
+    <ul><li><b>The analysis follows the inputs.</b> It starts a moment after they stop changing and runs in the background (seconds; longer with the plastic limit load, finite strain or the solver comparison). An answer for older inputs is never shown as current.</li>
+    <li><b>Every row has a longer explanation:</b> rest the pointer on its name.</li>
+    <li>Colour by chooses the field of the contoured lug (von Mises, hoop about the hole centre, displacement). A half model is mirrored about the lug axis.</li>
+    <li>Allowables are the material library's (MIL-HDBK-5J); a design guide, not a certification value.</li></ul></div>
+  <div class="df"><button class="primary" data-close>Close</button></div>
+</dialog>
+<script src="kit.js"></script>
+<script src="view.js"></script>
+<script src="panes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

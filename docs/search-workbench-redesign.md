@@ -41,7 +41,7 @@ with `CancelIndex`.
   Map, protocol and pitfalls: `app-tui/src/search_host/AGENTS.md`.
 - The dashboard Search tile starts `app-tui --gpu-search-html [folder]` as a process of its own
   (`EditorKind::own_window`, the same route as Taper Surface).
-- Materials and Stackup keep the shared egui `Document` path (`gui/document.rs`).
+- Stackup keeps the shared egui `Document` path (`gui/document.rs`); Material Lookup moved to HTML later (ADR-032).
 
 ## Verification
 

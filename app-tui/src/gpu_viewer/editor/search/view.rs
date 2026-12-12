@@ -918,8 +918,6 @@ pub(super) fn document(s: &SearchSession) -> Document {
         modal,
         ribbon: Some(status_strip(s)),
         insight: insight(s),
-        rail: None,
-        basket: None,
     }
 }
 
@@ -1367,7 +1365,6 @@ fn result_row(
         badge: std::path::Path::new(&r.full_name)
             .extension()
             .map(|x| x.to_string_lossy().to_uppercase()),
-        mark: None,
         cue: s.cue_of(&r.full_name),
         snippets: r.hits.iter().take(SNIPPETS).map(|h| snippet(h, explainer)).collect(),
     }
@@ -1577,7 +1574,6 @@ fn detail(s: &SearchSession) -> Option<DocDetail> {
     };
     Some(DocDetail {
         drawing: None,
-        grid: None,
         title: file_name(&r.full_name).to_string(),
         subtitle,
         signals,
@@ -2803,7 +2799,6 @@ fn narrow_block(s: &SearchSession) -> Option<DocNarrow> {
         title: "NARROW RESULTS".into(),
         noun: "files".into(),
         sections,
-        sliders: Vec::new(),
         shown: f.shown,
         total: f.total,
         clear: (!s.narrow.is_empty()).then(|| act(SearchAct::ClearNarrow)),

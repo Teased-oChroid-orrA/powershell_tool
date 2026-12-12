@@ -194,9 +194,9 @@ fn quitting_finds_unsaved_edits_in_a_parked_workbench_and_asks_about_them() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = shell();
     dirty_members(&mut v, case(&dir, "a.json"));
-    v.open_workbench("material-lookup", None);
+    v.open_workbench("assembly", None);
     frame(&mut v);
-    assert_eq!(active(&v), Some("material-lookup"));
+    assert_eq!(active(&v), Some("assembly"));
     v.request_quit();
     assert!(!v.quit, "unsaved edits in a parked workbench stop the quit");
     assert_eq!(active(&v), Some("members"), "the workbench with the edits is brought forward");
@@ -212,12 +212,12 @@ fn discarding_one_workbench_at_quit_moves_on_to_the_next_with_edits() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = shell();
     dirty_members(&mut v, case(&dir, "a.json"));
-    // A second workbench with edits: type a new pin load into Lug Analysis.
-    v.open_workbench("lug", Some(case(&dir, "l.json")));
+    // A second workbench with edits: type a new wall thickness into Pressure Vessel.
+    v.open_workbench("pressure-vessel", Some(case(&dir, "p.json")));
     frame(&mut v);
-    let load = target(&v, "Pin Load P");
-    click(&mut v, load);
-    for c in "5200".chars() {
+    let wall = target(&v, "Wall Thickness");
+    click(&mut v, wall);
+    for c in "0.5".chars() {
         v.input(Input::Key(Key::Character(c.to_string().into())));
     }
     v.input(Input::Key(Key::Named(NamedKey::Enter)));
@@ -281,10 +281,10 @@ fn the_switcher_opens_with_ctrl_j_filters_and_enter_opens_the_first_match() {
     v.input(Input::Key(Key::Character("j".into())));
     frame(&mut v);
     assert!(v.gui.find_target("Switch to Search").is_some(), "{:?}", v.gui.target_labels());
-    type_text(&mut v, "material");
+    type_text(&mut v, "assembly");
     egui_key(&mut v, egui::Key::Enter);
     frame(&mut v);
-    assert_eq!(active(&v), Some("material-lookup"));
+    assert_eq!(active(&v), Some("assembly"));
     assert!(v.gui.find_target("Switch to Search").is_none(), "the switcher closed");
 }
 
@@ -307,7 +307,7 @@ fn a_workbench_gets_its_tab_back_after_another_one_was_shown() {
     click(&mut v, mesh);
     let chosen = v.gui.tab_index();
     assert_ne!(chosen, 0, "the Mesh tab is not the first");
-    v.dispatch(UiAction::Nav(NavAct::Open("material-lookup")));
+    v.dispatch(UiAction::Nav(NavAct::Open("assembly")));
     frame(&mut v);
     assert_eq!(v.gui.tab_index(), 0, "another workbench starts on its own first tab");
     v.dispatch(UiAction::Nav(NavAct::Open("fea")));

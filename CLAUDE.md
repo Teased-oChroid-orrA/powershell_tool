@@ -52,8 +52,8 @@ Thread Workbench,
 Pressure Vessel Analyzer, Preload Analysis, Lug Analysis, Taper Surface (points on a multi-tapering surface), an FEA Workbench
 (define a 2D / extruded / imported-mesh problem, solve it on `fea-core`, contour
 the result) and Material Lookup
-(placeholders remain for Dupes/Rename/Logs). Search and Taper Surface are HTML
-windows, each a process of its own started from the dashboard tile (ADR-025, ADR-027); the other workbenches open in the dashboard's
+(placeholders remain for Dupes/Rename/Logs). Search, Taper Surface, Bushing, Eccentric Bushing, Lug Analysis and Material Lookup are HTML
+windows, each a process of its own started from the dashboard tile (ADR-025, 027, 028, 031, 032, 033); the other workbenches open in the dashboard's
 native window (ADR-024: parked tabs behind a nav strip; Shift-click or New window gives it a process of its own); Pressure Vessel, Preload, Lug and Material Lookup
 have no terminal toolbox any more (removed 2026-11-03).
 
@@ -96,8 +96,9 @@ nodes.
 | Eccentric bushing spin capacity (offset bore: friction torque of the fit vs F e sin(angle); maximum offset / load; meshed elastic pin, direct spin simulation, round boss or edge-limited plate) | `eccentric-bushing/` | `eccentric-bushing/AGENTS.md` + `app-tui/src/toolboxes/eccentric_bushing/AGENTS.md` + `app-tui/src/eccentric_host/AGENTS.md` | Active. Plane contact FE on `fea-core`; the terminal toolbox uses a default Bushing case (no case picker there). The window is an HTML page, `app-tui/src/eccentric_host/` (ADR-031, `--gpu-eccentric-html`), over `EccentricSession`, which reads the Bushing case file. Plan/evidence: `docs/eccentric-bushing.md`, `docs/eccentric-workbench-redesign.md`. |
 | B-rep solids (ADR-019, ADR-023): face-tagged surface mesh with BVH signed distance, tetrahedral volume meshing, native STEP import and modelling (OpenCascade was retired, ADR-023) | `solid-kernel/` | `solid-kernel/AGENTS.md` | Active. No CAD library is linked. Volume mesher: `fea-core/src/tetmesh.rs`. |
 | Pressure vessel solver (Lame, failure margins, UG-27 heads, shell-to-head junction FE on `fea-core`, supported-tube line run) | `pressure-vessel-solver/` | `pressure-vessel-solver/AGENTS.md` | Active. Sibling pattern to `bushing-solver`; line run: `docs/pressure-vessel-line-run.md`; heads and junction: `docs/pressure-vessel-heads.md`. |
-| HTML workbench kit (the one window, web view runtime choice, shared page files and self test under the Taper, Search and Bushing windows; checklist for a new HTML workbench) | `app-tui/src/html_kit/` | `app-tui/src/html_kit/AGENTS.md` | Active. ADR-030. Windows job path filters include it. |
+| HTML workbench kit (the one window, web view runtime choice, shared page files and self test under the Taper, Search, Bushing, Eccentric, Lug, Material Lookup and Preload windows; checklist for a new HTML workbench) | `app-tui/src/html_kit/` | `app-tui/src/html_kit/AGENTS.md` | Active. ADR-030. Windows job path filters include it. |
 | Search workbench window (HTML page over the one `SearchSession` backend; dashboard tile starts it as its own process) | `app-tui/src/search_host/` | `app-tui/src/search_host/AGENTS.md` + `app-tui/src/gpu_viewer/editor/search/AGENTS.md` (backend) | Active. WebView2 / WebKit (ADR-027, supersedes ADR-026); the native egui page was removed. Design: `docs/search-workbench-redesign.md`. |
+| Material Lookup window (HTML page over `MaterialLookupState`; search, facets, table, compare, report) | `app-tui/src/materials_host/` | `app-tui/src/materials_host/AGENTS.md` | Active. ADR-032 (`--gpu-materials-html`); the native egui window was removed. Design: `docs/materials-workbench-redesign.md`. |
 | Preload Analysis window (HTML page over `PreloadSession`) | `app-tui/src/preload_host/` | `app-tui/src/preload_host/AGENTS.md` + `app-tui/src/gpu_viewer/editor/preload/AGENTS.md` | Active. ADR-034; `--gpu-preload-html`. |
 | Taper Surface solver and HTML front end (points located by distance along a multi-tapering surface) | `taper-surface/` | `taper-surface/AGENTS.md` | Active. No GUI dependency; window host `app-tui/src/taper_host` on `html_kit` (WebView2 / WebKit, ADR-025, ADR-030). |
 | Shared math (Lamé, materials) | `engineering-math/`, `mechanics-core/` | *(no node)* | No re-export shim; import directly. |
@@ -255,12 +256,12 @@ The app writes `toolbench-debug.log` into the folder it was launched from (`app-
 
 ## Architecture Decisions
 
-Formal ADRs live in `docs/adr/` (ADR-001 through ADR-030: ADR-001..011
+Formal ADRs live in `docs/adr/` (ADR-001 through ADR-033, plus ADR-036: ADR-001..011
 cover the Rust/native-search boundary, Tantivy, extraction and index
 location; ADR-012..024 cover the FEA kernel, eigen/transient methods,
 native CAD, sketch history, mesh lifecycle, front end/layout, the
 OpenCascade solid kernel, failure guidance, thermal studies and hybrid
-meshing, OpenCascade retirement, in-window workbenches, the HTML workbench window, the Search HTML window). See `docs/AGENTS.md` for the
+meshing, OpenCascade retirement, in-window workbenches, the HTML workbench windows). See `docs/AGENTS.md` for the
 full index mapping decision topics to ADR numbers.
 
 ## Entry Points
@@ -274,6 +275,7 @@ full index mapping decision topics to ADR numbers.
 | Change bushing/pressure-vessel solvers | `bushing-solver/AGENTS.md` |
 | Change the edge-distance cross-checks | `edge-check/AGENTS.md` |
 | Change the lug FE (mesh, contact, solve) | `lug-solver/AGENTS.md` |
+| Change the Lug Analysis window (page, host, session cards) | `app-tui/src/lug_host/AGENTS.md`, `app-tui/src/gpu_viewer/editor/lug/AGENTS.md` |
 | Change the Bushing or Eccentric Bushing window (inputs, checks, housing/bushing FE view) or the dashboard | `app-tui/src/gpu_viewer/editor/{bushing,eccentric}/AGENTS.md`, `app-tui/AGENTS.md` (Native window) |
 | Change the Plate Edge workbench (allowables by failure mode, 2D/3D FE) | `app-tui/src/gpu_viewer/editor/plate_edge/AGENTS.md`, `edge-check/AGENTS.md`, `lug-solver/AGENTS.md` |
 | Change the Taper Surface workbench | `taper-surface/AGENTS.md` |

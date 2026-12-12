@@ -1,10 +1,9 @@
-//! The Lug Analysis workbench in the native window: the pin-loaded lug of `toolboxes::lug_analysis` (the same model, form
-//! rows, solve, checks, mesh-size test and report), with the solved lug contoured on the kernel's own mesh.
+//! The Lug Analysis session behind the HTML window (`lug_host`): the pin-loaded lug of `toolboxes::lug_analysis` (the same
+//! model, form rows, solve, checks, mesh-size test and report), with the solved lug contoured on the kernel's own mesh.
 //!
-//! Inputs live in the inspector (a click types a number, flips a switch or opens the material picker), the results follow
-//! every edit in their own cards, the ribbon has the steps Inputs, Results and Report. Nothing here computes a stress:
-//! `lug-solver` does through `model::run`, on a worker a moment after the inputs stop changing, and the picture is the
-//! nodal field that solve read its results from (`LugRun::field`).
+//! Inputs are cards of rows (a typed number, a switch, the material picker), the results follow every edit in their own
+//! cards. Nothing here computes a stress: `lug-solver` does through `model::run`, on a worker a moment after the inputs
+//! stop changing, and the picture is the nodal field that solve read its results from (`LugRun::field`).
 mod cards;
 pub mod drawing;
 pub mod file;
@@ -36,8 +35,6 @@ use std::time::{Duration, Instant};
 pub enum LugAct {
     /// An input row: type the number, flip the switch, open the material picker or run the mesh test.
     Row(FieldRow),
-    /// Bring the tools of a step (the tree).
-    Step(&'static str),
     /// Catalog entry `i` (`material_lookup::model::catalog`) for the material the picker is choosing.
     PickMaterial(usize),
     ClosePicker,
@@ -86,7 +83,6 @@ pub struct LugSession {
     mesh_advice: Option<(String, MeshAdvice)>,
     mesh_error: Option<String>,
     status: String,
-    step: &'static str,
     saved_revision: Option<String>,
     /// The picture is rebuilt only after an edit or a new answer.
     drawn: bool,
@@ -121,7 +117,6 @@ impl LugSession {
             mesh_advice: None,
             mesh_error: None,
             status,
-            step: "Inputs",
             drawn: false,
         };
         // The first analysis starts at once.
@@ -401,7 +396,6 @@ impl LugSession {
         self.status.clear();
         match a {
             LugAct::Row(r) => self.activate_row(r),
-            LugAct::Step(s) => self.step = s,
             LugAct::PickMaterial(i) => self.pick_material(i),
             LugAct::ClosePicker => self.picker = None,
             LugAct::Undo => self.undo(),
@@ -565,30 +559,27 @@ impl Authoring for LugSession {
     fn dirty(&self) -> bool {
         self.dirty
     }
-    fn focus_step(&self) -> Option<&'static str> {
-        Some(self.step)
-    }
+    // Three fixed panes instead of the tree, ribbon and inspector.
     fn tree(&self) -> Vec<TreeNode> {
-        self.tree_nodes()
+        Vec::new()
     }
     fn properties(&self) -> Vec<DockItem> {
-        super::authoring::flatten(self.inspector())
+        super::authoring::flatten([self.input_cards(), self.result_cards()].concat())
     }
     fn inspector(&self) -> Vec<Card> {
-        self.inspector_cards()
+        Vec::new()
     }
     fn ribbon(&self) -> Vec<RibbonTab> {
-        self.ribbon_tabs()
+        Vec::new()
     }
-    fn step_state(&self, tab: &str) -> Option<super::authoring::StepState> {
-        use super::authoring::StepState::{Done, Todo};
-        Some(match tab {
-            "Inputs" if self.model.input().is_ok() => Done,
-            "Results" if self.all_pass() => Done,
-            "Report" if !self.dirty && self.path.exists() => Done,
-            "Inputs" | "Results" | "Report" => Todo,
-            _ => return None,
-        })
+    fn workbench(&self) -> Option<crate::gpu_viewer::ui::Workbench> {
+        Some(self.workbench_data())
+    }
+    fn has_workbench(&self) -> bool {
+        true
+    }
+    fn field_hints(&self) -> Vec<(String, String)> {
+        self.input_hints()
     }
     fn menus(&self) -> Vec<Menu> {
         self.menu_bar()

@@ -8,6 +8,7 @@ use crate::gpu_viewer::editor::authoring::Card;
 use crate::gpu_viewer::controller::UiAction;
 use crate::gpu_viewer::editor::bushing::BushingAct;
 use crate::gpu_viewer::editor::eccentric::EccentricAct;
+use crate::gpu_viewer::editor::lug::LugAct;
 use crate::gpu_viewer::editor::preload::PreloadAct;
 use crate::gpu_viewer::editor::session::EditorAction;
 use crate::gpu_viewer::menu::{Item, Menu};
@@ -16,6 +17,7 @@ use crate::gpu_viewer::ui::*;
 use crate::toolboxes::bushing::model::{FieldRow, NumberTarget};
 use crate::toolboxes::eccentric_bushing::model::FieldRow as EccentricRow;
 use crate::toolboxes::preload_analysis::model::FieldRow as PreloadRow;
+use crate::toolboxes::lug_analysis::model::FieldRow as LugRow;
 use crate::search_host::model::{dock_item as shared_dock_item, entries, entry, opt, tone, Actions};
 use serde_json::{json, Value};
 
@@ -71,6 +73,12 @@ fn field_kind(action: &Option<UiAction>) -> (&'static str, bool) {
             BushingAct::Row(FieldRow::AdvancedSection) => ("advanced", false),
             _ => ("cycle", false),
         },
+        Some(UiAction::Editor(EditorAction::Lug(LugAct::Row(row)))) => match row {
+            LugRow::Number(_) => ("number", false),
+            LugRow::OpenMaterialPicker | LugRow::OpenBushingMaterialPicker | LugRow::OpenPinStrengthPicker => ("pick", false),
+            LugRow::MeshSection => ("advanced", false),
+            _ => ("cycle", false),
+        },
         Some(_) => ("cycle", false),
     }
 }
@@ -86,7 +94,7 @@ pub fn is_number(action: UiAction) -> bool {
 pub fn typing(action: UiAction) -> Option<EditorAction> {
     match action {
         UiAction::Editor(EditorAction::Bushing(BushingAct::Row(FieldRow::Number(t)))) => Some(EditorAction::Bushing(BushingAct::TypeValue(t))),
-        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Preload(_))) => Some(a),
+        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Preload(_) | EditorAction::Lug(_))) => Some(a),
         _ => None,
     }
 }
