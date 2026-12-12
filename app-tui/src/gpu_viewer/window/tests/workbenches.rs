@@ -1,4 +1,4 @@
-//! Fastener Hole, Pressure Vessel, Preload and Lug workbenches by click and typing.
+//! Fastener Hole, Pressure Vessel and Preload workbenches by click and typing.
 use super::*;
 
 /// The Fastener Hole workbench through the real window: a click on a dimension starts a typed edit, the number reaches
@@ -313,39 +313,5 @@ fn the_preload_workbench_edits_the_torque_by_click_and_typing_and_opens_the_bolt
         .unwrap()
         .value_card()
         .is_some_and(|c| c.title == "Bolt"));
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-/// The Lug Analysis window: a click on Pin Load P types it; the Lug Material row opens the material picker card.
-#[test]
-fn the_lug_workbench_edits_the_load_by_click_and_typing_and_opens_the_material_picker() {
-    let dir = std::env::temp_dir().join(format!("window-lug-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let session = crate::gpu_viewer::editor::lug::LugSession::open(&dir.join("case.json")).unwrap();
-    let mut v = viewer(Some(Box::new(session)));
-    frame(&mut v);
-    let before = property_text(&v);
-    assert!(before.contains("Pin Load P  4000.0 lbf"), "{before}");
-    let at = target(&v, "Pin Load P");
-    click(&mut v, at);
-    assert!(v.editor.as_ref().unwrap().prompting());
-    for c in "5200".chars() {
-        v.input(Input::Key(Key::Character(c.to_string().into())));
-    }
-    v.input(Input::Key(Key::Named(NamedKey::Enter)));
-    frame(&mut v);
-    assert!(!v.editor.as_ref().unwrap().prompting());
-    let after = property_text(&v);
-    assert!(after.contains("Pin Load P  5200.0 lbf"), "{after}");
-    assert!(v.editor.as_ref().unwrap().dirty());
-    let at = target(&v, "Lug Material");
-    click(&mut v, at);
-    frame(&mut v);
-    assert!(v
-        .editor
-        .as_ref()
-        .unwrap()
-        .value_card()
-        .is_some_and(|c| c.title == "Lug material"));
     let _ = std::fs::remove_dir_all(dir);
 }

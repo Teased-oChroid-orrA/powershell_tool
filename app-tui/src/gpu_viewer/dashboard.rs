@@ -273,7 +273,7 @@ mod tests {
         assert!(fea.default_file().unwrap().ends_with("solid-model.json"));
         let lug = Workbench::find("lug").unwrap();
         assert!(lug.default_file().unwrap().ends_with("lug-case.json"));
-        assert_eq!(lug.args(None), ["--gpu-lug"]);
+        assert_eq!(lug.args(None), ["--gpu-lug-html"]);
     }
 
     #[test]

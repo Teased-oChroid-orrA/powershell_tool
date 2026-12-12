@@ -327,4 +327,8 @@ pub trait Authoring {
     fn has_workbench(&self) -> bool {
         false
     }
+    /// The longer explanation of an input row (its label, then the text), shown by the HTML page as the row's tooltip.
+    fn field_hints(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }

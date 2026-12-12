@@ -212,12 +212,12 @@ fn discarding_one_workbench_at_quit_moves_on_to_the_next_with_edits() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = shell();
     dirty_members(&mut v, case(&dir, "a.json"));
-    // A second workbench with edits: type a new pin load into Lug Analysis.
-    v.open_workbench("lug", Some(case(&dir, "l.json")));
+    // A second workbench with edits: type a new wall thickness into Pressure Vessel.
+    v.open_workbench("pressure-vessel", Some(case(&dir, "p.json")));
     frame(&mut v);
-    let load = target(&v, "Pin Load P");
-    click(&mut v, load);
-    for c in "5200".chars() {
+    let wall = target(&v, "Wall Thickness");
+    click(&mut v, wall);
+    for c in "0.5".chars() {
         v.input(Input::Key(Key::Character(c.to_string().into())));
     }
     v.input(Input::Key(Key::Named(NamedKey::Enter)));
