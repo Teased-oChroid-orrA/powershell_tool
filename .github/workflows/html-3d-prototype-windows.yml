@@ -1,0 +1,43 @@
+name: TEMPORARY HTML 3D prototype measurement on Windows
+# Design measurement for ADR-036 only. Delete this file before the pull request is merged.
+on:
+  pull_request:
+    paths:
+      - '.audit/html-3d-prototype/**'
+      - '.github/workflows/html-3d-prototype-windows.yml'
+concurrency:
+  group: html-3d-prototype-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the harness
+        run: cargo build --release --manifest-path .audit/html-3d-prototype/host/Cargo.toml
+      - name: Measure, with and without SwiftShader allowed
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors | Format-List
+          Get-CimInstance Win32_VideoController | Select-Object Name | Format-List
+          $exe = "$PWD\.audit\html-3d-prototype\host\target\release\html3d-host.exe"
+          foreach ($run in @(@('default', ''), @('swiftshader', '--enable-unsafe-swiftshader'))) {
+            $report = "$PWD\evidence\$($run[0]).json"
+            $list = @("`"$report`""); if ($run[1]) { $list += $run[1] }
+            $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(660000)) { $p.Kill(); Write-Output "$($run[0]): did not finish" }
+            else { Write-Output "$($run[0]): exit $($p.ExitCode)" }
+            Write-Output "==== $($run[0])"
+            if (Test-Path $report) { Get-Content $report } else { Write-Output 'no report' }
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: html-3d-prototype-windows
+          path: evidence
