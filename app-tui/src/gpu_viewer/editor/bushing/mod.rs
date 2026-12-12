@@ -424,7 +424,8 @@ impl BushingSession {
             PromptTarget::Input(FieldRow::Tol(_)) => c.is_ascii_digit() || matches!(c, '.' | '+' | '-' | ' ' | '/' | ',' | '\u{b1}'),
             _ => c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E'),
         };
-        if ok && p.text.len() < 40 {
+        // A tolerance is two figures; converted from SI each can be 22 characters.
+        if ok && p.text.len() < 80 {
             if std::mem::take(&mut p.fresh) {
                 p.text.clear();
             }

@@ -4,6 +4,7 @@
 //! have to be). Plain `sketch::Sketch` data from the inputs and the solver's results; `sketch::layout` places the text so
 //! nothing clashes (the tests check it for the shapes a case can take).
 use super::fe;
+use crate::units::length;
 use crate::gpu_viewer::sketch::{Arrow, Dim, Fill, Ink, Shape, Sketch};
 use crate::toolboxes::bushing::{
     advice::{self, CheckKind, Severity},
@@ -12,7 +13,7 @@ use crate::toolboxes::bushing::{
 use bushing_solver::geometry::BushingType;
 
 fn dia(d: f64) -> String {
-    format!("\u{d8}{d:.4}")
+    format!("\u{d8}{}", length(d, 4))
 }
 
 /// The axial section and the cross-section of `m`, or none when the inputs describe no bushing in a housing.
@@ -46,13 +47,13 @@ fn axial(m: &BushingModel, l: &fe::Layout) -> Sketch {
     let mut dims = vec![
         Dim::Linear { a: [e - ri, top], b: [e + ri, top], horizontal: true, side: 1, tier: 0, text: format!("{} ID", dia(m.id_bushing)), ink: Ink::Thin },
         Dim::Linear { a: [e - a, top], b: [e + a, top], horizontal: true, side: 1, tier: 1, text: format!("{} bore", dia(2.0 * a)), ink: Ink::Thin },
-        Dim::Linear { a: [0.0, 0.0], b: [e, 0.0], horizontal: true, side: -1, tier: 0, text: format!("e {e:.3}"), ink: Ink::Thin },
-        Dim::Linear { a: [len, 0.0], b: [len, t], horizontal: false, side: 1, tier: 0, text: format!("t {t:.3}"), ink: Ink::Thin },
+        Dim::Linear { a: [0.0, 0.0], b: [e, 0.0], horizontal: true, side: -1, tier: 0, text: format!("e {}", length(e, 3)), ink: Ink::Thin },
+        Dim::Linear { a: [len, 0.0], b: [len, t], horizontal: false, side: 1, tier: 0, text: format!("t {}", length(t, 3)), ink: Ink::Thin },
         Dim::Note { at: [0.0, 0.5 * t], text: "free edge".into(), ink: Ink::Thin },
         Dim::Leader { at: [e + a, 0.3 * t], text: format!("fit {:.5} in", m.output.delta_total), ink: Ink::Thin },
     ];
     if let Some((rf, ft)) = fl {
-        dims.push(Dim::Leader { at: [e - rf, t + 0.5 * ft], text: format!("flange {} x {ft:.3}", dia(2.0 * rf)), ink: Ink::Thin });
+        dims.push(Dim::Leader { at: [e - rf, t + 0.5 * ft], text: format!("flange {} x {}", dia(2.0 * rf), length(ft, 3)), ink: Ink::Thin });
     }
     Sketch { title: "Axial section A-A".into(), caption: "through the bore".into(), shapes, arrows: Vec::new(), dims }
 }
@@ -70,9 +71,9 @@ fn cross(m: &BushingModel, l: &fe::Layout) -> Sketch {
     ];
     let d = 2.0 * a;
     let mut dims = vec![
-        Dim::Linear { a: [0.0, h], b: [e, h], horizontal: true, side: 1, tier: 0, text: format!("e {e:.3} \u{b7} e/D {:.3}", out.ed_actual), ink: Ink::Thin },
-        Dim::Linear { a: [0.0, h], b: [len, h], horizontal: true, side: 1, tier: 1, text: format!("{len:.3}"), ink: Ink::Thin },
-        Dim::Linear { a: [len, 0.0], b: [len, h], horizontal: false, side: 1, tier: 0, text: format!("{h:.3}"), ink: Ink::Thin },
+        Dim::Linear { a: [0.0, h], b: [e, h], horizontal: true, side: 1, tier: 0, text: format!("e {} \u{b7} e/D {:.3}", length(e, 3), out.ed_actual), ink: Ink::Thin },
+        Dim::Linear { a: [0.0, h], b: [len, h], horizontal: true, side: 1, tier: 1, text: length(len, 3), ink: Ink::Thin },
+        Dim::Linear { a: [len, 0.0], b: [len, h], horizontal: false, side: 1, tier: 0, text: length(h, 3), ink: Ink::Thin },
         Dim::Leader { at: [e + a * std::f64::consts::FRAC_1_SQRT_2, c[1] + a * std::f64::consts::FRAC_1_SQRT_2], text: format!("{} bore", dia(d)), ink: Ink::Thin },
         Dim::Leader { at: [e + ri, c[1] - 0.25 * ri], text: format!("P {:.0} lbf", m.load), ink: Ink::Load },
         Dim::Note { at: [0.0, 0.2 * h], text: "free edge".into(), ink: Ink::Thin },
@@ -83,7 +84,7 @@ fn cross(m: &BushingModel, l: &fe::Layout) -> Sketch {
     if let Some((_, min, what)) = need {
         let x = e - min * d;
         shapes.push(Shape::line(vec![[x, 0.0], [x, h]], Ink::Ghost));
-        dims.push(Dim::Linear { a: [x, 0.0], b: [e, 0.0], horizontal: true, side: -1, tier: 0, text: format!("needs e/D {min:.3} (e {:.3}) for {what}", min * d), ink: Ink::Ghost });
+        dims.push(Dim::Linear { a: [x, 0.0], b: [e, 0.0], horizontal: true, side: -1, tier: 0, text: format!("needs e/D {min:.3} (e {}) for {what}", length(min * d, 3)), ink: Ink::Ghost });
     }
     let arrows = if m.load > 0.0 { vec![Arrow { from: [e + 0.75 * ri, c[1]], to: [e - 0.75 * ri, c[1]] }] } else { Vec::new() };
     Sketch { title: "Cross-section".into(), caption: "looking down the bore axis".into(), shapes, arrows, dims }

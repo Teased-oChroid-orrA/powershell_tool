@@ -277,12 +277,12 @@ pub fn format_for_edit(v: f64) -> String {
 
 pub fn format_value(t: NumberTarget, v: f64) -> String {
     match t {
-        NumberTarget::Offset => format!("{v:.4}{}", t.unit()),
+        NumberTarget::Offset => format!("{v:.*}{}", crate::units::places(4), t.unit()),
         NumberTarget::LoadAngle => format!("{v:.1}{}", t.unit()),
         NumberTarget::BossFactor => format!("{v:.2}{}", t.unit()),
-        NumberTarget::PinClearance => format!("{v:.4}{}", t.unit()),
+        NumberTarget::PinClearance => format!("{v:.*}{}", crate::units::places(4), t.unit()),
         NumberTarget::PinFriction | NumberTarget::PinNu => format!("{v:.2}"),
-        NumberTarget::PinModulus => format!("{v:.1}{}", t.unit()),
+        NumberTarget::PinModulus => format!("{v:.*}{}", crate::units::places(1), t.unit()),
     }
 }
 

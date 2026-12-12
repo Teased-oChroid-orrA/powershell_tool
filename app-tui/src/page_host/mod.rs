@@ -4,6 +4,8 @@
 //! everywhere), and the 3D picture and dimensioned drawings as messages (`draw`). Decision:
 //! `docs/adr/ADR-028-bushing-html-window.md`, `docs/adr/ADR-031-eccentric-html-window.md`.
 
+#[cfg(test)]
+mod bench;
 pub mod bridge;
 pub mod draw;
 pub mod model;

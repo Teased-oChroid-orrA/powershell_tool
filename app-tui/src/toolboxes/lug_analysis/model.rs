@@ -472,15 +472,15 @@ impl NumberTarget {
     pub fn format_value(self, v: f64) -> String {
         match self {
             NumberTarget::Friction | NumberTarget::BushingFriction => format!("{v:.3}"),
-            NumberTarget::BushingInterference => format!("{v:+.4} in"),
-            NumberTarget::Load => format!("{v:.1} lbf"),
+            NumberTarget::BushingInterference => format!("{v:+.*} in", crate::units::places(4)),
+            NumberTarget::Load => format!("{v:.*} lbf", crate::units::places(1)),
             NumberTarget::LoadAngle => format!("{v:.1} deg"),
-            NumberTarget::TemperatureChange => format!("{v:+.0} F"),
+            NumberTarget::TemperatureChange => format!("{v:+.*} F", crate::units::places(0)),
             NumberTarget::Ductility | NumberTarget::Elongation => format!("{:.1} %", v * 100.0),
             NumberTarget::ElementsAround => format!("{v:.0}"),
             NumberTarget::MaxGrowth | NumberTarget::FirstLayerAspect => format!("{v:.2}"),
-            NumberTarget::PinFty | NumberTarget::PinFsu => format!("{v:.0} psi"),
-            _ => format!("{v:.4} in"),
+            NumberTarget::PinFty | NumberTarget::PinFsu => format!("{v:.*} psi", crate::units::places(0)),
+            _ => format!("{v:.*} in", crate::units::places(4)),
         }
     }
 }
