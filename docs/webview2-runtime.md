@@ -22,8 +22,8 @@ match the pin, and expands it with `expand.exe`. `.github/workflows/app-tui-buil
 | Part | Size |
 |------|------|
 | Downloaded `.cab` (version 159.0.4402.55) | 437,491,712 bytes (417 MiB) |
-| Expanded runtime folder | SIZE_EXPANDED |
-| Release ZIP | SIZE_ZIP |
+| Expanded runtime folder | 985,419,707 bytes (940 MiB), 258 files |
+| Release ZIP | about 573,762,820 bytes (547 MiB), 268 files |
 
 ## What the person running it does
 
@@ -74,5 +74,5 @@ Downloading or running the runtime, including in CI, accepts them. In short, and
 ## Limits
 
 The CI self test runs on hosted Windows Server: it unzips the release into a folder without app container access, runs
-the Taper window under a basic user token and checks that the program granted the access and used the runtime beside
-it. It has **not** run on Windows 10 itself, on an offline PC or under a real standard account.
+the Taper window under a basic user token and checks that the program granted the access (on `msedgewebview2.exe`
+and `msedge.dll`) and used the runtime beside it. It has **not** run on Windows 10 itself, on an offline PC or under a real standard account.

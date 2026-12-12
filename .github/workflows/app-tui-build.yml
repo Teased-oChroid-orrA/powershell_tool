@@ -164,10 +164,17 @@ jobs:
           $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
           icacls $root /setowner $me /T /Q
           icacls $root /inheritance:r /grant:r "${me}:(OI)(CI)F" /Q
+          # /setowner leaves every file with a protected ACL, which a grant on a folder does not reach. An unzipped file
+          # inherits from its folder, so put everything under the program's folder back to that.
+          icacls $app /reset /T /Q
           $runtime = (Get-Item "$app\Microsoft.WebView2.FixedVersionRuntime.*").FullName
-          function Get-Sddl { (Get-Acl "$runtime\msedgewebview2.exe").Sddl }
-          "before: $(Get-Sddl)"
-          if ((Get-Sddl) -match ';;;AC\)|;;;S-1-15-2-') { throw "the folder already gives app containers access; the test would prove nothing" }
+          $checked = "msedgewebview2.exe", "msedge.dll"
+          foreach ($file in $checked) {
+            $acl = Get-Acl "$runtime\$file"
+            "before, ${file}: $($acl.Sddl)"
+            if ($acl.AreAccessRulesProtected) { throw "$file does not inherit from its folder, unlike an unzipped file" }
+            if ($acl.Sddl -match ';;;AC\)|;;;S-1-15-2-') { throw "$file already gives app containers access; the test would prove nothing" }
+          }
 
           $report = "$out\bundled.txt"
           @(
@@ -195,8 +202,11 @@ jobs:
           if ($code -ne "0") { throw "the self test failed with exit code $code" }
           if (-not (Select-String -Path $report -Pattern '^SELFTEST PASSED$' -Quiet)) { throw "the self test did not pass" }
           if (-not (Select-String -Path $report -SimpleMatch "runtime: $runtime" -Quiet)) { throw "the window did not run on the runtime beside the program" }
-          "after: $(Get-Sddl)"
-          if ((Get-Sddl) -notmatch ';;;AC\)' -or (Get-Sddl) -notmatch ';;;S-1-15-2-2\)') { throw "the program did not grant app containers access" }
+          foreach ($file in $checked) {
+            $sddl = (Get-Acl "$runtime\$file").Sddl
+            "after, ${file}: $sddl"
+            if ($sddl -notmatch ';;;AC\)' -or $sddl -notmatch ';;;S-1-15-2-2\)') { throw "the program did not grant app containers access to $file" }
+          }
           $grant = Measure-Command { icacls $runtime /grant "*S-1-15-2-2:(OI)(CI)(RX)" /Q }
           "one icacls grant on the runtime folder: $([int]$grant.TotalMilliseconds) ms"
           Add-Content $env:GITHUB_STEP_SUMMARY ("### Window from the unzipped release, basic user token`n``````n" + ((Get-Content $report) -join "`n") + "`n``````")
