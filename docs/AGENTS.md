@@ -81,6 +81,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Plate Edge workbench: pin near a free edge, allowables by failure mode, 2D and 3D FE, mesh convergence | `docs/plate-edge-workbench.md` |
 | Thread Workbench: Unified axial strength, helical-coil STI and Keensert evidence gates, damage comparison | `docs/thread-workbench.md` |
 | Taper Surface workbench: points on a multi-tapering surface, distance along the surface, HTML front end in a web view | `docs/taper-surface-workbench.md`; `docs/adr/ADR-025-html-workbench-window.md` |
+| The WebView2 Fixed Version runtime in the Windows release: pin, size, update steps, licence duties, Windows 10 access | `docs/webview2-runtime.md`; `docs/adr/ADR-025-html-workbench-window.md` (amendment) |
 | Search workbench redesign (mockup B: spotlight start page, result feed, run capsule), native-vs-HTML decision | `docs/search-workbench-redesign.md`; `docs/adr/ADR-026-search-stays-native.md` (superseded), `docs/adr/ADR-027-search-html-window.md` |
 | Bushing workbench as an HTML window (host, bridge, page; inventory and mockup C) | `docs/bushing-workbench-redesign.md`; `docs/adr/ADR-028-bushing-html-window.md` |
 | Shared HTML workbench kit (window, runtime choice, page files, self test; checklist for a new workbench) | `app-tui/src/html_kit/AGENTS.md`; `docs/adr/ADR-030-html-workbench-kit.md` |

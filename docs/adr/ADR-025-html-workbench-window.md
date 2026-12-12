@@ -39,3 +39,13 @@ page (layered panels, a WebGL surface with a drawn overlay, native form controls
 
 A local HTTP server with the user's browser (ruled out by the owner), Tauri (brings its own build system and
 project layout for one window), and redrawing the approved design in egui.
+
+## Amendment, 2026-12-12: the release ships the runtime
+
+The release workflow fetches a pinned, hash-checked Fixed Version runtime from Microsoft and puts it in the release ZIP
+(`docs/webview2-runtime.md`). One change to the decision above: for the runtime **shipped beside the program** the two
+`icacls` grants are no longer only on request. They run at every window start, because a ZIP does not keep them, without
+them Windows 10 shows no page, and the Options dialog that offered them is inside that page. They add read and execute
+for app containers on the program's own copy of public Microsoft binaries, and need no administrator rights. A folder
+the person chose elsewhere is still changed only when they ask.
+

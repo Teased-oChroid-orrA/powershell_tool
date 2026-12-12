@@ -227,7 +227,8 @@ impl<W: Workbench> App<W> {
         }
         let hint = if cfg!(windows) { "\n\nThis window needs the WebView2 runtime. Choose the folder of a Fixed Version runtime now?" } else { "" };
         let buttons = if cfg!(windows) { rfd::MessageButtons::YesNo } else { rfd::MessageButtons::Ok };
-        let answer = rfd::MessageDialog::new().set_title(name).set_description(format!("The window could not start.\n\nRuntime: {}\n{why}{hint}", self.active)).set_buttons(buttons).show();
+        let problem = self.problem.as_ref().map(|p| format!("\n{p}")).unwrap_or_default();
+        let answer = rfd::MessageDialog::new().set_title(name).set_description(format!("The window could not start.\n\nRuntime: {}\n{why}{problem}{hint}", self.active)).set_buttons(buttons).show();
         if cfg!(windows) && answer == rfd::MessageDialogResult::Yes {
             let dialog = match &self.window {
                 Some(w) => rfd::FileDialog::new().set_parent(w),

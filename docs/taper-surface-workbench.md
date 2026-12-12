@@ -52,10 +52,11 @@ stays responsive: solving runs on its own thread, one point at a time, the selec
 
 ## WebView2 on Windows
 
-Put the Fixed Version folder (`Microsoft.WebView2.FixedVersionRuntime.<version>.x64`, holding
-`msedgewebview2.exe`) next to `app-tui.exe`, or choose it under Options. It cannot be on a network share or inside
-the Edge browser's folder. On Windows 10, if the window stays blank or fails to start, grant the app container
-accounts read access (the Options dialog shows the commands and can run them):
+The release ships a Fixed Version folder (`Microsoft.WebView2.FixedVersionRuntime.<version>.x64`, holding
+`msedgewebview2.exe`) next to `app-tui.exe` (`docs/webview2-runtime.md`); another can be chosen under Options. It cannot
+be on a network share or inside the Edge browser's folder. On Windows 10 it needs read access for the app container
+accounts: the program grants it itself on the shipped folder; for a chosen folder the Options dialog shows the commands
+and can run them:
 
 ```
 icacls "<runtime folder>" /grant "*S-1-15-2-2:(OI)(CI)(RX)"
