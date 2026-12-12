@@ -340,7 +340,7 @@ pub fn stack_diagram(model: &PreloadModel) -> Vec<DiagramRow> {
             "Fitting" => ('\u{2588}', 16),
             _ => ('\u{2593}', 16),
         };
-        let bar: String = std::iter::repeat(glyph).take(width).collect();
+        let bar: String = std::iter::repeat_n(glyph, width).collect();
         let pad = " ".repeat((18 - width) / 2);
         rows.push(DiagramRow { bar: format!("{pad}{bar}{pad}"), caption: format!("{} {:.3} in, {}", m.name, m.thickness, material_name(m.e)), is_washer });
     }
