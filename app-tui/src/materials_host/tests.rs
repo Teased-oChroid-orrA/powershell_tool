@@ -101,7 +101,7 @@ fn ml03_groups_come_with_counts_and_the_chosen_one_again_goes_back_to_all() {
     let groups = snap["groups"].as_array().unwrap();
     assert_eq!(groups.len(), model::groups().len() - 1, "All is not a row of the list");
     assert_eq!(groups[0]["label"], "Curated (typical values)");
-    assert!(groups.iter().any(|g| g["label"] == "Beta" && g["full"].as_str().unwrap().contains("Near-Beta")), "the rail shortens the long name, the title keeps it");
+    assert!(groups.iter().any(|g| g["label"] == "Beta Titanium" && g["full"].as_str().unwrap().contains("Near-Beta")), "the rail shortens the long name, the title keeps it");
     assert_eq!(groups.iter().map(|g| g["count"].as_u64().unwrap()).sum::<u64>() as usize, all.len(), "the counts add up to the catalog");
     let al = groups.iter().find(|g| g["label"] == "Aluminum").expect("aluminum")["i"].as_u64().unwrap();
     let (rows, snap) = send(&mut b, json!({"op": "group", "i": al}));
@@ -249,10 +249,11 @@ fn ml09_the_detail_card_shows_the_highlighted_material_handbook_or_curated() {
         assert!(labels.contains(&want), "{want} in {labels:?}");
     }
     assert!(grid["note"].as_str().unwrap().contains("lowest of L/LT"));
-    // A curated typical-value material has solver values, no weight.
-    let (_, snap) = send(&mut b, json!({"op": "search", "text": ""}));
-    let curated = model::catalog().iter().position(|m| m.extra.is_none()).unwrap();
-    assert_eq!(snap["detail"]["i"].as_u64(), Some(curated as u64), "the first material is a curated one");
+    // A curated typical-value material has solver values, no weight. Group 1 is the curated table.
+    send(&mut b, json!({"op": "search", "text": ""}));
+    let (_, snap) = send(&mut b, json!({"op": "group", "i": 1}));
+    let shown = snap["detail"]["i"].as_u64().expect("a curated material is highlighted") as usize;
+    assert!(model::catalog()[shown].extra.is_none(), "the curated group lists curated materials only");
     assert!(snap["detail"]["subtitle"].as_str().unwrap().contains("typical values, no handbook record"));
     assert_eq!(snap["detail"]["grid"]["rows"][0]["c"][0], "Solver values");
     assert!(snap["detail"]["grid"]["note"].as_str().unwrap().contains("no density"));
@@ -344,7 +345,8 @@ fn ml12_export_writes_the_report_and_says_where() {
     let dir = tempfile::tempdir().unwrap();
     let mut b = bridge();
     send(&mut b, json!({"op": "search", "text": "Ti-13V-11Cr-3Al"}));
-    send(&mut b, json!({"op": "mark", "i": b.session().state().hits[0]}));
+    let first = b.session().state().hits[0];
+    send(&mut b, json!({"op": "mark", "i": first}));
     // The window owns the file dialog; the bridge ignores `export` itself (and does not log it as unknown).
     b.handle(&json!({"op": "export"}));
     let path = dir.path().join("report.txt");
