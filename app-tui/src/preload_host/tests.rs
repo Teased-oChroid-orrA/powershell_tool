@@ -141,7 +141,7 @@ fn modes_switch_their_own_number_and_every_tightening_input() {
     assert!(!has(&s, "Head Bearing Inner Radius (0 = same as nut)"));
     let s = press(&mut b, &s, "Tightening From");
     assert!(has(&s, "Head Bearing Inner Radius (0 = same as nut)") && has(&s, "Head Bearing Outer Radius (0 = same as nut)"));
-    // PR-09..12, 15, 16: friction, bearing and shank numbers are typed boxes.
+    // PR-09..12, 14..16: friction, bearing and shank numbers are typed boxes.
     for label in ["Thread Friction (mu_thread)", "Bearing Friction (mu_bearing)", "Bearing Contact Inner Radius", "Bearing Contact Outer Radius", "Major Diameter (d)", "Shank Length", "Shank Diameter"] {
         assert_eq!(field(&s, label)["kind"], "number", "{label}");
     }
@@ -197,6 +197,10 @@ fn members_the_advanced_rows_and_every_analysis_switch_reach_the_solver() {
     assert!(card(&s, "preload-slip").is_some());
     s = press(&mut b, &s, "Material Strength Limits");
     assert!(items(&s).any(|i| i["label"].as_str().is_some_and(|l| l.ends_with(" MS"))), "stress margins (PR-40)");
+    // PR-46: a preload above the proof load warns.
+    s = type_into(&mut b, &s, "Proof Load", "100");
+    let warnings = card(&s, "preload-warnings").expect("a warnings card (PR-46)");
+    assert!(warnings.to_string().contains("Preload exceeds proof load"), "{warnings}");
     // PR-24: opening the advanced rows is not an edit.
     let undo_on = entry(&s, "Undo")["enabled"].clone();
     assert_eq!(field(&s, "Advanced settings")["kind"], "advanced");
@@ -333,6 +337,20 @@ fn a_click_from_a_snapshot_just_replaced_still_lands() {
 #[ignore = "writes a file for the render harness; needs PRELOAD_DUMP"]
 fn dump_the_preload_messages_for_the_render_harness() {
     let Ok(out) = std::env::var("PRELOAD_DUMP") else { return };
+    // Figures for the design doc (run with `--nocapture`): session + first messages, then a typed edit to its snapshot.
+    let t = Instant::now();
+    let (mut b, _dir) = bridge();
+    let first = b.tick();
+    eprintln!("open and first tick: {:?}, {} messages", t.elapsed(), first.len());
+    let s = first.iter().find(|m| m["t"] == "snap").expect("a snapshot").clone();
+    let mut slowest = Duration::ZERO;
+    for torque in ["300", "320", "340", "360", "380", "360"] {
+        let now = snap(&mut b);
+        let t = Instant::now();
+        type_into(&mut b, &now, "Applied Torque", torque);
+        slowest = slowest.max(t.elapsed());
+    }
+    eprintln!("slowest typed edit to snapshot: {slowest:?}; snapshot {} bytes", s.to_string().len());
     let (mut b, _dir) = bridge();
     let mut all = Vec::new();
     for _ in 0..200 {
