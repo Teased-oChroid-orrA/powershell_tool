@@ -7,6 +7,8 @@
 
 pub mod assets;
 pub mod launch;
+#[cfg(all(feature = "gpu-viewer", target_os = "macos"))]
+mod macos;
 pub mod runtime;
 #[cfg(all(feature = "gpu-viewer", any(windows, target_os = "macos")))]
 pub mod window;

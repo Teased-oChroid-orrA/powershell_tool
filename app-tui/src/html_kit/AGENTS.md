@@ -8,6 +8,9 @@
 
 - `launch.rs`: `Launch { target, selftest }`, from `--gpu-<name> [target] [--selftest [report]]` (with `--selftest` the target is dropped). `target` is the Taper
   project, the Search folder, the Bushing case.
+- `macos.rs`: builds the web view inside winit's content view (wry would replace it, and winit then crashes when the
+  window loses focus) and gives up key focus at the end of every self test, so that crash cannot come back unnoticed.
+  Never call `WebViewBuilder::build` on a winit window on macOS without it.
 - `runtime.rs`: which web view a window uses (Windows: Fixed Version folder chosen / beside the program / installed
   WebView2; macOS: system WebKit), `Prefs` (the one `options.json` in `<app data>/taper-surface/`, shared by all windows
   so a runtime chosen once serves them all), `activate` (sets `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`), the Options

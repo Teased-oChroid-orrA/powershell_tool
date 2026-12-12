@@ -21,6 +21,9 @@ use winit::window::{Window, WindowId};
 use wry::http::{header, Request, Response};
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
+#[cfg(target_os = "macos")]
+use super::macos;
+
 /// What differs between workbench windows.
 pub struct Spec {
     /// The page protocol: pages load from `<protocol>://localhost/index.html` (Windows spells it `http://<protocol>.localhost`).
@@ -216,7 +219,11 @@ impl<W: Workbench> App<W> {
                 .with_additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --host-resolver-rules=\"MAP * ~NOTFOUND\"")
                 .with_browser_accelerator_keys(false)
         };
-        builder.build(window).map_err(|e| e.to_string())
+        #[cfg(target_os = "macos")]
+        let view = macos::build(builder, window);
+        #[cfg(not(target_os = "macos"))]
+        let view = builder.build(window);
+        view.map_err(|e| e.to_string())
     }
 
     /// The window could not start: say why, and on Windows offer to choose a runtime folder.
@@ -294,6 +301,10 @@ impl<W: Workbench> App<W> {
 
     /// End a self test.
     fn finish(&mut self, ok: bool, lines: &[String]) {
+        #[cfg(target_os = "macos")]
+        if let Some(window) = &self.window {
+            macos::resign_key(window);
+        }
         let report = format!("{}\n{}\n", lines.join("\n"), if ok { "SELFTEST PASSED" } else { "SELFTEST FAILED" });
         print!("{report}");
         if let Some(Some(file)) = &self.launch.selftest {

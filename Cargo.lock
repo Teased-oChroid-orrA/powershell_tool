@@ -211,6 +211,8 @@ dependencies = [
  "lug-solver",
  "mechanics-core",
  "native-search",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
  "open",
  "pollster 0.3.0",
  "pressure-vessel-solver",
