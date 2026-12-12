@@ -339,5 +339,12 @@ fn dump_the_preload_messages_for_the_render_harness() {
         all.extend(b.tick());
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    // The section is sent only while it shows, laid out for the pane the page reports.
+    b.handle(&json!({"op": "size", "panes": [{"w": 560, "h": 380}], "charW": 6.0, "lineH": 13}));
+    let s = snap(&mut b);
+    click(&mut b, &s, &entry(&s, "Section")["action"]);
+    // `ready` makes the next tick send everything, the drawings included.
+    b.handle(&json!({"op": "ready"}));
+    all.extend(b.tick());
     std::fs::write(out, serde_json::to_string(&all).unwrap()).unwrap();
 }
