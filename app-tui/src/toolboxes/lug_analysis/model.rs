@@ -1473,13 +1473,13 @@ fn pin_allowable_check(name: &'static str, stress: f64, allowable: Option<f64>, 
     match allowable.filter(|v| v.is_finite() && *v > 0.0) {
         Some(a) if stress.is_finite() && stress > 0.0 => {
             let margin = a / stress - 1.0;
-            Check { name, detail: format!("{} vs {label} {:.1} ksi", format!("{:.1} ksi", stress / 1000.0), a / 1000.0), margin: Some(margin), status: if margin >= 0.0 { Status::Pass } else { Status::Fail } }
+            Check { name, detail: format!("{:.1} ksi vs {label} {:.1} ksi", stress / 1000.0, a / 1000.0), margin: Some(margin), status: if margin >= 0.0 { Status::Pass } else { Status::Fail } }
         }
         _ => Check { name, detail: format!("{label} not available for selected pin strength material"), margin: None, status: Status::Warn },
     }
 }
 
-/// Plain-text report (written by the `e` key).
+/// Plain-text report (Export report).
 pub fn report_text(run: &LugRun) -> String {
     let i = &run.input;
     let g = &i.geometry;

@@ -122,7 +122,9 @@ fn the_page_assets_are_built_in_and_forbid_the_network() {
 fn the_first_tick_sends_the_whole_case_and_a_quiet_one_nothing_and_every_card_id_is_one_only() {
     let (mut b, _dir) = bridge();
     let first = b.tick();
-    assert_eq!(first.iter().map(|m| m["t"].as_str().unwrap()).collect::<Vec<_>>(), ["snap", "scene", "sketch"]);
+    assert_eq!(first.iter().map(|m| m["t"].as_str().unwrap()).collect::<Vec<_>>(), ["snap", "scene", "sketch", "view"]);
+    // LU-49: the page starts looking straight at the flat lug.
+    assert_eq!(first[3]["name"], "front");
     let s = &first[0];
     assert_eq!(s["title"], "Lug Analysis | lug");
     // LU-49: the picture of the inputs is coloured by part, with its four keys, until the kernel's field is in.

@@ -165,12 +165,13 @@ impl LugSession {
                 }
                 let v = verdict(&run.checks);
                 items.insert(0, DockItem::Verdict { headline: v.word.into(), detail: v.detail(), tone: ok_tone(v.pass), actions: Vec::new() });
-                // The margins on one scale (zero marked): a long bar is a comfortable one, so a margin past +2 is drawn as +2.
+                // The margins of safety on one scale (zero marked): a long bar is a comfortable one, so a margin past +2 is drawn
+                // as +2. The column is narrow: the number alone (the rows under the bars say "MS").
                 let rows: Vec<Bar> = run
                     .checks
                     .iter()
                     .filter_map(|c| c.margin.filter(|m| m.is_finite()).map(|m| (c, m)))
-                    .map(|(c, m)| Bar { label: c.name.into(), value: m, text: format!("MS {}", fmt_margin(m)), tone: tone(c.status), tag: String::new(), action: None })
+                    .map(|(c, m)| Bar { label: c.name.into(), value: m, text: fmt_margin(m), tone: tone(c.status), tag: String::new(), action: None })
                     .collect();
                 if !rows.is_empty() {
                     let lo = rows.iter().map(|r| r.value).fold(-0.5_f64, f64::min);

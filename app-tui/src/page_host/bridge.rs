@@ -146,6 +146,7 @@ impl<S: Authoring> Bridge<S> {
     /// (re)loaded gets the last of each again.
     fn drawings(&mut self, sketches: &[Sketch]) -> Vec<Value> {
         let mut out = Vec::new();
+        let fresh = self.laid_out.is_none();
         if self.session.needs_scene() {
             if let Ok(scene) = self.session.scene() {
                 let mut message = draw::scene_message(&scene);
@@ -169,7 +170,9 @@ impl<S: Authoring> Bridge<S> {
             self.laid_out = Some(key);
             out.extend(self.last_sketch.clone());
         }
-        if let Some(view) = self.session.take_view() {
+        // A page that has just loaded looks from the workbench's own starting view (Lug: front, the lug is flat).
+        let view = self.session.take_view().or_else(|| if fresh { self.session.initial_view() } else { None });
+        if let Some(view) = view {
             out.push(json!({"t": "view", "name": format!("{view:?}").to_lowercase()}));
         }
         out
