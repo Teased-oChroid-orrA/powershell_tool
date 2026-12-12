@@ -314,3 +314,42 @@ fn pin_strength_picker_selects_catalog_and_clears_overrides_with_undo() {
     edit(&mut s, NumberTarget::PinFty, "0");
     assert!(s.model.pin_fty_override.is_none(), "zero clears override and restores catalog value");
 }
+
+#[test]
+fn an_answer_for_older_inputs_is_dropped_but_its_cache_is_kept() {
+    let mut s = session("stale-answer");
+    wait_for_run(&mut s);
+    let older = s.model().input().unwrap();
+    let (run, cache) = model::run(&older, None);
+    assert!(cache.is_some() && run.is_ok());
+    // The inputs move on while the job for the older ones is out; its answer arrives.
+    edit(&mut s, NumberTarget::Thickness, "0.3");
+    s.cache = None;
+    s.run = None;
+    s.job_input = Some((99, older));
+    assert!(!s.take_answer(99, Ok((run, cache))), "an answer for other inputs changes nothing on show");
+    assert!(s.run.is_none(), "the older run is not shown for the newer inputs");
+    assert!(s.cache.is_some(), "the cache comes back either way: the next job starts from it");
+    // An answer nobody is waiting for (another tag) is ignored altogether.
+    assert!(!s.take_answer(100, Ok((Err("late".into()), None))));
+}
+
+#[test]
+fn inputs_the_analysis_failed_for_are_not_retried_until_an_edit() {
+    let mut s = session("failed-memory");
+    // Let the job the session starts on opening finish, then take other inputs (their job waits for them to settle).
+    wait_for_run(&mut s);
+    edit(&mut s, NumberTarget::Thickness, "0.3");
+    s.run = None;
+    let input = s.model().input().unwrap();
+    s.job_input = Some((5, input.clone()));
+    assert!(s.take_answer(5, Ok((Err("no convergence".into()), None))));
+    assert_eq!(s.error().as_deref(), Some("analysis failed: no convergence"));
+    // Polling for as long as the settle delay starts no job for the same inputs.
+    std::thread::sleep(WAIT + Duration::from_millis(50));
+    s.poll();
+    assert!(s.job_input.is_none() && !s.job.is_busy(), "the failed inputs are not run again");
+    // An edit is another input: the failure no longer applies.
+    edit(&mut s, NumberTarget::Thickness, "0.35");
+    assert_eq!(s.error(), None);
+}

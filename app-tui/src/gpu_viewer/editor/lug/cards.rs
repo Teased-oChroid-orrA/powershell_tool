@@ -89,11 +89,6 @@ fn verdict(checks: &[Check]) -> Verdict {
 }
 
 impl LugSession {
-    /// The analysis of the inputs shown is in and every check is met.
-    pub(super) fn all_pass(&self) -> bool {
-        self.current_run().is_some_and(|r| verdict(&r.checks).pass)
-    }
-
     /// One line for the status bar: the verdict and lowest margin, or why there is none yet.
     pub(super) fn verdict(&self) -> String {
         if let Some(e) = self.error() {
@@ -381,7 +376,7 @@ fn run_cards(run: &LugRun) -> Vec<Card> {
     }
     if let (Some(b), Some(bi)) = (&s.bushing, &i.bushing) {
         cards.push(Card::new(
-            "lug-bushing",
+            "lug-bushing-fit",
             "Bushing and fit",
             Relevance::Primary,
             vec![
