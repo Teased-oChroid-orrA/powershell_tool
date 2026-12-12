@@ -1,4 +1,5 @@
 use super::*;
+use crate::toolboxes::pressure_vessel::persistence::PersistedMaterial;
 use crate::gpu_viewer::editor::authoring::Authoring;
 use crate::gpu_viewer::editor::session::{EditorAction, Key, Mods};
 use crate::gpu_viewer::ui::CardRow;
@@ -39,12 +40,12 @@ fn ids(cards: &[Card]) -> Vec<String> {
     cards.iter().map(|c| c.id.clone()).collect()
 }
 /// Every card of the three panes, the report's text apart.
-fn cards(s: &VesselSession) -> Vec<Card> {
+fn all_cards(s: &VesselSession) -> Vec<Card> {
     let w = s.workbench_data();
     [w.inputs, w.results, w.under].concat().into_iter().filter(|c| c.id != "vessel-report").collect()
 }
 /// The line run's view (nothing while the run is off).
-fn page(s: &VesselSession) -> Vec<DockItem> {
+fn line_view(s: &VesselSession) -> Vec<DockItem> {
     s.workbench_data().under.into_iter().find(|c| c.id == "vessel-line-page").map_or_else(Vec::new, |c| c.items)
 }
 fn choices(card: &ValueCard) -> Vec<String> {
@@ -58,7 +59,7 @@ fn it_opens_on_the_models_inputs_with_the_checks_and_a_contour() {
     assert!(s.benches().is_empty());
     assert!(s.has_workbench() && s.ribbon().is_empty());
     assert_eq!(s.menus().into_iter().map(|m| m.title).collect::<Vec<_>>(), ["File", "Edit", "Tools"]);
-    let cards = cards(&s);
+    let cards = all_cards(&s);
     assert_eq!(
         ids(&cards),
         ["vessel-geometry", "vessel-pressure-end-condition", "vessel-material", "vessel-analysis-options", "vessel-head-shell-code-check-ug-27", "vessel-requirements", "vessel-allowables", "vessel-line-run", "vessel-verdict", "vessel-result", "vessel-checks", "vessel-thickness", "vessel-wall", "vessel-walls", "vessel-heads", "vessel-drawing", "vessel-curves"]
@@ -96,7 +97,7 @@ fn a_typed_value_reaches_the_solver_redraws_and_undo_returns() {
         type_text(&mut s, typed);
         s.key(Key::Enter, Mods::default());
         assert!(s.prompting() && s.status().contains(why), "{}", s.status());
-        assert!(texts(&cards(&s)).contains(&format!("Wall Thickness  {typed}")));
+        assert!(texts(&all_cards(&s)).contains(&format!("Wall Thickness  {typed}")));
         s.key(Key::Escape, Mods::default());
     }
     assert_eq!((s.model().wall_thickness, s.undo.len()), (0.5, depth));
@@ -108,7 +109,7 @@ fn a_typed_value_reaches_the_solver_redraws_and_undo_returns() {
     // A wall thicker than the radius makes no vessel: said, and nothing drawn.
     edit(&mut s, NumberTarget::WallThickness, "4");
     assert!(s.status().starts_with("Invalid geometry"), "{}", s.status());
-    assert!(texts(&cards(&s)).contains("Nothing to draw"));
+    assert!(texts(&all_cards(&s)).contains("Nothing to draw"));
     assert_eq!(s.scene().unwrap().positions.len(), 3);
     s.key(Key::Char('z'), Mods { command: true, ..Mods::default() });
     assert_eq!(s.model().wall_thickness, 0.5);
@@ -123,7 +124,7 @@ fn the_end_condition_toggles_and_an_unloaded_vessel_passes() {
     let mut s = session("ends");
     act(&mut s, VesselAct::Row(FieldRow::ToggleEndCondition));
     assert!(!s.model().closed_ends);
-    assert!(texts(&cards(&s)).contains("End Condition  Open ends"));
+    assert!(texts(&all_cards(&s)).contains("End Condition  Open ends"));
     // No pressure loads no check: every margin is unbounded, and that is a pass (the terminal read "REVIEW 0/4").
     edit(&mut s, NumberTarget::InternalPressure, "0");
     assert!(s.all_pass(), "{:?}", s.model().rows.iter().map(|r| r.margin).collect::<Vec<_>>());
@@ -161,7 +162,7 @@ fn the_picker_searches_the_catalog_picks_and_adds_a_material_of_ones_own() {
     act(&mut s, VesselAct::AddMaterial);
     assert!(s.value_card().is_none(), "{}", s.status());
     assert_eq!(s.model().material().name, "Test steel");
-    assert!(texts(&cards(&s)).contains("Material  Test steel"));
+    assert!(texts(&all_cards(&s)).contains("Material  Test steel"));
     let kept = std::fs::read_to_string(s.library.as_ref().unwrap()).unwrap();
     assert!(kept.contains("Test steel"), "{kept}");
     // Esc leaves the form, then the picker.
@@ -199,6 +200,7 @@ fn save_and_reopen_round_trips_every_input_and_a_custom_material_and_export_writ
     act(&mut s, VesselAct::Save);
     assert!(s.status().starts_with("Save conflict"), "{}", s.status());
     // Reload takes the file's inputs; Undo brings these back, unsaved.
+    crate::persistence::write(&s.path, "not a case").unwrap();
     act(&mut s, VesselAct::Reload);
     assert!(s.status().starts_with("Could not reload"), "{}", s.status());
     let mut other = VesselFile::capture(&PressureVesselModel::default(), "tank");
@@ -260,7 +262,7 @@ fn allowances_drive_the_checks_contour_minimum_wall_and_undo() {
     candidate.recompute();
     assert!((candidate.geometry.unwrap().inner_radius - g.inner_radius).abs() < 1e-12);
     assert!(candidate.rows.iter().all(|r| r.margin >= s.model.required_ms));
-    let text = texts(&cards(&s));
+    let text = texts(&all_cards(&s));
     assert!(text.contains("Remaining wall  0.7500 in") && text.contains("Minimum nominal wall"), "{text}");
     act(&mut s, VesselAct::Undo);
     assert_eq!(s.model.mill_undertolerance, 0.0);
@@ -354,7 +356,7 @@ fn the_code_check_matches_the_hand_value_follows_the_wall_and_round_trips() {
     assert!((s.model.heads.provided.unwrap() - 0.75).abs() < 1e-12);
     let m = s.model.heads.margin().unwrap();
     assert!((m - (0.75 / t - 1.0)).abs() < 1e-12 && m > 0.0);
-    let text = texts(&cards(&s));
+    let text = texts(&all_cards(&s));
     assert!(text.contains("Required thickness at 300 psi  0.3633 in") && text.contains("Provided (remaining wall)  0.7500 in"), "{text}");
     assert!(text.contains("adequate") && text.contains("MAWP"), "{text}");
     // Undo reaches the component and the numbers; the case file keeps them.
@@ -376,14 +378,14 @@ fn a_case_outside_the_code_rules_shows_the_reason_not_a_number() {
     act(&mut s, VesselAct::Row(FieldRow::ToggleHeadComponent)); // torispherical
     edit(&mut s, NumberTarget::HeadKnuckleRadius, "2");
     assert!(s.model.heads.required.is_err());
-    let text = texts(&cards(&s));
+    let text = texts(&all_cards(&s));
     assert!(text.contains("Outside the code rules") && text.contains("16.67"), "{text}");
     assert!(!text.contains("Required thickness at"), "{text}");
     assert!(NumberTarget::HeadEfficiency.validation_hint(&s.model).is_none());
     // A value the field refuses cannot be typed; the model still says what is wrong with one.
     s.model.commit_number(NumberTarget::HeadEfficiency, 1.5);
     assert!(NumberTarget::HeadEfficiency.validation_hint(&s.model).is_some());
-    assert!(texts(&cards(&s)).contains("Invalid input"));
+    assert!(texts(&all_cards(&s)).contains("Invalid input"));
 }
 
 #[test]
@@ -456,9 +458,10 @@ fn a_label_is_typed_as_text_and_rows_are_added_cycled_and_removed_with_undo() {
     act(&mut s, VesselAct::AddRequirement);
     assert_eq!(s.model.requirements.len(), n + 1);
     act(&mut s, VesselAct::Edit(Edit::Req(n, ReqField::Label)));
-    type_text(&mut s, " proof");
+    // The prompt starts with the old name selected: what is typed replaces it.
+    type_text(&mut s, "Proof");
     s.key(Key::Enter, Mods::default());
-    assert!(s.model.requirements[n].label.ends_with(" proof"), "{}", s.model.requirements[n].label);
+    assert_eq!(s.model.requirements[n].label, "Proof");
     let first = s.model.requirements[n].criterion;
     act(&mut s, VesselAct::CycleRequirement(n));
     assert_ne!(s.model.requirements[n].criterion, first);
@@ -510,18 +513,18 @@ fn the_case_file_keeps_rows_and_the_line_run_and_an_older_file_loads_seeded() {
 #[test]
 fn the_line_run_page_shows_the_drawing_the_table_and_a_balanced_chip_once_the_walls_arrive() {
     let mut s = session("line");
-    assert!(page(&s).is_empty(), "the cylinder keeps the 3D picture");
+    assert!(line_view(&s).is_empty(), "the cylinder keeps the 3D picture");
     act(&mut s, VesselAct::ToggleLineRun);
     assert!(s.solving() || s.model.walls.is_some());
     settle(&mut s);
-    let page = page(&s);
+    let page = line_view(&s);
     let text = page.iter().filter_map(|i| i.plain_text()).collect::<Vec<_>>().join("\n");
     assert!(text.contains("Sum of reactions") && text.contains("Case 1") && text.contains("Export report"), "{text}");
     assert!(page.iter().any(|i| matches!(i, DockItem::Run(d) if d.curve.len() > 2 && d.worst.is_some())));
     let t = table(&s);
     assert!(t.rows.iter().any(|r| matches!(&r.cells[4], Cell::Wall { .. })), "{:?}", t.rows.iter().map(|r| cell_text(&r.cells[4])).collect::<Vec<_>>());
     assert!(t.footer.contains("Governing wall"));
-    let cards = texts(&cards(&s));
+    let cards = texts(&all_cards(&s));
     assert!(cards.contains("Reactions") && cards.contains("Governing") && cards.contains("Tube"), "{cards}");
     // Moving a support re-solves: the stale answer is dropped and the new one arrives.
     act(&mut s, VesselAct::Edit(Edit::Line(LineField::SupportX(1))));
@@ -539,7 +542,7 @@ fn the_line_run_page_shows_the_drawing_the_table_and_a_balanced_chip_once_the_wa
 fn page_text(s: &VesselSession) -> String {
     // Headings and the drawing's note (where a refused run says why) carry no plain text of their own; the page tests
     // read them too.
-    page(&s).iter().filter_map(|i| match i {
+    line_view(&s).iter().filter_map(|i| match i {
         DockItem::Heading(t) => Some(t.clone()),
         DockItem::Run(d) => Some(d.note.clone()),
         i => i.plain_text(),
@@ -556,7 +559,7 @@ fn segment_mode_takes_end_conditions_a_valve_and_the_bound_and_shows_both_result
     type_text(&mut s, "150");
     s.key(Key::Enter, Mods::default());
     settle(&mut s);
-    let cards = texts(&cards(&s));
+    let cards = texts(&all_cards(&s));
     assert!(cards.contains("Segment between two supports") && cards.contains("Left end (x = 0)") && cards.contains("Condition"), "{cards}");
     assert!(page_text(&s).contains("A cut segment is an idealisation"), "the page says the cut is an idealisation");
     assert!(!page_text(&s).contains("Segment bound"), "no bound until asked");
@@ -565,14 +568,14 @@ fn segment_mode_takes_end_conditions_a_valve_and_the_bound_and_shows_both_result
     settle(&mut s);
     let page = page_text(&s);
     assert!(page.contains("Segment bound: pinned and clamped"), "{page}");
-    let bound = page(&s).into_iter().find_map(|i| match i {
+    let bound = line_view(&s).into_iter().find_map(|i| match i {
         DockItem::Table(t) if t.columns.iter().any(|c| c.title == "Clamped") => Some(t),
         _ => None,
     });
     let bound = bound.expect("the bound table");
     assert_eq!(bound.rows.len(), 3);
     assert!(bound.rows.iter().all(|r| cell_text(&r.cells[3]).contains("pinned") || cell_text(&r.cells[3]).contains("clamped")));
-    assert!(texts(&cards(&s)).contains("Segment bound"), "the Results card");
+    assert!(texts(&all_cards(&s)).contains("Segment bound"), "the Results card");
     // A free end has no bound to bracket: the page says why instead of showing a stale result.
     act(&mut s, VesselAct::CycleFixity(1)); // Pinned -> Spring
     act(&mut s, VesselAct::CycleFixity(1)); // -> Clamped
