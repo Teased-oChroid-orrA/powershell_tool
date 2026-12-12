@@ -181,6 +181,7 @@ function paintHeader(s) {
   put($('chips'), (s.chips || []).map((c) => `<span class="chip2${tn(c.tone)}">${esc(c.text)}</span>`).join(''));
   const acts = s.actions || [];
   put($('actions'), acts.map((e, i) => btn(e, i === acts.length - 1 ? 'primary' : '')).join(''));
+  unitsButton.textContent = s.si ? 'US units' : 'SI units';
   put($('menus'), (s.menus || []).map((m, i) => `<button data-menu="${i}" aria-haspopup="true">${esc(m.title)} ▾</button>`).join(''));
 }
 function paintInputs(s) {
@@ -193,7 +194,7 @@ let viewOpen = false;
 function repaintCenter() { lastHtml.delete($('float')); if (snap) paintCenter(snap); }
 function paintStatus(s) {
   const fix = s.fix ? `<button class="primary" data-a="${s.fix.action}">${esc(s.fix.label)}</button>` : '';
-  put($('status'), `<span id="statusText">${esc(s.status || 'Ready')}</span>${fix}<span class="sp"></span><span class="sub">${esc(PAGE.units)}</span>`);
+  put($('status'), `<span id="statusText">${esc(s.status || 'Ready')}</span>${fix}<span class="sp"></span><span class="sub">${esc(s.units || PAGE.units)}</span>`);
 }
 // ---- modals: the Send dialog and the value picker ------------------------------------------------------------
 // The box being typed into keeps its element (and the caret) while everything around it is replaced: the picker's list
@@ -348,6 +349,14 @@ document.addEventListener('pointerdown', (ev) => {
 $('bHelp').addEventListener('click', () => $('helpDlg').showModal());
 kit.closeDialogs();
 $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
+// US customary or SI: the program converts what it shows and what is typed; the case itself stays US.
+const unitsButton = document.createElement('button');
+unitsButton.id = 'bUnits';
+unitsButton.className = $('bTheme').className;
+unitsButton.textContent = 'SI units';
+unitsButton.title = 'Show and type values in SI or US customary units. The case file and reports stay US customary.';
+$('bTheme').before(unitsButton);
+unitsButton.addEventListener('click', () => host({ op: 'units', si: !(snap && snap.si) }));
 
 // The messages every page takes the same way; returns true when it used `m`.
 function panesMessage(m) {

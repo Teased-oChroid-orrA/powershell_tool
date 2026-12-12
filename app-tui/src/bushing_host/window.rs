@@ -55,7 +55,7 @@ pub(super) fn run(launch: Launch) -> Result<(), String> {
             Ok(Bushing { bridge: Bridge::new(session), _scratch: Some(dir) })
         } else {
             let case = launch.target.clone().unwrap_or_else(|| PathBuf::from(crate::gpu_viewer::EditorKind::Bushing.default_file()));
-            Ok(Bushing { bridge: Bridge::new(BushingSession::open(&case)?), _scratch: None })
+            Ok(Bushing { bridge: Bridge::new(BushingSession::open(&case)?).with_stored_units(), _scratch: None })
         }
     })
 }

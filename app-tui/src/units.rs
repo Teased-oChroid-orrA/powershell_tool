@@ -126,9 +126,14 @@ impl Unit {
     }
 }
 
+/// The unit spelled `us` ("psi", "in").
+pub fn named(us: &str) -> Option<&'static Unit> {
+    UNITS.iter().find(|u| u.us == us)
+}
+
 /// The unit a converted field ends with, for a row whose figure was written already in SI (a tolerance in "mm").
 pub fn by_si_suffix(text: &str) -> Option<&'static Unit> {
-    text.trim_end().ends_with(" mm").then(|| UNITS.iter().find(|u| u.us == "in")).flatten()
+    text.trim_end().ends_with(" mm").then(|| named("in")).flatten()
 }
 
 struct Number {
@@ -338,7 +343,7 @@ mod tests {
     use super::*;
 
     fn def(us: &str) -> &'static Unit {
-        UNITS.iter().find(|u| u.us == us).unwrap()
+        named(us).unwrap()
     }
 
     #[test]
