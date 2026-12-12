@@ -1,4 +1,4 @@
-//! Fastener Hole, Pressure Vessel, Preload and Lug workbenches by click and typing.
+//! Fastener Hole, Pressure Vessel and Preload workbenches by click and typing.
 use super::*;
 
 /// The Fastener Hole workbench through the real window: a click on a dimension starts a typed edit, the number reaches
