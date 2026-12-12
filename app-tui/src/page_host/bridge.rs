@@ -207,7 +207,7 @@ impl<S: Authoring> Bridge<S> {
         let Some(act) = model::typing(action) else { return };
         // The prompts skip characters they do not take, so "1/4" would become 14: refuse what is not a number.
         if model::is_number(action) && !text.trim().parse::<f64>().is_ok_and(f64::is_finite) {
-            self.session.set_status(format!("{:?} is not a number; nothing changed.", text.trim()));
+            self.session.set_status(format!("{:?} is not a number; not changed.", text.trim()));
             return;
         }
         self.session.act(act);
