@@ -1,0 +1,17 @@
+# Measurement harness for the HTML 3D design (ADR-036). Not part of the product workspace; same wry and winit as app-tui.
+[package]
+name = "html3d-host"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+base64 = "0.22"
+serde_json = "1"
+winit = "0.30"
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+
+[profile.release]
+opt-level = 3
