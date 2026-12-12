@@ -19,6 +19,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{Window, WindowId};
 use wry::http::{header, Request, Response};
+use std::io::Write as _;
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 #[cfg(target_os = "macos")]
@@ -306,12 +307,13 @@ impl<W: Workbench> App<W> {
             macos::resign_key(window);
         }
         let report = format!("{}\n{}\n", lines.join("\n"), if ok { "SELFTEST PASSED" } else { "SELFTEST FAILED" });
-        print!("{report}");
+        // The file first: it is what a script reads, and `print!` panics when standard output cannot be written.
         if let Some(Some(file)) = &self.launch.selftest {
             if let Err(e) = std::fs::write(file, &report) {
                 eprintln!("{}: the report could not be written: {e}", self.spec.name);
             }
         }
+        let _ = std::io::stdout().write_all(report.as_bytes());
         self.outcome = if ok { Ok(()) } else { Err("the self test failed".into()) };
         self.launch.selftest = None;
         self.deadline = Some(Instant::now());
