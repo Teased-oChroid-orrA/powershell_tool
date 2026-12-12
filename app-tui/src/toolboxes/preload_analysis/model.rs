@@ -1148,9 +1148,7 @@ mod tests {
     /// Both curves pass through the joint as solved, and follow the load-sharing law on either side of separation.
     #[test]
     fn the_curves_pass_through_the_solved_joint() {
-        let mut model = PreloadModel::default();
-        model.external_load_enabled = true;
-        model.uncertainty_enabled = true;
+        let mut model = PreloadModel { external_load_enabled: true, uncertainty_enabled: true, ..PreloadModel::default() };
         model.recompute();
         let solution = model.output.clone().expect("the default joint solves");
         let c = model.curves().expect("a solved joint with preload has curves");
