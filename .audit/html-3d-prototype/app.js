@@ -288,8 +288,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function rafFrames(count, body) {
   return new Promise(done => {
     let i = 0, last = null; const times = [];
-    const stop = setTimeout(() => done({ median: median(times), frames: times.length, note: 'requestAnimationFrame stalled (window hidden)' }), 5000);
-    const step = now => { if (last !== null) times.push(now - last); last = now; body(i);
+    const stop = setTimeout(() => { i = Infinity; done({ median: median(times), frames: times.length, note: 'timed out: window hidden or slow frames' }); }, 5000);
+    const step = now => { if (i === Infinity) return; if (last !== null) times.push(now - last); last = now; body(i);
       if (++i <= count) requestAnimationFrame(step); else { clearTimeout(stop); done({ median: median(times), p95: round([...times].sort((a, b) => a - b)[Math.floor(times.length * 0.95)]), frames: times.length }); } };
     requestAnimationFrame(step);
   });

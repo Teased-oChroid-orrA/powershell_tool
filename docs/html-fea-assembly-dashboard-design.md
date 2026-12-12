@@ -180,8 +180,8 @@ From the measurements in ADR-036.
 Until P4 lands, the native Solid window stays the dashboard's FEA entry; `cad_host` is reached by its own flag
 (`--gpu-solid-html`), so no feature is lost between phases.
 
-Windows window self-test: one workflow `cad-html-windows.yml`, extended each phase. It must assert that WebGL2
-exists on the runner (see the no-GPU risk).
+Windows window self-test: one workflow `cad-html-windows.yml`, extended each phase. It must assert that a WebGL2
+context exists and that a pixel was drawn (ADR-036, no GPU); a machine without a context gets a message, not a blank view.
 
 ## 6. Release packaging gap (reported, not fixed here)
 

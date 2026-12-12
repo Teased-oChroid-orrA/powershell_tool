@@ -65,9 +65,31 @@ Upload plus first frame 10 / 44 / 204 / 705 ms (includes building the edge list 
 
 Pointer message to Rust and answer back (WKWebView): 0.3-3.3 ms with 1 or 50 preview segments, 6.0-6.8 ms with 2000.
 
-### Windows WebView2
+### Windows WebView2 (hosted `windows-latest`, no GPU)
 
-Not yet measured.
+AMD EPYC 7763 (4 logical processors), video adapter "Microsoft Hyper-V Video", Edge WebView2 158, installed runtime.
+**WebGL2 works with no GPU**: ANGLE used the Microsoft Basic Render Driver (WARP, Direct3D 11). One run of each
+configuration (run 48984845822, commit 41e8856, artifact `html-3d-prototype-windows`).
+
+| Vertices / triangles | Binary scene: fetch, upload + first frame | Frame time, shaded / all edges | GPU pick: first, then | Pick round trip to Rust |
+|---|---|---|---|---|
+| 5 k / 9 k | 10 ms, 11 ms | 6 / 6 ms | 11 ms, 0.3 ms | 0.4 ms |
+| 51 k / 99 k | 65 ms, 42 ms | 31 / 36 ms | 61 ms, 0.3 ms | 0.5 ms |
+| 161 k / 319 k | 197 ms, 109 ms | 90 / 101 ms | 166 ms, 0.3 ms | 0.6 ms |
+| 501 k / 995 k | 540 ms, 320 ms | 261 / 299 ms | 184 ms, 0.4 ms | not valid (below) |
+
+- Without a GPU the view follows the pointer at about 30 frames a second at 50 k vertices, 11 at 161 k and 4 at
+  500 k. Picking stays fast because the id buffer is redrawn only after a camera change.
+- Same static scene by other routes at 161 k: JSON over the protocol 636 ms fetch plus 114 ms parse, JSON pushed
+  1871 ms, base64 pushed 734 ms.
+- Sketch at 200 / 2000 / 20000 entities: canvas redraw 1.3 / 7.7 / 57 ms; SVG pan held vsync (15.6 ms) at all three.
+  Pointer round trip 0.5 ms (2000 preview segments: 2.7 ms).
+- The 500 k pick round trip (147 ms, 76/100 agreement) is a harness fault: the frame timer gave up after 5 s but its
+  animation loop kept turning the camera under the pick test. The loop is now stopped on timeout (not re-run). The
+  500 k frame interval with all edges is affected the same way and is left out.
+- **Negative result:** the second run, with `--enable-unsafe-swiftshader`, drew nothing (renderer name null, frame
+  time 0.002 ms, GPU pick wrong) and its GPU columns mean nothing. The cause was not established. The flag is not
+  needed, because WARP already provides WebGL2, and it is not adopted.
 
 ## Rejected
 
@@ -80,7 +102,7 @@ Not yet measured.
 | Frames rendered in Rust and sent as images | A 1200 x 800 frame is megabytes per update |
 | A wgpu child window inside the web view window | Keeps egui-era window code and two compositors |
 | Local HTTP server and the user's browser | Ruled out by the owner (ADR-025) |
-| JSON geometry, `evaluate_script` geometry | 10-40 times slower than the binary route (measured above) |
+| JSON geometry, `evaluate_script` geometry | 4-40 times slower than the binary route (measured above) |
 | JavaScript BVH picking | 1.1 s to build at 500 k vertices; the GPU id pass needs no build |
 | Canvas 2D for the sketch | Negative result: in Chromium a redraw of 2000 entities takes 20 ms (20 000: 135 ms), and splitting the path did not fix it (batches of 200: 120 ms at 20 000; one stroke per entity: 14 ms at 2000). SVG with one transform held vsync at 2000 |
 
@@ -89,8 +111,10 @@ Not yet measured.
 - egui, egui-wgpu, wgpu and the `gpu_viewer/{gui,render,window}` code leave the tree at the end (P6).
 - No window opens without a web view runtime on Windows. The release does not ship the Fixed Version folder today
   (design doc section 6); that is its own task and gates the end of the program.
-- **No-GPU risk:** Chromium no longer falls back to SwiftShader automatically for WebGL. A Windows machine without a
-  usable GPU may get no WebGL2 context. The Windows run below tests this; `--enable-unsafe-swiftshader` (only built-in
-  pages are loaded, no network) is the candidate mitigation.
+- **No GPU:** WebGL2 was available on a runner without one (WARP), so no browser flag is added. Large models are slow
+  there (90 ms a frame at 161 k vertices). P1 asserts in the window self test that a context exists and that a pixel
+  was drawn; reduced resolution while dragging is a candidate to measure, not yet tried. The native viewport was not
+  measured on such a machine, so this is not a comparison. One runner is not every machine: a PC where WebView2 has no
+  WARP fallback would still get no 3D view, and the page must say so instead of staying blank.
 - The meshes measured are up to 1 M surface triangles. A volume solve larger than that sends only its surface
   (OP-02); the biggest model on record (NEMA17, 319 k nodes, 205 k Tet10) is inside the measured range.
