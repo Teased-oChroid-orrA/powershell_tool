@@ -84,6 +84,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Bushing workbench as an HTML window (host, bridge, page; inventory and mockup C) | `docs/bushing-workbench-redesign.md`; `docs/adr/ADR-028-bushing-html-window.md` |
 | Shared HTML workbench kit (window, runtime choice, page files, self test; checklist for a new workbench) | `app-tui/src/html_kit/AGENTS.md`; `docs/adr/ADR-030-html-workbench-kit.md` |
 | Eccentric Bushing workbench as an HTML window over `page_host` (host, shared panes kit, inventory EC-01..47) | `docs/eccentric-workbench-redesign.md`; `docs/adr/ADR-031-eccentric-html-window.md`; `app-tui/src/eccentric_host/AGENTS.md` |
+| Material Lookup as an HTML window (inventory ML-01..15, host, page) | `docs/materials-workbench-redesign.md`; `docs/adr/ADR-032-materials-html-window.md`; `app-tui/src/materials_host/AGENTS.md` |
 | Linux port of the HTML workbench windows (spec only, deferred: WebKitGTK window or loopback server; work breakdown) | `docs/adr/ADR-029-linux-html-workbench-windows.md` |
 | Dimensionless-solve audit: per crate, where units enter, absolute floors, scaling probes, conversion plan | `docs/dimensionless-audit.md` |
 | FFI contract (native-search ⟷ app) | `docs/ffi.md` |

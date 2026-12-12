@@ -120,7 +120,7 @@ function paintRows() {
     const mk = marks.get(i);
     html += `<div class="trow${r === snap.cursor ? ' sel' : ''}${mk ? ' marked' : ''}" role="row" data-r="${r}" data-i="${i}" aria-selected="${r === snap.cursor}">`
       + `<button class="mk" data-mark="${i}" role="checkbox" aria-checked="${!!mk}" aria-label="Mark ${esc(name)} for Compare">${mk ? '✓' : ''}</button>`
-      + `<span class="nm"><b>${mk ? `<span class="badge">#${mk}</span>` : ''}<span>${esc(name)}</span></b><small>${esc(sub)}</small></span>`
+      + `<span class="nm" title="${esc(name)} · ${esc(sub)}"><b>${mk ? `<span class="badge">#${mk}</span>` : ''}<span>${esc(name)}</span></b><small>${esc(sub)}</small></span>`
       + `<span class="bs">${esc(basis)}</span><span class="r">${ftu}</span><span class="r">${fty}</span><span class="r">${fbru}</span><span class="r">${e}</span><span class="r">${dens}</span><span class="r">${spy}</span></div>`;
   }
   put($('rows'), html);
@@ -187,6 +187,8 @@ function grid(g) {
 }
 function paintDetail(s) {
   const d = s.detail;
+  // Four compared materials need a wider pane than one material's properties.
+  document.querySelector('main').classList.toggle('comparing', !!d && d.kind === 'compare');
   if (!d) return put($('detailBody'), `<div class="placeholder"><strong>No material highlighted</strong><span>Nothing matches the search and the choices in the Refine rail.</span></div>`);
   let html = `<h2 class="dtitle">${esc(d.title)}</h2><p class="dsub">${esc(d.subtitle)}</p>`;
   if (d.kind === 'compare') {
