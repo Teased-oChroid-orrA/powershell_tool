@@ -6,7 +6,7 @@
 
 ## Map
 
-- `launch.rs`: `Launch { target, selftest }`, from `--gpu-<name> [target | --selftest [report]]`. `target` is the Taper
+- `launch.rs`: `Launch { target, selftest }`, from `--gpu-<name> [target] [--selftest [report]]` (with `--selftest` the target is dropped). `target` is the Taper
   project, the Search folder, the Bushing case.
 - `runtime.rs`: which web view a window uses (Windows: Fixed Version folder chosen / beside the program / installed
   WebView2; macOS: system WebKit), `Prefs` (the one `options.json` in `<app data>/taper-surface/`, shared by all windows
