@@ -1,9 +1,9 @@
-//! What the Preload Analysis workbench shows: the inspector's cards, the tree, the ribbon and the menus. Plain data built
-//! from the model; the window draws it. Row labels, values, margins, the verdict and their tones are the terminal
+//! What the Preload Analysis workbench shows: the three panes' cards and the menus. Plain data built from the model; the
+//! page draws it. Row labels, values, margins, the verdict and their tones are the terminal
 //! toolbox's (`model::row_label`, `NumberTarget::label`, `report::{display_value, status_label, margins, passes}`,
 //! `theme::{fmt_margin, tone_for_margin}`); every number comes from `fastened-joint-solver` or the member FE.
 use super::super::authoring::slug;
-use super::{drawing, PreloadAct, PreloadSession};
+use super::{drawing, section, PreloadAct, PreloadSession, View};
 use crate::gpu_viewer::{
     controller::UiAction,
     editor::{
@@ -11,13 +11,13 @@ use crate::gpu_viewer::{
         session::{EditorAction, Tone},
     },
     menu::{Entry, Item, Menu},
-    ui::{DockItem, RibbonTab, TreeNode},
+    ui::{DockItem, Figure, Look, Mark, Plot, Series, Workbench, WorkbenchView},
 };
 use crate::theme::{fmt_margin, tone_for_margin, StatusTone};
 use crate::toolboxes::preload_analysis::{
     joint_templates::stack_diagram,
     model::{self, FieldRow, MAX_MEMBERS},
-    report::{display_value, margins, passes, status_label},
+    report::{build_report_text, display_value, margins, passes, status_label},
 };
 use fastened_joint_solver::solve::{JointSolution, SolverStatus, StressSection};
 
@@ -72,7 +72,7 @@ impl PreloadSession {
     /// One line for the status bar: the verdict, the preload and the smallest margin, or why there is none.
     pub(super) fn verdict(&self) -> String {
         match &self.model.output {
-            Err(e) => format!("Invalid input: {e:?}."),
+            Err(e) => format!("Invalid input: {e}."),
             Ok(s) => {
                 let least = margins(s).into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, m)| format!("; {n} governs, MS {}", fmt_margin(m))).unwrap_or_default();
                 format!("{}: preload {:.0} lbf from {:.1} in-lbf, {}{least}.", if self.all_pass() { "PASS" } else { "REVIEW" }, s.preload, s.torque.applied, status_label(s.status).0.to_lowercase())
@@ -80,66 +80,166 @@ impl PreloadSession {
         }
     }
 
-    // ------------------------------------------------------------------ inspector
+    // ------------------------------------------------------------------ the three panes
 
-    pub(super) fn inspector_cards(&self) -> Vec<Card> {
-        let mut cards = self.input_cards();
-        cards.push(self.stack_card());
-        cards.push(self.result_card());
-        if let Ok(s) = &self.model.output {
-            cards.extend(self.solution_cards(s));
+    /// The workbench the page draws: inputs, the joint (3D or section) over its curves, and the results.
+    pub(super) fn workbench_data(&self) -> Workbench {
+        let mut chips = vec![("in \u{b7} lbf \u{b7} psi".to_string(), Tone::Normal)];
+        chips.push(match &self.model.output {
+            Err(_) => ("INVALID".to_string(), Tone::Warn),
+            Ok(_) if self.all_pass() => ("PASS".to_string(), Tone::On),
+            Ok(_) => ("REVIEW".to_string(), Tone::Warn),
+        });
+        let saved = if self.dirty { "unsaved" } else if self.path.exists() { "saved" } else { "not saved yet" };
+        chips.push((saved.to_string(), Tone::Dim));
+        if self.fe_running() {
+            chips.push(("member FE running".to_string(), Tone::Dim));
         }
-        cards.push(self.fe_card());
-        cards.push(self.drawing_card());
-        cards
+        let section = section::sketch(&self.model);
+        let view = |label: &str, v: View| entry(label, "", PreloadAct::ShowView(v)).checked(self.view == v);
+        let section_entry = view("Section", View::Section).when(if section.is_some() { Ok(()) } else { Err("the inputs make no joint to draw".to_string()) });
+        let show = if self.view == View::Section && section.is_some() { WorkbenchView::Sketch(0) } else { WorkbenchView::Model };
+        let mut inputs = self.input_cards();
+        inputs.push(self.stack_card());
+        let mut results = vec![self.verdict_card(), self.result_card()];
+        if let Ok(s) = &self.model.output {
+            results.extend(self.solution_cards(s));
+        }
+        results.extend([self.fe_card(), self.drawing_card(), self.report_card()]);
+        let [undo, redo] = self.history_entries();
+        Workbench {
+            chips,
+            actions: vec![undo, redo, entry("Save", "Ctrl/Cmd+S", PreloadAct::Save), entry("Export report", "", PreloadAct::Export)],
+            inputs,
+            inputs_note: "US customary inputs. Click a value, type and press Enter; switches step through their choices.".into(),
+            views: vec![view("3D joint", View::Model), section_entry],
+            show,
+            fields: Vec::new(),
+            switches: Vec::new(),
+            view_note: "View only \u{b7} the inputs drive the picture".into(),
+            model_title: "joint, to scale".into(),
+            model_hint: "Drag to orbit \u{b7} the members are see-through, so the bolt shows".into(),
+            hero: None,
+            sketches: section.into_iter().collect(),
+            results,
+            dialog: None,
+            look: Look::BoxedTwoRow,
+            under: self.curves_card().into_iter().collect(),
+            view_status: None,
+        }
     }
 
-    /// The window's text for an input row: the model's, with its key hints worded for a click.
-    fn row_value(&self, row: FieldRow) -> String {
-        let n = self.model.members.len();
-        match row {
-            FieldRow::OpenTemplatePicker => format!("{n} member{}", if n == 1 { "" } else { "s" }),
-            FieldRow::ToggleAddMember => format!("Add ({n}/{MAX_MEMBERS})"),
-            FieldRow::ToggleRemoveMember => "Remove".into(),
-            FieldRow::AdvancedSection => if self.model.advanced_open { "Hide" } else { "Show" }.into(),
-            r => display_value(&self.model, r),
-        }
+    fn history_entries(&self) -> [Entry; 2] {
+        let when = |empty: bool, what: &str| if empty { Err(format!("nothing to {what}")) } else { Ok(()) };
+        [
+            entry("Undo", "Ctrl/Cmd+Z", PreloadAct::Undo).when(when(self.undo.is_empty(), "undo")),
+            entry("Redo", "Ctrl/Cmd+Shift+Z", PreloadAct::Redo).when(when(self.redo.is_empty(), "redo")),
+        ]
     }
 
     /// One card per section of the input rows (`field_rows`), in the form's own order; the Advanced row starts its
     /// own card and its sections follow it.
     fn input_cards(&self) -> Vec<Card> {
         let mut sections: Vec<(String, Vec<DockItem>)> = Vec::new();
+        let mut members_done = false;
         for row in model::field_rows(&self.model) {
-            match row {
+            let item = match row {
                 FieldRow::Header(h) => {
                     sections.push((h.to_string(), Vec::new()));
                     continue;
                 }
-                FieldRow::AdvancedSection => sections.push((model::row_label(row).to_string(), Vec::new())),
-                _ => {}
-            }
-            let editing = self.prompt.as_ref().filter(|p| p.row == row);
-            let text = editing.map_or_else(|| self.row_value(row), |p| format!("{}_", p.text));
-            // The window draws a Warn value as an edit box: only the row being typed is one.
-            let tone = if editing.is_some() { Tone::Warn } else { Tone::Normal };
-            let mut items = vec![DockItem::field(row_label(row), text, tone, Some(act(PreloadAct::Row(row))), editing.is_some())];
-            if editing.is_some() {
-                items.push(line(model::field_hint(row), Tone::Dim));
-                items.push(line("Type a value, Enter applies, Esc cancels.", Tone::Dim));
-            }
+                FieldRow::ToggleAddMember | FieldRow::ToggleRemoveMember => {
+                    if std::mem::replace(&mut members_done, true) {
+                        continue;
+                    }
+                    self.member_chips()
+                }
+                _ => {
+                    if row == FieldRow::AdvancedSection {
+                        sections.push((model::row_label(row).to_string(), Vec::new()));
+                    }
+                    DockItem::field(row_label(row), display_value(&self.model, row), Tone::Normal, Some(act(PreloadAct::Row(row))), false)
+                }
+            };
             match sections.last_mut() {
-                Some(s) => s.1.extend(items),
-                None => sections.push((String::new(), items)),
+                Some(s) => s.1.push(item),
+                None => sections.push((String::new(), vec![item])),
             }
         }
         sections
             .into_iter()
             .map(|(title, items)| {
                 let title = if title.is_empty() { "Inputs".to_string() } else { title };
-                Card::new(format!("preload-{}", slug(&title)), title, Relevance::Primary, items).for_steps(&["Inputs"])
+                Card::new(format!("preload-{}", slug(&title)), title, Relevance::Primary, items)
             })
             .collect()
+    }
+
+    /// Add and remove a clamped member.
+    fn member_chips(&self) -> DockItem {
+        let n = self.model.members.len();
+        DockItem::Chips {
+            label: format!("Members ({n}/{MAX_MEMBERS})"),
+            chips: vec![
+                entry("Add", "", PreloadAct::Row(FieldRow::ToggleAddMember)).when(if n < MAX_MEMBERS { Ok(()) } else { Err(format!("at most {MAX_MEMBERS} members")) }),
+                entry("Remove last", "", PreloadAct::Row(FieldRow::ToggleRemoveMember)).when(if n > model::MIN_MEMBERS { Ok(()) } else { Err("one member must remain".into()) }),
+            ],
+        }
+    }
+
+    /// The explanation of each row shown, by its label: the page's tooltips.
+    pub(super) fn row_hints(&self) -> Vec<(String, String)> {
+        model::field_rows(&self.model).into_iter().filter(|r| !matches!(r, FieldRow::Header(_))).map(|r| (row_label(r), model::field_hint(r).to_string())).collect()
+    }
+
+    /// PASS / REVIEW, why, and the preload and torque: the page's headline.
+    fn verdict_card(&self) -> Card {
+        let items = match &self.model.output {
+            Err(e) => vec![DockItem::Verdict { headline: "INVALID INPUT".into(), detail: format!("{e}."), tone: Tone::Warn, actions: Vec::new() }],
+            Ok(s) => {
+                let line = self.verdict();
+                let detail = line.split_once(": ").map_or(line.as_str(), |(_, d)| d).to_string();
+                let figure = |label: &str, value: String, unit: &str| Figure { label: label.into(), value, unit: unit.into(), detail: Vec::new() };
+                vec![
+                    DockItem::Verdict { headline: if self.all_pass() { "PASS" } else { "REVIEW" }.into(), detail, tone: ok_tone(self.all_pass()), actions: Vec::new() },
+                    DockItem::Figures(vec![figure("Preload", format!("{:.0}", s.preload), "lbf"), figure("Applied torque", format!("{:.1}", s.torque.applied), "in-lbf")]),
+                ]
+            }
+        };
+        Card::new("preload-verdict", "Verdict", Relevance::Primary, items)
+    }
+
+    /// The text of the exported report, for the page's Report step.
+    fn report_card(&self) -> Card {
+        let text = build_report_text(&self.model, self.fe_check_current().as_ref());
+        Card::new("preload-report", "Report", Relevance::Info, text.lines().map(|l| line(l, Tone::Normal)).collect())
+    }
+
+    /// Torque against preload and the joint diagram (`PreloadModel::curves`).
+    fn curves_card(&self) -> Option<Card> {
+        let c = self.curves.as_ref()?;
+        let series = |label: &str, points: &[[f64; 2]], color: u8, dashed: bool| Series { label: label.into(), points: points.to_vec(), color, dashed };
+        let mut torque = vec![series("preload", &c.torque_preload, 0, false)];
+        if !c.preload_low.is_empty() {
+            torque.push(series("worst case low", &c.preload_low, 1, true));
+            torque.push(series("worst case high", &c.preload_high, 1, true));
+        }
+        let torque = Plot {
+            x_label: "installation torque (in-lbf)".into(),
+            y_label: "preload (lbf)".into(),
+            series: torque,
+            bands: Vec::new(),
+            marks: vec![Mark { at: [c.applied_torque, c.preload], text: format!("{:.0} lbf", c.preload), color: 0 }],
+        };
+        let marks = c.separation_load.filter(|&p| c.bolt_load.last().is_some_and(|last| p <= last[0])).map(|p| Mark { at: [p, 0.0], text: format!("separates at {p:.0} lbf"), color: 4 });
+        let joint = Plot {
+            x_label: "external axial load (lbf)".into(),
+            y_label: "load (lbf)".into(),
+            series: vec![series("bolt load", &c.bolt_load, 0, false), series("clamp load", &c.clamp_load, 2, false)],
+            bands: Vec::new(),
+            marks: marks.into_iter().collect(),
+        };
+        Some(Card::new("preload-curves", "Joint curves", Relevance::Context, vec![DockItem::Plot(torque), DockItem::Plot(joint)]))
     }
 
     /// The clamped stack from head to nut (as captions).
@@ -147,14 +247,14 @@ impl PreloadSession {
         let rows = stack_diagram(&self.model);
         let last = rows.len().saturating_sub(1);
         let items = rows.into_iter().enumerate().map(|(k, r)| line(r.caption, if k == 0 || k == last { Tone::Dim } else { Tone::Normal })).collect();
-        Card::new("preload-joint", "Joint, head to nut", Relevance::Context, items).for_steps(&["Inputs"])
+        Card::new("preload-joint", "Joint, head to nut", Relevance::Context, items)
     }
 
-    /// The preload, the torque that makes it, the solver's status and the verdict: shown at every step.
+    /// The preload, the torque that makes it, the solver's status and the margins held.
     fn result_card(&self) -> Card {
         let m = &self.model;
         let items = match &m.output {
-            Err(e) => vec![line(format!("Invalid input: {e:?}."), Tone::Warn), line("Every result needs a joint the solver accepts: check the members, bearing radii and thread.", Tone::Dim)],
+            Err(e) => vec![line(format!("Invalid input: {e}."), Tone::Warn), line("Every result needs a joint the solver accepts: check the members, bearing radii and thread.", Tone::Dim)],
             Ok(s) => {
                 let (status, status_tone) = status_label(s.status);
                 let all = margins(s);
@@ -188,10 +288,9 @@ impl PreloadSession {
 
     /// Every result section the terminal shows, one card each, only those the inputs turn on.
     fn solution_cards(&self, s: &JointSolution) -> Vec<Card> {
-        let results = |c: Card| c.for_steps(&["Results", "Report"]);
         let mut cards = Vec::new();
         let t = &s.torque;
-        cards.push(results(Card::new(
+        cards.push(Card::new(
             "preload-torque",
             "Torque breakdown",
             Relevance::Primary,
@@ -201,7 +300,7 @@ impl PreloadSession {
                 value("Prevailing", format!("{:.2} in-lbf ({:.1}%)", t.prevailing, t.prevailing_fraction() * 100.0)),
                 value("Applied", format!("{:.2} in-lbf", t.applied)),
             ],
-        )));
+        ));
         let mut stress = vec![line("Axial / torsional shear / von Mises, then the yield and ultimate margins.", Tone::Dim)];
         for (label, sec) in [("Shank", &s.stress.shank), ("Tensile area", &s.stress.tensile_stress_area), ("Thread root", &s.stress.thread_root)] {
             stress.extend(section_rows(label, sec));
@@ -211,7 +310,7 @@ impl PreloadSession {
         if let Some(m) = s.thread_shear_margin {
             stress.push(margin("Thread shear MS", m));
         }
-        cards.push(results(Card::new("preload-stress", "Fastener stress", Relevance::Primary, stress)));
+        cards.push(Card::new("preload-stress", "Fastener stress", Relevance::Primary, stress));
         if let Some(service) = &s.service_load {
             let mut items = vec![
                 value("External load", format!("{:.1} lbf", service.external_load)),
@@ -223,10 +322,10 @@ impl PreloadSession {
             if service.separated {
                 items.push(line("The joint separates under this load.", Tone::Warn));
             }
-            cards.push(results(Card::new("preload-service", "Service load", Relevance::Primary, items)));
+            cards.push(Card::new("preload-service", "Service load", Relevance::Primary, items));
         }
         if let (Some(capacity), Some(m)) = (s.slip_capacity, s.slip_margin) {
-            cards.push(results(Card::new("preload-slip", "Slip resistance", Relevance::Primary, vec![value("Slip capacity", format!("{capacity:.1} lbf")), margin("Slip MS", m)])));
+            cards.push(Card::new("preload-slip", "Slip resistance", Relevance::Primary, vec![value("Slip capacity", format!("{capacity:.1} lbf")), margin("Slip MS", m)]));
         }
         let d = &s.deformation;
         cards.push(
@@ -241,8 +340,7 @@ impl PreloadSession {
                     value("Compliance C_b", format!("{:.3e} in/lbf", s.compliance.c_b)),
                     value("Compliance C_m", format!("{:.3e} in/lbf", s.compliance.c_m)),
                 ],
-            )
-            .for_steps(&["Results"]),
+            ),
         );
         let r = &s.rotation;
         cards.push(
@@ -256,8 +354,7 @@ impl PreloadSession {
                     value("Fastener twist", format!("{:.3} deg", r.torsional_twist_degrees)),
                     value("Est. tool rotation", format!("{:.2} deg", r.estimated_tool_rotation_degrees)),
                 ],
-            )
-            .for_steps(&["Results"]),
+            ),
         );
         let mut uncertainty = Vec::new();
         if let Some(u) = s.uncertainty {
@@ -271,7 +368,7 @@ impl PreloadSession {
             uncertainty.push(value("Min / max", format!("{:.0} / {:.0} lbf", mc.preload_min, mc.preload_max)));
         }
         if !uncertainty.is_empty() {
-            cards.push(results(Card::new("preload-uncertainty", "Uncertainty", Relevance::Context, uncertainty)));
+            cards.push(Card::new("preload-uncertainty", "Uncertainty", Relevance::Context, uncertainty));
         }
         if let Some(tld) = &s.thread_load_distribution {
             let shown = tld.per_thread_loads.len().min(20);
@@ -280,7 +377,7 @@ impl PreloadSession {
             if tld.per_thread_loads.len() > shown {
                 items.push(line(format!("{} more threads not shown.", tld.per_thread_loads.len() - shown), Tone::Dim));
             }
-            cards.push(Card::new("preload-threads", "Thread load distribution", Relevance::Context, items).for_steps(&["Results"]));
+            cards.push(Card::new("preload-threads", "Thread load distribution", Relevance::Context, items));
         }
         if !s.warnings.is_empty() {
             cards.push(Card::new("preload-warnings", "Warnings", Relevance::Primary, s.warnings.iter().map(|w| line(w.to_string(), Tone::Warn)).collect()));
@@ -312,7 +409,7 @@ impl PreloadSession {
             None if self.fe_running() => vec![line("Running the member finite-element model...", Tone::Dim)],
             None => vec![line("Starts a moment after the joint stops changing.", Tone::Dim)],
         };
-        Card::new("preload-fe", "Member FE cross-check", Relevance::Context, items).for_steps(&["Results", "Report"])
+        Card::new("preload-fe", "Member FE cross-check", Relevance::Context, items)
     }
 
     fn drawing_card(&self) -> Card {
@@ -321,7 +418,7 @@ impl PreloadSession {
         } else if self.shows_result() {
             let angle = self.fe_current().and_then(|r| r.as_ref().ok()).and_then(|(r, _)| r.equivalent_angle_deg);
             format!(
-                "The members as the finite-element model solved them under this preload, a quarter cut away, with the shank in the bore. The outline is the double cone at {} that matches the model's stiffness. Click the legend's title for the next stress.",
+                "The members as the finite-element model solved them under this preload, a quarter cut away, with the shank in the bore. The outline is the double cone at {} that matches the model's stiffness. Colour by, above the picture, picks the stress.",
                 angle.map_or_else(|| format!("the joint's {:.1} deg", self.model.cone_half_angle_deg), |a| format!("{a:.1} deg"))
             )
         } else if matches!(self.fe_current(), Some(Err(_))) {
@@ -336,63 +433,26 @@ impl PreloadSession {
         Card::new("preload-drawing", "Drawing", Relevance::Info, items)
     }
 
-    // ------------------------------------------------------------------ tree
-
-    pub(super) fn tree_nodes(&self) -> Vec<TreeNode> {
-        let step = |s: &'static str| act(PreloadAct::Step(s));
-        let mut out = vec![TreeNode::new(1, 0, 'P', format!("Preload: {}", self.name)).on_click(step("Inputs"))];
-        out.push(TreeNode::new(2, 1, '+', "Inputs").folder().selected(self.step == "Inputs").on_click(step("Inputs")));
-        for (k, r) in model::field_rows(&self.model).into_iter().enumerate() {
-            if let FieldRow::Header(h) = r {
-                out.push(TreeNode::new(10 + k as u32, 2, '#', h).on_click(step("Inputs")));
-            }
-        }
-        for (k, m) in self.model.members.iter().enumerate() {
-            out.push(TreeNode::new(100 + k as u32, 2, '=', format!("{} {:.3} in", m.name, m.thickness)).on_click(step("Inputs")));
-        }
-        out.push(TreeNode::new(3, 1, '+', format!("Results ({})", if self.all_pass() { "pass" } else { "review" })).folder().tone(ok_tone(self.all_pass())).selected(self.step == "Results").on_click(step("Results")));
-        if let Ok(s) = &self.model.output {
-            for (k, (name, m)) in margins(s).into_iter().enumerate() {
-                let ok = m >= 0.0;
-                out.push(TreeNode::new(200 + k as u32, 2, if ok { '^' } else { '!' }, format!("{name} MS {}", fmt_margin(m))).tone(ok_tone(ok)).on_click(step("Results")));
-            }
-        }
-        out.push(TreeNode::new(4, 1, 'R', "Report").selected(self.step == "Report").on_click(step("Report")));
-        out
-    }
-
-    // ------------------------------------------------------------------ ribbon and menus
-
-    pub(super) fn ribbon_tabs(&self) -> Vec<RibbonTab> {
-        let never = |what: &str| Err(format!("nothing to {what}"));
-        let edit = vec![
-            entry("Undo", "Ctrl/Cmd+Z", PreloadAct::Undo).when(if self.undo.is_empty() { never("undo") } else { Ok(()) }),
-            entry("Redo", "Ctrl/Cmd+Shift+Z", PreloadAct::Redo).when(if self.redo.is_empty() { never("redo") } else { Ok(()) }),
-            entry("Save", "Ctrl/Cmd+S", PreloadAct::Save),
-        ];
-        let n = self.model.members.len();
-        let joint = vec![
-            entry("Bolt", "", PreloadAct::Row(FieldRow::OpenBoltPicker)),
-            entry("Joint template", "", PreloadAct::Row(FieldRow::OpenTemplatePicker)),
-            entry("Add member", "", PreloadAct::Row(FieldRow::ToggleAddMember)).when(if n < MAX_MEMBERS { Ok(()) } else { Err(format!("at most {MAX_MEMBERS} members")) }),
-            entry("Remove member", "", PreloadAct::Row(FieldRow::ToggleRemoveMember)).when(if n > model::MIN_MEMBERS { Ok(()) } else { Err("one member must remain".into()) }),
-        ];
-        let analysis = vec![entry("Analysis mode", "", PreloadAct::Row(FieldRow::ToggleMode)), entry("Member stiffness", "", PreloadAct::Row(FieldRow::ToggleMemberStiffness))];
-        vec![
-            RibbonTab::new("Inputs").group("Joint", joint).group("Analysis", analysis).group("Edit", edit),
-            RibbonTab::new("Results").group("Results", vec![entry("Export report", "", PreloadAct::Export)]),
-            RibbonTab::new("Report").group("Report", vec![entry("Export report", "", PreloadAct::Export), entry("Save", "Ctrl/Cmd+S", PreloadAct::Save)]),
-        ]
-    }
+    // ------------------------------------------------------------------ menus
 
     pub(super) fn menu_bar(&self) -> Vec<Menu> {
-        let tabs = self.ribbon_tabs();
-        let all = |tab: &str| tabs.iter().find(|t| t.title == tab).map(|t| t.groups.iter().flat_map(|g| g.buttons.clone()).collect::<Vec<_>>()).unwrap_or_default();
-        let pick = |tab: &str, labels: &[&str]| all(tab).into_iter().filter(|e| labels.contains(&e.label.as_str())).map(Item::Entry).collect::<Vec<_>>();
+        let items = |list: Vec<Entry>| list.into_iter().map(Item::Entry).collect();
+        let on_disk = if self.path.exists() { Ok(()) } else { Err("the case is not saved yet".to_string()) };
+        let file = vec![entry("Save", "Ctrl/Cmd+S", PreloadAct::Save), entry("Export report", "", PreloadAct::Export), entry("Reload from file", "", PreloadAct::Reload).when(on_disk)];
+        let n = self.model.members.len();
+        let row = |label: &str, r: FieldRow| entry(label, "", PreloadAct::Row(r));
+        let tools = vec![
+            row("Bolt", FieldRow::OpenBoltPicker),
+            row("Joint template", FieldRow::OpenTemplatePicker),
+            row("Add member", FieldRow::ToggleAddMember).when(if n < MAX_MEMBERS { Ok(()) } else { Err(format!("at most {MAX_MEMBERS} members")) }),
+            row("Remove member", FieldRow::ToggleRemoveMember).when(if n > model::MIN_MEMBERS { Ok(()) } else { Err("one member must remain".into()) }),
+            row("Analysis mode", FieldRow::ToggleMode),
+            row("Member stiffness", FieldRow::ToggleMemberStiffness),
+        ];
         vec![
-            Menu { title: "File".into(), items: pick("Report", &["Save", "Export report"]) },
-            Menu { title: "Edit".into(), items: pick("Inputs", &["Undo", "Redo"]) },
-            Menu { title: "Tools".into(), items: pick("Inputs", &["Bolt", "Joint template", "Add member", "Remove member", "Analysis mode", "Member stiffness"]) },
+            Menu { title: "File".into(), items: items(file) },
+            Menu { title: "Edit".into(), items: items(self.history_entries().into()) },
+            Menu { title: "Tools".into(), items: items(tools) },
         ]
     }
 }

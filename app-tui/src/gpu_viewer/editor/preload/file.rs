@@ -53,19 +53,6 @@ pub const NUMBERS: [(NumberTarget, &str); 42] = [
     (NumberTarget::ThreadEngagementLength, "thread engagement length"),
     (NumberTarget::ThreadShearStrength, "thread shear strength"),
 ];
-/// A new number input must be added to `NUMBERS` (or, a member's, to `FileMember`) before this compiles again.
-#[allow(dead_code)]
-fn every_number_target_is_listed(t: NumberTarget) {
-    use NumberTarget::*;
-    match t {
-        AppliedTorque | TargetPreload | TurnsAfterSnug | SnugPreload | MuThread | MuBearing | PrevailingTorque | BearingInnerRadius | BearingOuterRadius | HeadBearingInnerRadius | HeadBearingOuterRadius | ConeHalfAngleDeg | ThreadMajorDia | ThreadPitchDia
-        | ThreadRootDia | ThreadPitch | ThreadStarts | ThreadAngleDeg | FastenerE | FastenerNu | ShankLength | ShankDiameter | ExternalAxialLoad | AppliedShearLoad | FrictionInterfaceMu | ProofLoad | YieldStrength | UltimateStrength | MuThreadTolPct
-        | MuBearingTolPct | PitchDiameterTol | BearingRadiusTol | TorqueTolPct | MonteCarloSamples | MonteCarloSeed | EngagedThreads | NutModulus | NutPoissonRatio | NutOuterDiameter | EmbedmentSettlement | ThreadEngagementLength
-        | ThreadShearStrength => {}
-        MemberThickness(_) | MemberModulus(_) | MemberPoissonRatio(_) | MemberHoleDiameter(_) | MemberOuterDiameter(_) => {}
-    }
-}
-
 /// One clamped member, head side first.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileMember {
@@ -148,10 +135,17 @@ impl PreloadFile {
         }
     }
 
-    /// Put the file's inputs into `m` and solve once. Returns what could not be applied (an unknown label, a member
+    /// Put the file's inputs into `m` and solve once. Returns what could not be applied (an unknown name or label, a member
     /// stack that is empty or longer than `MAX_MEMBERS`); everything else is applied.
     pub fn apply(&self, m: &mut PreloadModel) -> Vec<String> {
         let mut skipped = Vec::new();
+        for key in self.numbers.keys().filter(|k| !NUMBERS.iter().any(|(_, n)| n == k)) {
+            skipped.push(format!("{key}: not a preload input"));
+        }
+        let known: Vec<&str> = switches(m).into_iter().map(|(k, _)| k).collect();
+        for key in self.switches.keys().filter(|k| !known.contains(&k.as_str())) {
+            skipped.push(format!("{key}: not a preload switch"));
+        }
         for (t, key) in NUMBERS {
             if let Some(v) = self.numbers.get(key) {
                 if !m.set_number(t, *v) {
@@ -221,5 +215,67 @@ impl PreloadFile {
             return Err(format!("written by a newer version (format {}, this build reads {FORMAT_VERSION})", f.version));
         }
         Ok(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::toolboxes::preload_analysis::model::{field_rows, FieldRow};
+
+    /// A number input the form offers but `NUMBERS` lacks would be lost on save: walk the form in every mode with every
+    /// section open (member inputs are saved by `FileMember`).
+    #[test]
+    fn every_number_the_form_offers_is_saved() {
+        use NumberTarget::*;
+        let mut m = PreloadModel::default();
+        for (_, flag) in switches(&mut m) {
+            *flag = true;
+        }
+        let mut seen: Vec<NumberTarget> = Vec::new();
+        // The head bearing radii show only when the bolt head is turned.
+        m.tightening_from = cycle_tightening_from(m.tightening_from);
+        for mode in [Mode::TorqueControlled, Mode::PreloadControlled, Mode::RotationControlled] {
+            m.mode = mode;
+            for row in field_rows(&m) {
+                let FieldRow::Number(t) = row else { continue };
+                if matches!(t, MemberThickness(_) | MemberModulus(_) | MemberPoissonRatio(_) | MemberHoleDiameter(_) | MemberOuterDiameter(_)) {
+                    continue;
+                }
+                assert!(NUMBERS.iter().any(|(n, _)| *n == t), "{} is not saved", t.label());
+                if !seen.contains(&t) {
+                    seen.push(t);
+                }
+            }
+        }
+        assert_eq!(seen.len(), NUMBERS.len(), "a saved number the form never offers");
+        let keys: std::collections::BTreeSet<&str> = NUMBERS.iter().map(|(_, k)| *k).collect();
+        assert_eq!(keys.len(), NUMBERS.len(), "two inputs share a file key");
+    }
+
+    /// A hand-written file with a few values changes those alone and names what it does not know.
+    #[test]
+    fn a_sparse_file_keeps_the_other_inputs_and_names_what_it_does_not_know() {
+        let mut edited = PreloadModel::default();
+        edited.commit_number(NumberTarget::ShankLength, 1.25);
+        edited.commit_number(NumberTarget::MuBearing, 0.2);
+        let file = PreloadFile::from_json(r#"{"version":1,"name":"x","numbers":{"applied torque":60.0,"aplied torque":1.0},"switches":{"slip check":true,"slip":false}}"#).unwrap();
+        let skipped = file.apply(&mut edited);
+        assert_eq!(skipped, ["aplied torque: not a preload input", "slip: not a preload switch"]);
+        assert_eq!(edited.number_value(NumberTarget::AppliedTorque), 60.0);
+        assert_eq!(edited.number_value(NumberTarget::ShankLength), 1.25);
+        assert_eq!(edited.number_value(NumberTarget::MuBearing), 0.2);
+        assert!(edited.slip_enabled);
+        assert_eq!(edited.members.len(), PreloadModel::default().members.len());
+    }
+
+    /// The form refuses a zero thickness; a file can carry one, and the solver then says why it will not solve.
+    #[test]
+    fn a_file_with_a_zero_thickness_member_loads_and_does_not_solve() {
+        let mut saved = PreloadFile::capture(&PreloadModel::default(), "x");
+        saved.members[0].thickness = 0.0;
+        let mut m = PreloadModel::default();
+        assert!(PreloadFile::from_json(&saved.to_json()).unwrap().apply(&mut m).is_empty());
+        assert!(m.output.as_ref().is_err_and(|e| e.to_string() == "every member needs a thickness above zero"));
     }
 }

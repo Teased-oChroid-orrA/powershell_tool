@@ -40,7 +40,7 @@ impl ThreadGeometry {
         if self.d <= 0.0 || self.d2 <= 0.0 || self.d3 <= 0.0 {
             return Err(ThreadGeometryError::NonPositiveDiameter);
         }
-        if self.pitch <= 0.0 {
+        if !self.pitch.is_finite() || self.pitch <= 0.0 {
             return Err(ThreadGeometryError::NonPositivePitch);
         }
         if self.starts == 0 {

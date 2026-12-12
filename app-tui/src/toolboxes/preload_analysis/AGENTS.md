@@ -45,7 +45,7 @@ Crate-internal. `model.rs`: `PreloadModel`, `Mode`, `FieldRow`, `NumberTarget`, 
 ## Patterns
 ### Adding an editable field
 1. Add a `NumberTarget` variant (or a cycling/toggle `FieldRow`) in `model.rs`.
-2. Add its `FieldRow` to `field_rows`, plus a `row_label` and `field_hint` arm (the hint feeds the bottom Hint panel).
+2. Add its `FieldRow` to `field_rows`, plus a `row_label` and `field_hint` arm (the hint is the row's tooltip and the line under a row being typed).
 3. Read/write it in the model's value getter/setter and feed it into the solver input.
 4. Give it display text in `report::display_value`; the window's cards draw from `field_rows`.
 5. Advanced analyses (uncertainty, thread load distribution, embedment, thread shear) are `Option`-gated in the solver; mirror that as an opt-in section here.
