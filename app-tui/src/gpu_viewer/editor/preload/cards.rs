@@ -94,17 +94,6 @@ impl PreloadSession {
         cards
     }
 
-    /// The window's text for an input row: the model's, with its key hints worded for a click.
-    fn row_value(&self, row: FieldRow) -> String {
-        let n = self.model.members.len();
-        match row {
-            FieldRow::OpenTemplatePicker => format!("{n} member{}", if n == 1 { "" } else { "s" }),
-            FieldRow::ToggleAddMember => format!("Add ({n}/{MAX_MEMBERS})"),
-            FieldRow::ToggleRemoveMember => "Remove".into(),
-            FieldRow::AdvancedSection => if self.model.advanced_open { "Hide" } else { "Show" }.into(),
-            r => display_value(&self.model, r),
-        }
-    }
 
     /// One card per section of the input rows (`field_rows`), in the form's own order; the Advanced row starts its
     /// own card and its sections follow it.
@@ -120,7 +109,7 @@ impl PreloadSession {
                 _ => {}
             }
             let editing = self.prompt.as_ref().filter(|p| p.row == row);
-            let text = editing.map_or_else(|| self.row_value(row), |p| format!("{}_", p.text));
+            let text = editing.map_or_else(|| display_value(&self.model, row), |p| format!("{}_", p.text));
             // The window draws a Warn value as an edit box: only the row being typed is one.
             let tone = if editing.is_some() { Tone::Warn } else { Tone::Normal };
             let mut items = vec![DockItem::field(row_label(row), text, tone, Some(act(PreloadAct::Row(row))), editing.is_some())];
