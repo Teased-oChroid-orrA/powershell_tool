@@ -260,3 +260,19 @@ fn member_poisson_ratio_edits_save_and_old_cases_keep_the_default() {
     assert!(PreloadFile::from_json(&old.to_string()).unwrap().apply(&mut restored).is_empty());
     assert_eq!(restored.members[0].nu, 0.3);
 }
+
+/// The same seed draws the same joints, so a session's random sequence is one sequence and undo walks back along it.
+#[test]
+fn a_random_sequence_repeats_from_the_same_seed() {
+    let draw = |tag: &str| {
+        let mut s = session(tag);
+        s.random_base = 7;
+        [0; 3].map(|_| {
+            act(&mut s, PreloadAct::RandomJoint);
+            PreloadFile::capture(s.model(), "")
+        })
+    };
+    let first = draw("seed-a");
+    assert_eq!(first, draw("seed-b"));
+    assert_ne!(first[0], first[1]);
+}
