@@ -40,6 +40,8 @@ jobs:
           $null = $p.Handle  # keeps ExitCode readable after exit
           if (-not $p.WaitForExit(400000)) { $p.Kill(); Write-Error 'the Bushing self test did not finish' }
           if (Test-Path $report) { Get-Content $report; Add-Content $env:GITHUB_STEP_SUMMARY ("### Bushing window`n``````n" + ((Get-Content $report) -join "`n") + "`n``````") }
+          # A panic is written to the program's debug log, not to the step output.
+          if ($p.ExitCode -ne 0 -and (Test-Path toolbench-debug.log)) { Copy-Item toolbench-debug.log evidence; Get-Content toolbench-debug.log | Select-Object -Last 80 }
           if ($p.ExitCode -ne 0) { throw "the Bushing self test failed with exit code $($p.ExitCode)" }
           if (-not (Select-String -Path $report -Pattern '^SELFTEST PASSED$' -Quiet)) { throw 'the Bushing self test did not pass' }
       - uses: actions/upload-artifact@v7

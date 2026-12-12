@@ -2,8 +2,8 @@
 //! (the same model, form rows, solve, bolt catalog, joint templates and report), with the clamped joint drawn to scale
 //! as the finite-element model of its members sees it.
 //!
-//! Inputs live in the inspector (a click types a number, flips a switch or opens the bolt or template picker), the
-//! results follow every edit in their own cards, the ribbon has the steps Inputs, Results and Report. Nothing here
+//! The page (`preload_host`) shows the inputs (a click types a number, flips a switch or opens the bolt or template
+//! picker), the joint in 3D or as a dimensioned section over its curves, and the results, which follow every edit. Nothing here
 //! computes a preload or a stress: `fastened-joint-solver` does through `PreloadModel`, and the member stack is solved
 //! on the general kernel (`fe_check::run_with_field`, on a worker a moment after the joint stops changing). That one
 //! solve gives the member-compliance cross-check, the FE-equivalent cone angle the solver can use, and the stress the
@@ -12,6 +12,7 @@ mod cards;
 pub mod drawing;
 pub mod file;
 mod picker;
+mod section;
 
 use super::{
     authoring::{Authoring, Card},
@@ -23,12 +24,12 @@ use crate::gpu_viewer::{
     bench::Bench,
     controller::StandardView,
     menu::{Item, Menu},
-    ui::{DockItem, RibbonTab, TreeNode, ValueCard},
+    ui::{DockItem, RibbonTab, TreeNode, ValueCard, Workbench},
     Scene,
 };
 use crate::toolboxes::preload_analysis::{
     fe_check::{self, FeInput, FeResult},
-    model::{self, FieldRow, PreloadModel},
+    model::{self, Curves, FieldRow, PreloadModel},
     report,
 };
 use fea_problem::joint::MemberField;
@@ -41,8 +42,8 @@ use std::time::{Duration, Instant};
 pub enum PreloadAct {
     /// An input row: type the number, flip the switch, or open a picker.
     Row(FieldRow),
-    /// Bring the tools of a step (the tree).
-    Step(&'static str),
+    /// Show the 3D joint or the section.
+    ShowView(View),
     /// Entry `entry` of catalog section `section` (`model::BOLT_SECTIONS`).
     PickBolt(usize, usize),
     /// The `i`th preset of `joint_templates::presets`.
@@ -54,6 +55,15 @@ pub enum PreloadAct {
     Redo,
     Save,
     Export,
+    /// Read the case file again (after another program changed it).
+    Reload,
+}
+
+/// The picture in the middle pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    Model,
+    Section,
 }
 
 struct Prompt {
@@ -93,7 +103,9 @@ pub struct PreloadSession {
     random_base: u64,
     randoms: u64,
     status: String,
-    step: &'static str,
+    view: View,
+    /// The joint's curves, recomputed when the joint changes (the panes are rebuilt every tick).
+    curves: Option<Curves>,
     saved_revision: Option<String>,
     /// The picture is rebuilt only after an edit or a new FE answer.
     drawn: bool,
@@ -122,10 +134,12 @@ impl PreloadSession {
             random_base: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64),
             randoms: 0,
             status,
-            step: "Inputs",
+            view: View::Model,
+            curves: None,
             drawn: false,
             translucent_from: None,
         };
+        s.curves = s.model.curves();
         // The first solve of the members starts at once.
         s.start_fe();
         s
@@ -202,6 +216,7 @@ impl PreloadSession {
         self.drawn = false;
         // An answer already in hand for the new joint (an undo back to it) applies at once.
         self.sync_fe_angle();
+        self.curves = self.model.curves();
     }
     fn set_from(&mut self, file: &PreloadFile) {
         let skipped = file.apply(&mut self.model);
@@ -226,7 +241,7 @@ impl PreloadSession {
     }
     fn save(&mut self) {
         if crate::persistence::revision(&self.path) != self.saved_revision {
-            self.status = "Save conflict: file changed externally; reopen before saving.".into();
+            self.status = "Save conflict: file changed externally; use File > Reload from file before saving.".into();
             return;
         }
         match crate::persistence::write(&self.path, self.snapshot().to_json()) {
@@ -245,6 +260,24 @@ impl PreloadSession {
         match crate::persistence::write(&target, report::build_report_text(&self.model, fe.as_ref())) {
             Ok(()) => self.status = format!("Report written to {}.", target.display()),
             Err(e) => self.status = format!("Could not write {}: {e}", target.display()),
+        }
+    }
+
+    /// Take the case file's values, as one undo step; the session then matches the file again.
+    fn reload(&mut self) {
+        let read = std::fs::read_to_string(&self.path).map_err(|e| e.to_string()).and_then(|t| PreloadFile::from_json(&t));
+        match read {
+            Ok(file) => {
+                let revision = crate::persistence::revision(&self.path);
+                self.checkpoint();
+                self.set_from(&file);
+                self.dirty = false;
+                self.saved_revision = revision;
+                if self.status.is_empty() {
+                    self.status = format!("Reloaded {}.", self.path.display());
+                }
+            }
+            Err(e) => self.status = format!("Could not reload {}: {e}", self.path.display()),
         }
     }
 
@@ -313,7 +346,7 @@ impl PreloadSession {
         self.status.clear();
         match a {
             PreloadAct::Row(r) => self.activate_row(r),
-            PreloadAct::Step(s) => self.step = s,
+            PreloadAct::ShowView(v) => self.view = v,
             PreloadAct::PickBolt(section, entry) => self.pick_bolt(section, entry),
             PreloadAct::ApplyTemplate(i) => self.apply_preset(i),
             PreloadAct::RandomJoint => self.random_joint(),
@@ -322,6 +355,7 @@ impl PreloadSession {
             PreloadAct::Redo => self.redo(),
             PreloadAct::Save => self.save(),
             PreloadAct::Export => self.export(),
+            PreloadAct::Reload => self.reload(),
         }
     }
 }
@@ -417,7 +451,10 @@ impl Authoring for PreloadSession {
                 changed = true;
             }
         }
-        changed |= self.sync_fe_angle();
+        if self.sync_fe_angle() {
+            self.curves = self.model.curves();
+            changed = true;
+        }
         self.start_fe();
         if changed {
             self.drawn = false;
@@ -475,30 +512,26 @@ impl Authoring for PreloadSession {
     fn dirty(&self) -> bool {
         self.dirty
     }
-    fn focus_step(&self) -> Option<&'static str> {
-        Some(self.step)
-    }
     fn tree(&self) -> Vec<TreeNode> {
-        self.tree_nodes()
+        Vec::new()
     }
     fn properties(&self) -> Vec<DockItem> {
-        super::authoring::flatten(self.inspector())
+        Vec::new()
     }
     fn inspector(&self) -> Vec<Card> {
-        self.inspector_cards()
+        Vec::new()
     }
     fn ribbon(&self) -> Vec<RibbonTab> {
-        self.ribbon_tabs()
+        Vec::new()
     }
-    fn step_state(&self, tab: &str) -> Option<super::authoring::StepState> {
-        use super::authoring::StepState::{Done, Todo};
-        Some(match tab {
-            "Inputs" if self.model.output.is_ok() => Done,
-            "Results" if self.all_pass() => Done,
-            "Report" if !self.dirty && self.path.exists() => Done,
-            "Inputs" | "Results" | "Report" => Todo,
-            _ => return None,
-        })
+    fn workbench(&self) -> Option<Workbench> {
+        Some(self.workbench_data())
+    }
+    fn has_workbench(&self) -> bool {
+        true
+    }
+    fn field_hints(&self) -> Vec<(String, String)> {
+        self.row_hints()
     }
     fn menus(&self) -> Vec<Menu> {
         self.menu_bar()

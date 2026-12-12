@@ -27,6 +27,8 @@ use app_tui::toolboxes::search::{exec as search_exec, persistence};
 use app_tui::widgets::shell;
 
 fn main() -> io::Result<()> {
+    // Before anything else so a panic during startup, or in a native window, is recorded.
+    app_tui::debug_log::init();
     let first_arg = std::env::args().nth(1);
     if first_arg.as_deref() == Some("--gpu-viewer") {
         app_tui::console::release_own_console();
@@ -43,8 +45,6 @@ fn main() -> io::Result<()> {
         let path = std::env::args_os().nth(2).map_or_else(|| std::path::PathBuf::from(kind.default_file()), std::path::PathBuf::from);
         return app_tui::gpu_viewer::run_native_editor(kind, &path).map_err(io::Error::other);
     }
-    // Before anything else so a panic during startup is recorded too.
-    app_tui::debug_log::init();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

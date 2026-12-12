@@ -73,12 +73,15 @@ impl Picture {
     }
 }
 
+/// A revolved surface still to draw: its profile and the values along it.
+type Shell = (Vec<(f64, f64)>, Vec<Values>);
+
 /// The picture of `m` (drawn in inches; coloured in psi when `solved`, else by part), with the index in its triangles
 /// where the members' revolved surfaces begin (drawn translucent), or why there is none.
 pub fn scene(m: &PreloadModel, name: &str, solved: Option<Solved>) -> Result<(Scene, u32), String> {
     let solution = m.output.as_ref().map_err(|e| format!("the inputs make no joint ({e:?})"))?;
     let total: f64 = m.members.iter().map(|l| l.thickness).sum();
-    if !(total > 0.0) || m.members.iter().any(|l| !(l.thickness > 0.0 && l.hole_diameter >= 0.0)) {
+    if total <= 0.0 || m.members.iter().any(|l| l.thickness <= 0.0 || l.hole_diameter < 0.0) {
         return Err("a member has no thickness".into());
     }
     let angle = solved.as_ref().and_then(|s| s.fe.equivalent_angle_deg).unwrap_or(m.cone_half_angle_deg);
@@ -86,7 +89,7 @@ pub fn scene(m: &PreloadModel, name: &str, solved: Option<Solved>) -> Result<(Sc
     let rc = m.bearing_outer_radius;
     let mut pic = Picture { mesh: Mesh::default(), columns: Default::default() };
     // The members' revolved surfaces, drawn after everything solid.
-    let mut shells: Vec<(Vec<(f64, f64)>, Vec<Values>)> = Vec::new();
+    let mut shells: Vec<Shell> = Vec::new();
     // FE coordinates: y = 0 at the head face, down the stack; drawn height z = total - y (the head on top).
     let mut y0 = 0.0;
     for member in &m.members {
