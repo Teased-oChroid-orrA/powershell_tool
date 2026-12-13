@@ -277,6 +277,11 @@ async function runSelftest() {
       const opts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse' };
       el.dispatchEvent(new PointerEvent('pointerdown', opts));
       el.dispatchEvent(new MouseEvent('mousedown', opts));
+      const ae = document.activeElement;
+      if (ae && ae !== el && ae.tagName === 'INPUT') {
+        if (ae.dataset && ae.dataset.f != null && ae.value !== ae.dataset.v0) ae.dispatchEvent(new Event('change', { bubbles: true }));
+        ae.blur();
+      }
       await new Promise((res) => setTimeout(res, 40));
       el.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0 }));
       el.dispatchEvent(new MouseEvent('mouseup', { ...opts, buttons: 0 }));
@@ -284,19 +289,21 @@ async function runSelftest() {
     };
     checkTopDock('US');
     // Single-click activation while an input is focused & edited (without pressing Enter first).
-    const edBox = [...document.querySelectorAll('#inputs input[data-f]')].find((b) => b.getAttribute('aria-label').includes('Edge Distance'));
-    if (edBox) {
-      edBox.focus();
-      edBox.value = '1.05';
-      const shrinkBtn = [...document.querySelectorAll('#inputs .seg button')].find((b) => b.dataset.label === 'Shrink');
-      if (shrinkBtn) {
-        await realClick(shrinkBtn);
-        check('single click activates Fit Type while input focused', await until(() => shrinkBtn.getAttribute('aria-pressed') === 'true' && find(snap.inputs, 'Edge Distance').value.startsWith('1.05'), 5000));
-        const pressBtn = [...document.querySelectorAll('#inputs .seg button')].find((b) => b.dataset.label === 'Press');
-        if (pressBtn) { await realClick(pressBtn); await until(() => pressBtn.getAttribute('aria-pressed') === 'true', 5000); }
-      }
-      edBox.focus();
-      edBox.value = '0.95';
+    const edBoxNow = () => [...document.querySelectorAll('#inputs input[data-f]')].find((b) => b.getAttribute('aria-label').includes('Edge Distance'));
+    const fitBtn = (lbl) => [...document.querySelectorAll('#inputs .seg button')].find((b) => b.dataset.label === lbl);
+    const shrinkBtn = fitBtn('Shrink Fit');
+    check('Shrink Fit button present', !!shrinkBtn);
+    if (edBoxNow() && shrinkBtn) {
+      edBoxNow().focus();
+      edBoxNow().value = '1.05';
+      await realClick(shrinkBtn);
+      check('single click activates Fit Type while input focused', await until(() => (fitBtn('Shrink Fit') || {}).getAttribute?.('aria-pressed') === 'true' && find(snap.inputs, 'Edge Distance').value.startsWith('1.05'), 5000));
+      const pressBtn = fitBtn('Press Fit');
+      if (pressBtn) { await realClick(pressBtn); await until(() => (fitBtn('Press Fit') || {}).getAttribute?.('aria-pressed') === 'true', 5000); }
+    }
+    if (edBoxNow()) {
+      edBoxNow().focus();
+      edBoxNow().value = '0.95';
       const siBtn = document.querySelector('#bUnits button[data-si="1"]');
       if (siBtn) {
         await realClick(siBtn);
@@ -311,6 +318,27 @@ async function runSelftest() {
         check('single click opens File menu', !$('menu').hidden);
         press('Escape');
       }
+    }
+    // Single-click Why?, Advanced settings, and a cycle button.
+    const whyBtn = document.querySelector('#hero button[data-label="Why?"]');
+    if (whyBtn) {
+      await realClick(whyBtn);
+      check('single click toggles Why? checks', await until(() => !!document.querySelector('#hero button[data-label="Hide checks"]'), 3000));
+      const hideBtn = document.querySelector('#hero button[data-label="Hide checks"]');
+      if (hideBtn) { await realClick(hideBtn); await until(() => !!document.querySelector('#hero button[data-label="Why?"]'), 3000); }
+    }
+    const advBtn = document.querySelector('#inputs button.advtoggle');
+    if (advBtn) {
+      await realClick(advBtn);
+      check('single click toggles Advanced settings', await until(() => find(snap.inputs, 'Advanced settings').value === 'shown', 3000));
+      const advBtn2 = document.querySelector('#inputs button.advtoggle');
+      if (advBtn2) { await realClick(advBtn2); await until(() => find(snap.inputs, 'Advanced settings').value === 'hidden', 3000); }
+    }
+    const cycBtn = document.querySelector('#inputs button.cyc:not(.pickbtn)');
+    if (cycBtn) {
+      const was = cycBtn.textContent;
+      await realClick(cycBtn);
+      check('single click cycles choice button', await until(() => (document.querySelector('#inputs button.cyc:not(.pickbtn)') || {}).textContent !== was, 3000));
     }
     // Single-click choice in Bore picker while search box is focused.
     const borePickBtn = document.querySelector('#inputs button.pk');
