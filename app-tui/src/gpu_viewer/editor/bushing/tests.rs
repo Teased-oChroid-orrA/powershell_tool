@@ -81,11 +81,11 @@ fn it_opens_on_three_panes_with_governing_margin_first_and_no_tree_ribbon_or_ins
     assert_eq!(w.sketches.len(), 2, "the axial section and the cross-section");
     assert_eq!(w.show, WorkbenchView::Split);
     assert!(w.dialog.is_none());
-    assert_eq!(w.actions.last().unwrap().label, "Send joint to FEM...", "the main action is last");
+    assert_eq!(w.actions.last().unwrap().label, "Send to FEA Workbench", "the main action is last");
     // Nothing is meshed while the inputs are only shown.
     assert!(!s.fea().meshing() && s.fea().preview_summary().is_err());
     let titles: Vec<_> = s.menus().into_iter().map(|m| m.title).collect();
-    assert_eq!(titles, ["File", "Edit", "View", "Tools"]);
+    assert_eq!(titles, ["File", "View", "Tools"]);
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn the_material_picker_lists_matches_and_choosing_changes_the_solver() {
     s.card_field(0, "7075".into());
     let c = s.value_card().unwrap();
     let rows: Vec<_> = c.rows.iter().filter_map(|r| if let CardRow::Choice { label, action, current, .. } = r { Some((label.clone(), *action, *current)) } else { None }).filter(|(l, _, _)| l != "Manage library").collect();
-    assert!(!rows.is_empty() && rows.len() <= 12 && rows.iter().all(|(l, _, _)| l.contains("7075")), "{rows:?}");
+    assert!(!rows.is_empty() && rows.len() <= 60 && rows.iter().all(|(l, _, _)| l.contains("7075")), "{rows:?}");
     let (_, action, _) = rows.iter().find(|(_, _, cur)| !cur).cloned().unwrap_or_else(|| rows[0].clone());
     let UiAction::Editor(a) = action else { panic!() };
     s.act(a);
@@ -374,8 +374,7 @@ fn the_send_dialog_shows_what_goes_and_closes_on_escape() {
     assert!(!d.options.iter().find(|o| o.label.starts_with("Plane stress")).unwrap().on);
     act(&mut s, BushingAct::SendSolid(false));
     let d = s.workbench().unwrap().dialog.expect("still open");
-    let linked = opt("Keep linked");
-    assert!(linked.on && !linked.enabled, "the link is how the FEA Send finds the case");
+    assert!(d.note.contains("Keep linked"), "the link note explains how FEA Send finds the case");
     assert!(d.confirm.enabled);
     // The dialog is modal: keys go to it, and Esc closes it.
     assert_eq!(s.key(Key::Char('z'), Mods { command: true, ..Mods::default() }), KeyResult::Handled);
@@ -423,7 +422,7 @@ fn inputs_that_describe_no_bushing_in_a_housing_block_send_and_quick_fe_and_say_
     edit(&mut s, NumberTarget::EdgeDist, "0.2");
     assert!(s.fe_note.is_some());
     assert!(s.status().contains("Nothing to draw yet") && s.status().contains("edge distance"), "{}", s.status());
-    let send = s.workbench().unwrap().actions.into_iter().find(|e| e.label == "Send joint to FEM...").unwrap();
+    let send = s.workbench().unwrap().actions.into_iter().find(|e| e.label == "Send to FEA Workbench").unwrap();
     assert!(!send.enabled && send.reason.as_deref().is_some_and(|r| r.contains("edge distance")));
     act(&mut s, BushingAct::SendDialog);
     assert!(s.workbench().unwrap().dialog.is_none(), "no dialog without an FE model");
@@ -477,11 +476,11 @@ fn a_saved_case_reopens_with_the_same_inputs_and_the_report_is_written_beside_it
 #[test]
 fn the_menus_say_why_something_is_unavailable() {
     let mut s = session();
-    let undo = |s: &BushingSession| s.menus()[1].items.iter().find_map(|i| if let Item::Entry(e) = i { (e.label == "Undo").then(|| e.clone()) } else { None }).unwrap();
+    let undo = |s: &BushingSession| s.workbench().unwrap().actions.into_iter().find(|e| e.label == "Undo").unwrap();
     assert!(!undo(&s).enabled && undo(&s).reason.as_deref() == Some("nothing to undo"));
     edit(&mut s, NumberTarget::HousingWidth, "2.0");
     assert!(undo(&s).enabled, "there is something to undo after the edit");
-    let tools = labels(s.menus()[3].items.clone());
+    let tools = labels(s.menus()[2].items.clone());
     assert!(tools.contains(&"Quick FE check".to_string()) && tools.contains(&"Edge check".to_string()));
     let view = labels(s.context_menu());
     assert!(view.contains(&"Reset view".to_string()) && view.contains(&"Parts".to_string()));

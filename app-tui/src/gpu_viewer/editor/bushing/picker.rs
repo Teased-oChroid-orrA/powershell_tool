@@ -10,14 +10,13 @@ use crate::gpu_viewer::{
 };
 use crate::toolboxes::bushing::{
     bushing_id_picker::BushingIdPickerState,
-    model::NumberTarget,
     reamer_persistence, bushing_id_persistence,
     reamer_picker::ReamerPickerState,
 };
 use bushing_solver::friction::FRICTION_TYPICALS;
 
 /// Entries a picker lists at once; the search narrows the rest.
-const SHOWN: usize = 12;
+const SHOWN: usize = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -144,7 +143,7 @@ impl BushingSession {
         if p.kind != Kind::Friction {
             rows.push(CardRow::Choice { label: "Manage library".into(), detail: "add, edit, import and export saved entries".into(), action: act(BushingAct::ManageLibrary), current: false });
         }
-        Some(ValueCard { title: title.into(), width: 400.0, tag: tag.into(), rows, apply_label: "Close".into(), apply: act(BushingAct::ClosePicker), cancel: act(BushingAct::ClosePicker) })
+        Some(ValueCard { title: title.into(), width: 400.0, tag: tag.into(), rows, apply_label: String::new(), apply: act(BushingAct::ClosePicker), cancel: act(BushingAct::ClosePicker) })
     }
 
     pub(super) fn picker_field(&mut self, index: usize, text: String) {

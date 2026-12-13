@@ -76,7 +76,7 @@ pub(super) fn grouped(v: f64, decimals: usize) -> String {
 }
 
 /// The units of every input and result (the solver is US customary only).
-pub(super) const UNITS_CHIP: &str = "in \u{b7} lbf \u{b7} ksi \u{b7} \u{b0}F";
+pub(super) const UNITS_CHIP: &str = "in \u{b7} lbf \u{b7} psi \u{b7} \u{b0}F";
 
 impl BushingSession {
     // ------------------------------------------------------------------ the three panes
@@ -95,9 +95,9 @@ impl BushingSession {
             actions: vec![
                 entry("Undo", "Ctrl/Cmd+Z", BushingAct::Undo).when(self.undo_availability()),
                 entry("Redo", "Ctrl/Cmd+Shift+Z", BushingAct::Redo).when(self.redo_availability()),
-                entry("Save", "Ctrl/Cmd+S", BushingAct::Save),
+                entry("Save", "Ctrl/Cmd+S", BushingAct::Save).primary(self.dirty),
                 entry("Export report", "", BushingAct::Export),
-                entry("Send joint to FEM...", "", BushingAct::SendDialog).when(self.send_availability()),
+                entry("Send to FEA Workbench", "", BushingAct::SendDialog).when(self.send_availability()),
             ],
             inputs: self.input_cards(),
             inputs_note: "US customary inputs only. ! marks an input a failing check points at.".into(),
@@ -157,6 +157,10 @@ impl BushingSession {
                     DockItem::field(label, value, if editing.is_some() { Tone::Warn } else { Tone::Normal }, Some(act(BushingAct::Row(row))), editing.is_some())
                 }
             };
+            if matches!(row, FieldRow::AdvancedSection) {
+                sections.push(("Advanced".to_string(), vec![item]));
+                continue;
+            }
             match sections.last_mut() {
                 Some(s) => s.1.push(item),
                 None => sections.push((String::new(), vec![item])),
@@ -230,7 +234,7 @@ impl BushingSession {
         let failing = self.failing();
         let mut actions = Vec::new();
         if let Some(k) = self.fix_target() {
-            actions.push(entry(&format!("Fixes for {}", k.label()), "", BushingAct::ShowFixes(k)));
+            actions.push(entry(&format!("Fixes for {}", k.label()), "", BushingAct::ShowFixes(k)).primary(true));
         }
         actions.push(entry(if self.why { "Hide checks" } else { "Why?" }, "", BushingAct::Why));
         let headline = if failing == 0 { "PASS".to_string() } else { format!("REVIEW \u{b7} {failing} failing") };
@@ -477,6 +481,12 @@ impl BushingSession {
     fn cross_check_card(&self) -> Card {
         let m = &self.st.model;
         let mut items = Vec::new();
+        if self.st.edge_job.is_some() {
+            items.push(DockItem::row("Cancel", Tone::Warn, Some(act(BushingAct::CancelEdgeCheck)), false));
+        } else {
+            items.push(DockItem::row("Run quick check", Tone::Title, Some(act(BushingAct::EdgeCheck(false))), false));
+            items.push(DockItem::row("Run with contact FE (about 3 s)", Tone::Title, Some(act(BushingAct::EdgeCheck(true))), false));
+        }
         if let Some(j) = &self.st.edge_job {
             items.push(line(format!("running: {} ({:.0} s)", if j.deep { "quick set + contact FE" } else { "quick set" }, j.started.elapsed().as_secs_f32()), Tone::Warn));
         }
@@ -502,12 +512,6 @@ impl BushingSession {
             items.push(DockItem::field(label, value, if editing.is_some() { Tone::Warn } else { Tone::Normal }, Some(act(BushingAct::EdgeCv(id))), editing.is_some()));
         }
         items.push(line("Edits rerun after 400 ms. Settings last this session only.", Tone::Dim));
-        if self.st.edge_job.is_some() {
-            items.push(DockItem::row("Cancel", Tone::Warn, Some(act(BushingAct::CancelEdgeCheck)), false));
-        } else {
-            items.push(DockItem::row("Run quick check", Tone::Title, Some(act(BushingAct::EdgeCheck(false))), false));
-            items.push(DockItem::row("Run with contact FE (about 3 s)", Tone::Title, Some(act(BushingAct::EdgeCheck(true))), false));
-        }
         let (tag, tag_tone) = match (&self.st.edge_check, self.st.edge_job.is_some(), self.edge_current()) {
             (_, true, _) => ("running", Tone::Title),
             (None, false, _) => ("not run", Tone::Dim),
@@ -589,9 +593,8 @@ impl BushingSession {
             options: vec![
                 DialogOption { label: "Plane stress, 2D with fit contact".into(), detail: "About 4 s to solve.".into(), on: !self.send_solid, enabled: true, action: Some(act(BushingAct::SendSolid(false))) },
                 DialogOption { label: "3D solid".into(), detail: "The housing extruded over its length, hex elements: about 30-60 seconds to solve.".into(), on: self.send_solid, enabled: true, action: Some(act(BushingAct::SendSolid(true))) },
-                DialogOption { label: "Keep linked".into(), detail: "Always on: Send back from the FEA Workbench updates this case.".into(), on: true, enabled: false, action: None },
             ],
-            note: if self.send_solid { "Solve time for the 3D solid is about a minute; the FE solve is run by hand in the FEA Workbench.".into() } else { "Solve time for this joint is about 4 s.".into() },
+            note: format!("Keep linked is always on: Send back from the FEA Workbench updates this case. {}", if self.send_solid { "Solve time for the 3D solid is about a minute; the FE solve is run by hand in the FEA Workbench." } else { "Solve time for this joint is about 4 s." }),
             cancel: entry("Cancel", "Esc", BushingAct::CloseDialog),
             confirm: entry("Send and open FEA Workbench", "", BushingAct::ConfirmSend).when(self.send_availability()),
         }
@@ -643,16 +646,18 @@ impl BushingSession {
     pub(super) fn menu_bar(&self) -> Vec<Menu> {
         let view = |label: &str, v: WorkbenchView| Item::Entry(entry(label, "", BushingAct::View(v)).checked(self.show == v));
         let edge = self.edge_availability();
+        let mut file_items = vec![
+            Item::Entry(entry("Save", "Ctrl/Cmd+S", BushingAct::Save)),
+            Item::Entry(entry("Export report", "", BushingAct::Export)),
+            Item::Entry(entry("Send to FEA Workbench", "", BushingAct::SendDialog).when(self.send_availability())),
+        ];
+        if self.save_conflict {
+            file_items.push(Item::Separator);
+            file_items.push(Item::Entry(entry("Reload from disk", "", BushingAct::ReloadFromDisk)));
+            file_items.push(Item::Entry(entry("Overwrite disk file", "", BushingAct::OverwriteSave)));
+        }
         vec![
-            Menu {
-                title: "File".into(),
-                items: vec![
-                    Item::Entry(entry("Save", "Ctrl/Cmd+S", BushingAct::Save)),
-                    Item::Entry(entry("Export report", "", BushingAct::Export)),
-                    Item::Entry(entry("Send joint to FEM...", "", BushingAct::SendDialog).when(self.send_availability())),
-                ],
-            },
-            Menu { title: "Edit".into(), items: vec![Item::Entry(entry("Undo", "Ctrl/Cmd+Z", BushingAct::Undo).when(self.undo_availability())), Item::Entry(entry("Redo", "Ctrl/Cmd+Shift+Z", BushingAct::Redo).when(self.redo_availability()))] },
+            Menu { title: "File".into(), items: file_items },
             Menu {
                 title: "View".into(),
                 items: [

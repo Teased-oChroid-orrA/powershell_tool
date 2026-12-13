@@ -250,6 +250,7 @@ void main(){ o=vec4(uColor,1.); }`;
   function controls() {
     const opt = (list, v) => list.map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('');
     return `<label>Style <select data-pic="style">${opt(STYLES, ui.style)}</select></label><label>Background <select data-pic="bg">${opt(BACKS, ui.bg)}</select></label><label>Legend <select data-pic="legend">${opt(CORNERS, ui.legend)}</select></label>`
+      + '<h6>Camera</h6>'
       + `<div class="seg wide">${['front', 'back', 'left', 'right'].map((n) => `<button data-std="${n}">${n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div>`
       + `<div class="seg wide">${['top', 'bottom', 'isometric'].map((n) => `<button data-std="${n}">${n === 'isometric' ? 'Isometric' : n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div>`;
   }

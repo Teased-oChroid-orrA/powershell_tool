@@ -239,6 +239,8 @@ button.tg[aria-pressed=true]{background:var(--select);border-color:var(--accent)
 .p1note{display:grid;place-content:center;gap:6px;text-align:center;padding:30px;color:var(--muted)}
 .p1note .ttl{font-size:15px;color:var(--dim);letter-spacing:.02em}
 .viewstatus{padding:6px 14px;border-top:1px solid var(--line);background:var(--panel);font-size:12px}
+@media(min-width:1101px){.viewstatus{display:none}}
+.popbody h6{margin:4px 0 0;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:650}
 #under .card{margin:0;border-radius:0;border-left:0;border-right:0;border-bottom:0;box-shadow:none}
 .plotwrap svg{width:100%;height:178px;display:block}
 .plotwrap text{fill:var(--muted);font-size:10.5px}

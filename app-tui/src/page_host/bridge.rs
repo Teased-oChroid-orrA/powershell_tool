@@ -400,7 +400,7 @@ impl<S: Authoring> Bridge<S> {
                 label: "A / B".into(),
                 chips: vec![Entry::new("Pin A", "", UiAction::Page(PageAct::Pin))],
             };
-            workbench.results.insert(1, Card::new("ab-compare", "A / B Compare", Relevance::Info, vec![chips]));
+            workbench.results.push(Card::new("ab-compare", "A / B Compare", Relevance::Info, vec![chips]).folded());
             return;
         };
         let current = extract_items(workbench, self.si);
@@ -424,10 +424,18 @@ impl<S: Authoring> Bridge<S> {
                 });
             }
         }
+        let summary = pinned
+            .iter()
+            .filter(|p| p.card.contains("Geometry") || p.card.contains("Fit") || p.card.contains("Load") || p.card.contains("Inputs"))
+            .take(3)
+            .map(|p| format!("{}: {}", p.label, if self.si { &p.text_si } else { &p.text_us }))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let base_note = if summary.is_empty() { String::new() } else { format!(" (Baseline: {summary})") };
         let footer = if rows.is_empty() {
-            "No differences from pinned A.".to_string()
+            format!("No differences from pinned A.{base_note}")
         } else {
-            format!("{} changed from pinned A", rows.len())
+            format!("{} changed from pinned A{base_note}", rows.len())
         };
         let chips = DockItem::Chips {
             label: "A / B".into(),

@@ -176,9 +176,9 @@ function dock(items, inputs) {
       case 'gap': return '<div class="gap"></div>';
       case 'line':
         if (it.action == null) return `<div class="ln${tn(it.tone)}">${esc(it.text)}</div>`;
-        return it.text.startsWith('>')
-          ? `<div class="rl optsel${tn(it.tone)}" role="button" tabindex="0" data-a="${it.action}">${esc(it.text.replace(/^>\s*/, ''))}</div>`
-          : `<button class="lbtn" data-a="${it.action}">${esc(it.text)}</button>`;
+        if (it.text.startsWith('>')) return `<div class="opt sel rl${tn(it.tone)}" role="button" tabindex="0" data-a="${it.action}"><span class="s">${esc(it.text.replace(/^>\s*/, ''))}</span></div>`;
+        if (it.text.startsWith(' ') && !it.text.startsWith('  ')) return `<button class="opt lbtn" data-a="${it.action}" style="width:100%;text-align:left"><span class="s">${esc(it.text.trim())}</span></button>`;
+        return `<button class="lbtn${it.tone === 'title' && it.text.startsWith('Apply') ? ' primary' : ''}" data-a="${it.action}">${esc(it.text)}</button>`;
       case 'field':
         // A result card's typed field (the cross-check's CV percent) is an edit box too: the program takes its text as keys.
         if (inputs || (it.action != null && (it.kind === 'number' || it.kind === 'text'))) return inputRow(it);
@@ -220,11 +220,13 @@ let repaintLater = false;
 
 function paintHeader(s) {
   document.title = s.title || PAGE.name;
-  put($('title'), esc(s.title || PAGE.name));
+  const rawTitle = s.title || PAGE.name;
+  const isDirty = rawTitle.endsWith(' *');
+  put($('title'), esc(isDirty ? rawTitle.slice(0, -2) : rawTitle) + (isDirty ? ' <span class="dirty" title="Unsaved changes">Unsaved</span>' : ''));
   put($('chips'), (s.chips || []).map((c) => `<span class="chip2${tn(c.tone)}">${esc(c.text)}</span>`).join(''));
   const acts = s.actions || [];
-  put($('actions'), acts.map((e, i) => btn(e, i === acts.length - 1 ? 'primary' : '')).join(''));
-  unitsButton.textContent = s.si ? 'US units' : 'SI units';
+  put($('actions'), acts.map((e) => btn(e, e.primary ? 'primary' : '')).join(''));
+  unitsSeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.si === '1') === !!s.si)));
   put($('menus'), (s.menus || []).map((m, i) => `<button data-menu="${i}" aria-haspopup="menu" aria-expanded="false">${esc(m.title)} ▾</button>`).join(''));
 }
 function paintInputs(s) {
@@ -272,7 +274,7 @@ function paintOverlay(s) {
     }).join('');
     html = `<div class="dlg pk" role="dialog" aria-modal="true" aria-label="${esc(c.title)}"><div class="dh"><strong>${esc(c.title)}</strong>${c.tag ? `<span class="chip2">${esc(c.tag)}</span>` : ''}<button class="ghost" data-a="${c.cancel}">Close</button></div><div class="db"><div class="list">${rows}</div></div>${c.applyLabel ? `<div class="df"><button class="primary" data-a="${c.apply}">${esc(c.applyLabel)}</button></div>` : ''}</div>`;
   } else if (d) {
-    const opts = d.options.map((o) => `<div class="optrow${o.on ? ' on' : ''}${o.enabled ? '' : ' off'}"${o.action != null && o.enabled ? ` role="button" tabindex="0" data-a="${o.action}"` : ''}><i></i><span><b>${esc(o.label)}</b><br><span class="sm">${esc(o.detail)}</span></span></div>`).join('');
+    const opts = `<div role="radiogroup" aria-label="Model type">${d.options.map((o) => `<div class="optrow${o.on ? ' on' : ''}${o.enabled ? '' : ' off'}"${o.action != null && o.enabled ? ` role="radio" aria-checked="${o.on ? 'true' : 'false'}" tabindex="0" data-a="${o.action}"` : ''}><i></i><span><b>${esc(o.label)}</b><br><span class="sm">${esc(o.detail)}</span></span></div>`).join('')}</div>`;
     html = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(d.title)}"><div class="dh"><strong>${esc(d.title)}</strong></div><div class="db">${d.intro ? `<p class="sub">${esc(d.intro)}</p>` : ''}<div class="kv">${d.rows.map((r) => `<b>${esc(r.label)}</b><span>${esc(r.text)}</span>`).join('')}</div>${opts}${d.note ? `<p class="sm">${esc(d.note)}</p>` : ''}</div><div class="df">${btn(d.cancel)}${btn(d.confirm, 'primary')}</div></div>`;
   }
   if (typing(ov) && html && patchOverlay(ov, html)) return;
@@ -399,7 +401,7 @@ document.addEventListener('keydown', (ev) => {
     }
   }
   if (pageKey(ev)) return;
-  if (el && el.getAttribute && el.getAttribute('role') === 'button' && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a)); return; }
+  if (el && el.getAttribute && (el.getAttribute('role') === 'button' || el.getAttribute('role') === 'radio') && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a)); return; }
   const k = ev.key.toLowerCase();
   const inNativeBtn = el && el.closest && !!el.closest('button, a, summary');
   const chord = ctrl && (k === 's' || k === 'z' || k === 'y' || ev.key === 'Enter');
@@ -446,14 +448,19 @@ document.addEventListener('pointerdown', (ev) => {
 $('bHelp').addEventListener('click', () => $('helpDlg').showModal());
 kit.closeDialogs();
 $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
-// US customary or SI: the program converts what it shows and what is typed; the case itself stays US.
-const unitsButton = document.createElement('button');
-unitsButton.id = 'bUnits';
-unitsButton.className = $('bTheme').className;
-unitsButton.textContent = 'SI units';
-unitsButton.title = 'Show and type values in SI or US customary units. The case file and reports stay US customary.';
-$('bTheme').before(unitsButton);
-unitsButton.addEventListener('click', () => host({ op: 'units', si: !(snap && snap.si) }));
+// US customary or SI: segmented control showing current unit system; the case file stays US.
+const unitsSeg = document.createElement('span');
+unitsSeg.id = 'bUnits';
+unitsSeg.className = 'seg';
+unitsSeg.setAttribute('role', 'group');
+unitsSeg.setAttribute('aria-label', 'Display units');
+unitsSeg.title = 'Show and type values in US customary or SI units. The case file and reports stay US customary.';
+unitsSeg.innerHTML = '<button data-si="0" aria-pressed="true">US</button><button data-si="1" aria-pressed="false">SI</button>';
+$('bTheme').before(unitsSeg);
+unitsSeg.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-si]');
+  if (b) host({ op: 'units', si: b.dataset.si === '1' });
+});
 
 // The messages every page takes the same way; returns true when it used `m`.
 function panesMessage(m) {
@@ -473,8 +480,10 @@ function panesMessage(m) {
       }
     }
   } else if (m.t === 'snap') {
+    const prevStatus = snap && snap.status;
     snap = m;
     paint();
+    if (m.status && m.status !== prevStatus && (m.status.startsWith('Report written to ') || m.status.startsWith('Exported report to ') || m.status.startsWith('Save conflict'))) toast(m.status);
     watch.forEach((f) => f(snap));
   } else return false;
   return true;

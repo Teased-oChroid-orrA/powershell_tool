@@ -12,12 +12,14 @@ function paintCenter(s) {
   const named = (n) => sw.find((e) => e.label === n);
   const quarter = named('Quarter cut'), reset = named('Reset view');
   const tick = (label, attr, on, tip) => `<label${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)} <input type="checkbox" ${attr}${on ? ' checked' : ''}></label>`;
-  const pop = `<details class="pop" id="viewpop"${viewOpen ? ' open' : ''}><summary>View ▾</summary><div class="popbody right">`
+  const is2d = s.show === 'sketch0' || s.show === 'sketch1';
+  const pop = is2d ? '' : `<details class="pop" id="viewpop"${viewOpen ? ' open' : ''}><summary>3D Display ▾</summary><div class="popbody right">`
+    + '<h6>Display</h6>'
     + (quarter ? tick(quarter.label, `data-a="${quarter.action}"`, quarter.checked) : '')
     + tick('Mesh edges', 'data-pic="mesh"', View.ui.mesh, 'Display tessellation, not FE (M)')
     + View.controls() + (reset ? btn(reset, '') : '') + '</div></details>';
   put($('float'), `<span class="seg" role="group" aria-label="View">${(s.views || []).map(view).join('')}</span>`
-    + ((s.fields || []).length ? `<span class="seg" role="group" aria-label="Colour by">${s.fields.map(view).join('')}</span>` : '')
+    + (!is2d && (s.fields || []).length ? `<span class="seg" role="group" aria-label="Colour by">${s.fields.map(view).join('')}</span>` : '')
     + '<span class="spacer"></span>' + pop);
   const v = $('views');
   v.dataset.show = s.show || 'split';
@@ -69,6 +71,12 @@ function paintResults(s) {
   pane($('tab-results'), rest.map((c) => card(c, false)).join(''));
   pane($('tab-fixes'), fixes ? card(fixes, false) : '<p class="sm">Nothing to fix.</p>');
   pane($('tab-cross'), cross.map((c) => card(c, false)).join(''));
+  const vstep = document.querySelector('.step[data-go="results"]');
+  if (vstep) { vstep.classList.toggle('done', !!verdict && vtone === 'on'); vstep.classList.toggle('bad', !!verdict && vtone !== 'on'); }
+  const cstep = document.querySelector('.step[data-go="cross"]');
+  if (cstep) { cstep.classList.toggle('done', cur && !stale); cstep.classList.toggle('bad', stale); }
+  const istep = document.querySelector('.step[data-go="inputs"]');
+  if (istep) istep.classList.toggle('done', !!verdict);
   const fb = $('fixBadge');
   fb.hidden = !(fixes && fixes.tag);
   fb.textContent = fixes ? fixes.tag : '';
@@ -94,6 +102,7 @@ function tabs() {
     b.setAttribute('tabindex', on ? '0' : '-1');
   });
   ['results', 'fixes', 'cross'].forEach((k) => { $('tab-' + k).hidden = k !== rtab; });
+  document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', b.dataset.go === rtab || (rtab === 'fixes' && b.dataset.go === 'results')));
 }
 function togglePlot() { plotOpen = !plotOpen; if (snap) paintCenter(snap); }
 // The clicks and keys only this page uses; the shell calls these first.
@@ -120,6 +129,7 @@ function pageStep(where) {
   if (where === 'results') { rtab = 'results'; tabs(); drawer('rightPane', true); }
   else if (where === 'cross') { rtab = 'cross'; tabs(); drawer('rightPane', true); }
   else if (where === 'send') {
+    document.querySelectorAll('.step').forEach((b) => b.classList.remove('on'));
     const e = (snap.actions || []).find((x) => x.label.toLowerCase().startsWith('send'));
     if (e) { if (e.enabled) act(e.action); else toast(e.reason || 'Not available now'); }
   }

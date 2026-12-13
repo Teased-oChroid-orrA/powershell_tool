@@ -34,7 +34,7 @@ fn table(m: &EdgeMatrix, t: usize) -> DockItem {
             let mut cells = vec![name_cell(r)];
             cells.extend(r.cells[t].iter().map(|c| match c {
                 None if r.unavailable.is_some() => text("n/a", Tone::Dim),
-                Some(c) => Cell::Chip { text: c.text(), tone: if c.short { Tone::Warn } else { Tone::On } },
+                Some(c) => Cell::Chip { text: format!("{} {}", if c.short { "!" } else { "✓" }, c.text()), tone: if c.short { Tone::Warn } else { Tone::On } },
                 None => text("-", Tone::Dim),
             }));
             TableRow { cells, governing: r.role == Role::Governing }
@@ -47,7 +47,7 @@ fn table(m: &EdgeMatrix, t: usize) -> DockItem {
         columns,
         rows,
         add: None,
-        footer: format!("Actual e/D {:.2}. {}", m.actual, if short { "Amber: that check asks for more edge distance than the actual e/D." } else { "Every check is met at the actual edge distance." }),
+        footer: format!("Actual e/D {:.2}. {}", m.actual, if short { "! marks checks asking for more edge distance than the actual e/D." } else { "Every check is met at the actual edge distance." }),
         footer_tone: Some(if short { Tone::Warn } else { Tone::On }),
         hint: String::new(),
     }))
@@ -76,7 +76,7 @@ pub(in crate::gpu_viewer::editor) fn items(m: &EdgeMatrix, r: &EdgeReport) -> Ve
     } else {
         "Governing: the legacy solver check decides PASS / REVIEW. This table never changes it. Best estimate: the contact FE is the closest to what the joint does, but it stays advisory until it is correlated with edge-distance test data and the plane-strain assumption is bracketed by a 3D check.".to_string()
     }));
-    out.push(dim(format!("{VALIDATION} Further validation and its limits: docs/edge-distance-crosscheck.md.")));
+    out.push(dim(VALIDATION.to_string()));
     out.push(dim(BRACKET_3D.into()));
     let fy: Vec<String> = m.rows.iter().filter_map(|r| r.first_yield.map(|c| format!("{} {}", r.name(), c.text()))).collect();
     if !fy.is_empty() {
@@ -101,7 +101,7 @@ pub(in crate::gpu_viewer::editor) fn plate_items(est: &PlateEstimate, input: &Pl
             let mut cells = vec![name_cell(r)];
             for t in 0..2 {
                 cells.push(match r.cells[t][0] {
-                    Some(c) => Cell::Chip { text: c.text(), tone: if c.short { Tone::Warn } else { Tone::On } },
+                    Some(c) => Cell::Chip { text: format!("{} {}", if c.short { "!" } else { "✓" }, c.text()), tone: if c.short { Tone::Warn } else { Tone::On } },
                     None => text("n/a", Tone::Dim),
                 });
             }
