@@ -14,7 +14,8 @@
 - `runtime.rs`: which web view a window uses (Windows: Fixed Version folder chosen / beside the program / installed
   WebView2; macOS: system WebKit), `Prefs` (the one `options.json` in `<app data>/taper-surface/`, shared by all windows
   so a runtime chosen once serves them all), `activate` (sets `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`), the Options
-  dialog's `runtime_report`. No window code: tested everywhere.
+  dialog's `runtime_report`, and `grant` (app container read access, run at every start on the runtime shipped beside
+  the program only; `docs/webview2-runtime.md`). No window code: tested everywhere.
 - `assets.rs`: `Asset`, the `CSP` every page carries, the shared files (`kit.css`, `workbench.css`, `kit.js`,
   `numberflow.js`, `vendor/*.mjs`) and `check_page` (the per-host asset test, see checklist).
 - `window.rs` (Windows and macOS with `gpu-viewer`): `Spec`, `Workbench`, `Cx`, `run`. Handles the page protocol,
@@ -38,6 +39,8 @@
   `Event::Reply` through the proxy `run`'s `make` closure receives (Taper's solver does).
 - **NumberFlow has one copy** (`ui/numberflow.js`, `ui/vendor/`). Hosts' `ui::asset` fall back to
   `html_kit::assets::asset`; do not vendor it again. Licence: `THIRD-PARTY-NOTICES.md`.
+- **The runtime is pinned in `scripts/webview2-runtime.json`** and shipped by `app-tui-build.yml`, which self-tests the
+  window from the unzipped release under a basic user token. Never commit or log a runtime download address (licence).
 - **The options file path is a compatibility choice**: `<app data>/taper-surface/options.json`, where the first window
   to offer the choice put it. The Taper Windows job writes it there.
 

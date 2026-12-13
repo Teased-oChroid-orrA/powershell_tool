@@ -200,3 +200,7 @@ The release does **not** ship the WebView2 Fixed Version folder that ADR-025 rel
   Version folder is over 250 MB unpacked.
 
 The manager is putting this in its own task. It must land before P6 and before the dashboard phase D ships.
+
+**Update 2026-12-12:** the release now ships the pinned runtime, grants the access and self-tests it
+(`docs/webview2-runtime.md`). Still open from the list above: the release smoke test checks the native dashboard's
+window title, and once the dashboard is HTML its `no_view` dialog must be checked and point at the terminal head.
