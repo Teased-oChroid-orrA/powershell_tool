@@ -71,6 +71,7 @@ function paintResults(s) {
   pane($('tab-results'), rest.map((c) => card(c, false)).join(''));
   pane($('tab-fixes'), fixes ? card(fixes, false) : '<p class="sm">Nothing to fix.</p>');
   pane($('tab-cross'), cross.map((c) => card(c, false)).join(''));
+  const running = cross.some((c) => c.tag === 'running'), stale = cross.some((c) => c.tagTone === 'warn'), cur = cross.some((c) => c.tag === 'current');
   const vstep = document.querySelector('.step[data-go="results"]');
   if (vstep) { vstep.classList.toggle('done', !!verdict && vtone === 'on'); vstep.classList.toggle('bad', !!verdict && vtone !== 'on'); }
   const cstep = document.querySelector('.step[data-go="cross"]');
@@ -81,7 +82,6 @@ function paintResults(s) {
   fb.hidden = !(fixes && fixes.tag);
   fb.textContent = fixes ? fixes.tag : '';
   const cb = $('crossBadge');
-  const running = cross.some((c) => c.tag === 'running'), stale = cross.some((c) => c.tagTone === 'warn'), cur = cross.some((c) => c.tag === 'current');
   cb.hidden = !(running || stale || cur);
   cb.textContent = running ? '…' : stale ? '!' : '✓';
   cb.className = 'badge' + (stale ? ' warn' : cur ? ' ok' : '');
