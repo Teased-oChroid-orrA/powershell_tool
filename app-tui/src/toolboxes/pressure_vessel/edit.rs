@@ -186,7 +186,7 @@ impl PressureVesselModel {
                     Allowable::Ultimate => (1, catalog.ftu_ksi),
                     Allowable::UltimateCompression => (2, f64::NAN),
                 };
-                self.allowable_override[slot] = (v != base).then_some(v);
+                self.allowable_override[slot] = (!base.is_finite() || (v - base).abs() > 1e-5).then_some(v);
             }
             Edit::Line(f) => self.set_line(f, v),
             _ => unreachable!("numeric edits"),

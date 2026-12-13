@@ -465,4 +465,18 @@ mod tests {
         let card2 = s2["results"].as_array().unwrap().iter().find(|c| c["id"] == "sensitivity").unwrap();
         assert_eq!(card2["tag"], "stale");
     }
+
+    #[test]
+    fn vessel_study_ranks_wall_thickness_and_pressure() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = crate::gpu_viewer::editor::vessel::VesselSession::open(&dir.path().join("sens-vessel.json")).unwrap();
+        let study = session.study().expect("VesselSession::study should be Some");
+        let cancel = AtomicBool::new(false);
+        let done = AtomicUsize::new(0);
+        let res = compute_study(&study, &cancel, &done);
+        assert!(!res.cancelled);
+        assert!(!res.bars.is_empty(), "expected non-empty sensitivity bars for Pressure Vessel");
+        assert!(res.bars.iter().all(|b| b.delta.is_finite()), "all sensitivity deltas must be finite");
+        assert!(res.bars.iter().take(3).any(|b| b.label.contains("Wall") || b.label.contains("Pressure") || b.label.contains("Diameter")), "expected physical shell parameters among top sensitivity bars: {:?}", res.bars);
+    }
 }

@@ -15,7 +15,7 @@ Every engineering workbench stores and solves in US customary units (`in`, `lbf`
 - **Generic A/B Compare (`page_host/bridge.rs`, `html_kit/ui/panes.js`)**:
   - `PageAct::{Pin, Unpin}` stores an in-memory `(card, label, text_us, text_si)` baseline across inputs and results and inserts a `DockItem::Compare` (`Metric`, `A`, `B`, `Δ`) card after the first results card.
 - **Background Sensitivity Chart (`Authoring::study()`, `page_host/sensitivity.rs`)**:
-  - Workbenches expose `Authoring::study()` cloning the model and calling the direct solver (implemented for Bushing, Eccentric, Lug, and Preload; Pressure Vessel follows its merge).
+  - Workbenches expose `Authoring::study()` cloning the model and calling the direct solver (implemented for Bushing, Eccentric, Lug, Preload, and Pressure Vessel).
   - `SensitivityRunner` runs central `±5%` finite differences (with a `0.01` step for zero values) on a background thread with `AtomicBool` cancellation, progress reporting, and stale detection on input edits, emitting `DockItem::Bars`.
 
 ## Consequences
@@ -23,4 +23,4 @@ Every engineering workbench stores and solves in US customary units (`in`, `lbf`
 - `page_host::bench` baseline vs. post-change release measurements:
   - Baseline (before): bushing `1082 ms` open / `3.84 ms` tick / `460 ms` edit; eccentric `8.06 ms` / `0.605 ms` / `1.15 ms`; lug `22.5 ms` / `1.29 ms` / `4.32 ms`; preload `19.9 ms` / `2.19 ms` / `8.96 ms`.
   - After (`cargo test --release -p app-tui --lib page_host::bench -- --ignored --nocapture`): bushing `279.4 ms` open / `0.89 ms` tick / `334.3 ms` edit (`20.0 KB`); eccentric `1.38 ms` / `0.43 ms` / `0.70 ms` (`8.5 KB`); lug `3.51 ms` / `0.95 ms` / `3.08 ms` (`7.8 KB`); preload `3.72 ms` / `1.12 ms` / `4.36 ms` (`27.2 KB`).
-- Changes to `page_host/` or `html_kit/` must pass the `bushing`, `eccentric`, `lug`, `preload`, and `materials` self tests.
+- Changes to `page_host/` or `html_kit/` must pass the `bushing`, `eccentric`, `lug`, `preload`, `pressure-vessel`, and `materials` self tests.

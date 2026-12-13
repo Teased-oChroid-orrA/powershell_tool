@@ -54,7 +54,7 @@ pub(super) fn run(launch: Launch) -> Result<(), String> {
             Ok(Vessel { bridge: Bridge::new(session), _scratch: Some(dir) })
         } else {
             let case = launch.target.clone().unwrap_or_else(|| PathBuf::from(crate::gpu_viewer::EditorKind::PressureVessel.default_file()));
-            Ok(Vessel { bridge: Bridge::new(VesselSession::open(&case)?), _scratch: None })
+            Ok(Vessel { bridge: Bridge::new(VesselSession::open(&case)?).with_stored_units(), _scratch: None })
         }
     })
 }

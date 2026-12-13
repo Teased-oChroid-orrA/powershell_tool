@@ -30,9 +30,14 @@ fn collect(v: &Value, out: &mut Typed) {
         Value::Object(o) => {
             if v["k"] == "field" {
                 if let (Some(action), Some(value)) = (v["action"].as_u64(), v["value"].as_str()) {
-                    let delta = units::is_difference(v["label"].as_str().unwrap_or_default());
+                    let label = v["label"].as_str().unwrap_or_default();
+                    let delta = units::is_difference(label);
                     // A tolerance was written in millimetres already.
-                    if let Some(unit) = units::to_si_with(value, delta).1.or_else(|| units::by_si_suffix(value)) {
+                    if let Some(unit) = units::to_si_with(value, delta)
+                        .1
+                        .or_else(|| units::by_si_suffix(value))
+                        .or_else(|| units::header(label).map(|(_, u)| u))
+                    {
                         out.insert(action, (unit, delta));
                     }
                 }
@@ -70,6 +75,7 @@ fn walk(v: &mut Value, delta: bool) {
                 Some("table") => table(v),
                 Some("plot") => plot(v),
                 Some("compare") => compare(v),
+                Some("field") => field(v),
                 _ => {}
             }
             if let Value::Object(o) = v {
@@ -81,6 +87,17 @@ fn walk(v: &mut Value, delta: bool) {
             }
         }
         _ => {}
+    }
+}
+
+/// A field whose unit is in its label (e.g. `Yield strength (ksi)`) and whose value is bare converts both.
+fn field(f: &mut Value) {
+    let Some((label, unit)) = f["label"].as_str().and_then(units::header) else { return };
+    f["label"] = json!(label);
+    if let Some(val) = f["value"].as_str() {
+        if units::to_si_with(val, false).1.is_none() && units::by_si_suffix(val).is_none() {
+            f["value"] = json!(units::bare_input(val, unit));
+        }
     }
 }
 
@@ -321,6 +338,12 @@ mod tests {
     }
 
     #[test]
+    fn pressure_vessel_in_si() {
+        let dir = tempfile::tempdir().unwrap();
+        si_shows_no_us_figure_and_reads_back("pressure_vessel", crate::gpu_viewer::editor::vessel::VesselSession::open(&dir.path().join("v.json")).unwrap());
+    }
+
+    #[test]
     fn a_table_compare_figure_and_plot_titled_in_us_convert_their_bare_numbers() {
         let mut snap = json!({"title": "case 5 in.json", "results": [{"items": [
             {"k": "table", "columns": [{"title": "Member"}, {"title": "Stress (psi)"}], "rows": [{"cells": [{"k": "text", "text": "1"}, {"k": "text", "text": "1,000"}]}]},
@@ -331,7 +354,7 @@ mod tests {
         snapshot(&mut snap);
         let items = &snap["results"][0]["items"];
         assert_eq!(snap["title"], "case 5 in.json");
-        assert_eq!((items[0]["columns"][1]["title"].as_str(), items[0]["rows"][0]["cells"][1]["text"].as_str(), items[0]["rows"][0]["cells"][0]["text"].as_str()), (Some("Stress (MPa)"), Some("6.89"), Some("1")));
+        assert_eq!((items[0]["columns"][1]["title"].as_str(), items[0]["rows"][0]["cells"][1]["text"].as_str(), items[0]["rows"][0]["cells"][0]["text"].as_str()), (Some("Stress (MPa)"), Some("6.895"), Some("1")));
         assert_eq!((items[1]["heads"][1].as_str(), items[1]["rows"][0]["values"][0].as_str()), (Some("Load (N)"), Some("444.8")));
         assert_eq!(items[2]["items"][0]["value"], "4,448.2");
         assert_eq!((items[2]["items"][0]["unit"].as_str(), items[2]["items"][0]["detail"][0].as_str()), (Some("N"), Some("range 4003.4 to 4,893.0")));

@@ -99,7 +99,7 @@ static UNITS: &[Unit] = &[
     unit("in\u{2074}", "mm\u{2074}", 416_231.425_6, 0),
     unit("in^4", "mm^4", 416_231.425_6, 0),
     unit("lbf", "N", POUND_FORCE, 1),
-    unit("psi", "MPa", PSI, 2),
+    unit("psi", "MPa", PSI, 3),
     unit("ksi", "MPa", PSI * 1000.0, 1),
     unit("Msi", "GPa", PSI * 1000.0, 1),
     unit("microstrain/F", "microstrain/\u{b0}C", 1.8, 2),
@@ -334,6 +334,14 @@ pub fn bare(text: &str, unit: &Unit) -> String {
     }
 }
 
+/// A bare input figure (an edit box whose unit is in its label) in SI with extra precision for round-trip readback.
+pub fn bare_input(text: &str, unit: &Unit) -> String {
+    match numbers(text.trim(), true).as_slice() {
+        [n] if n.start == 0 && n.end == text.trim().len() => number(unit.si_value(n.value, false), unit.dp + 4, n.grouped, n.plus),
+        _ => text.to_string(),
+    }
+}
+
 /// A list of units and nothing else ("in · lbf · psi · deg"), in SI.
 pub fn unit_list(text: &str) -> Option<String> {
     let parts: Vec<&str> = text.split(" \u{b7} ").collect();
@@ -355,7 +363,7 @@ mod tests {
             ("0.5000 in", "12.700 mm"),
             ("+0.0015 in", "+0.0381 mm"),
             ("4000.0 lbf", "17792.9 N"),
-            ("12,345 psi", "85.12 MPa"),
+            ("12,345 psi", "85.116 MPa"),
             ("1,234,567 lbf", "5,491,627.6 N"),
             ("42.1 ksi", "290.3 MPa"),
             ("29.0 Msi", "199.9 GPa"),
@@ -436,7 +444,7 @@ mod tests {
         assert_eq!(header("psi").map(|h| h.0), Some("MPa".into()));
         assert_eq!(header("angle (deg)"), None);
         assert_eq!(header("Margin"), None);
-        assert_eq!(bare("1,000", def("psi")), "6.89");
+        assert_eq!(bare("1,000", def("psi")), "6.895");
         assert_eq!(bare("n/a", def("psi")), "n/a");
         assert_eq!(unit_list("in \u{b7} lbf \u{b7} psi \u{b7} deg"), Some("mm \u{b7} N \u{b7} MPa \u{b7} deg".into()));
         assert_eq!(unit_list("Press \u{b7} in"), None);

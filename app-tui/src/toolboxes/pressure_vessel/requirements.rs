@@ -89,10 +89,11 @@ impl Req {
     /// The allowable the criterion is measured against, from the material in use (`sy`, `ftu`, `fcu` in ksi, overrides applied):
     /// its name and value, so a row shows where its number comes from. Buckling reads the modulus, not a strength.
     pub fn allowable_text(self, sy: f64, ftu: f64, fcu: f64) -> Option<String> {
+        let fmt = super::model::format_for_edit;
         Some(match self {
-            Self::VonMisesYield | Self::TrescaYield | Self::YieldMaxPrincipal => format!("Yield {sy} ksi"),
-            Self::UltimateMaxPrincipal | Self::UltimateVonMises | Self::Rankine => format!("Ultimate {ftu} ksi"),
-            Self::CoulombMohr => format!("Ultimate {ftu} ksi tension, {fcu} ksi compression"),
+            Self::VonMisesYield | Self::TrescaYield | Self::YieldMaxPrincipal => format!("Yield {} ksi", fmt(sy)),
+            Self::UltimateMaxPrincipal | Self::UltimateVonMises | Self::Rankine => format!("Ultimate {} ksi", fmt(ftu)),
+            Self::CoulombMohr => format!("Ultimate {} ksi tension, {} ksi compression", fmt(ftu), fmt(fcu)),
             Self::Buckling => return None,
         })
     }
