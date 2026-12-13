@@ -11,6 +11,7 @@ use crate::gpu_viewer::editor::eccentric::EccentricAct;
 use crate::gpu_viewer::editor::lug::LugAct;
 use crate::gpu_viewer::editor::preload::PreloadAct;
 use crate::gpu_viewer::editor::session::EditorAction;
+use crate::gpu_viewer::editor::vessel::VesselAct;
 use crate::gpu_viewer::menu::{Item, Menu};
 use crate::gpu_viewer::page::{Cell, DockTable};
 use crate::gpu_viewer::ui::*;
@@ -18,6 +19,7 @@ use crate::toolboxes::bushing::model::{FieldRow, NumberTarget};
 use crate::toolboxes::eccentric_bushing::model::FieldRow as EccentricRow;
 use crate::toolboxes::preload_analysis::model::FieldRow as PreloadRow;
 use crate::toolboxes::lug_analysis::model::FieldRow as LugRow;
+use crate::toolboxes::pressure_vessel::model::FieldRow as VesselRow;
 use crate::search_host::model::{dock_item as shared_dock_item, entries, entry, opt, tone, Actions};
 use serde_json::{json, Value};
 
@@ -32,6 +34,8 @@ fn plot(p: &Plot) -> Value {
 
 fn cell(a: &mut Actions, c: &Cell) -> Value {
     match c {
+        // A typed cell of the requirements table: the page draws an edit box, as for an input row.
+        Cell::Text { text, tone: t, action: Some(x @ UiAction::Editor(EditorAction::Vessel(VesselAct::Edit(_)))), editing } => json!({"k": "edit", "text": text, "tone": tone(*t), "action": a.id(*x), "editing": editing, "kind": field_kind(&Some(*x)).0}),
         Cell::Text { text, tone: t, action, editing } => json!({"k": "text", "text": text, "tone": tone(*t), "action": opt(action, |x| json!(a.id(*x))), "editing": editing}),
         Cell::Wall { text, value, current, max, tone: t } => json!({"k": "wall", "text": text, "value": value, "current": current, "max": max, "tone": tone(*t)}),
         Cell::Chip { text, tone: t } => json!({"k": "chip", "text": text, "tone": tone(*t)}),
@@ -45,6 +49,7 @@ fn table(a: &mut Actions, t: &DockTable) -> Value {
         "columns": t.columns.iter().map(|c| json!({"title": c.title, "right": c.right, "optional": c.optional})).collect::<Vec<_>>(),
         "rows": t.rows.iter().map(|r| json!({"governing": r.governing, "cells": r.cells.iter().map(|c| cell(a, c)).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "footer": t.footer, "footerTone": t.footer_tone.map(tone), "hint": t.hint,
+        "add": opt(&t.add, |(label, act)| json!({"text": label, "action": a.id(*act)})),
     })
 }
 
@@ -79,6 +84,12 @@ fn field_kind(action: &Option<UiAction>) -> (&'static str, bool) {
             LugRow::MeshSection => ("advanced", false),
             _ => ("cycle", false),
         },
+        Some(UiAction::Editor(EditorAction::Vessel(act))) => match act {
+            VesselAct::Row(VesselRow::Number(_)) => ("number", false),
+            VesselAct::Row(VesselRow::OpenMaterialPicker) => ("pick", false),
+            VesselAct::Edit(e) => (if e.is_text() { "text" } else { "number" }, false),
+            _ => ("cycle", false),
+        },
         Some(_) => ("cycle", false),
     }
 }
@@ -94,7 +105,7 @@ pub fn is_number(action: UiAction) -> bool {
 pub fn typing(action: UiAction) -> Option<EditorAction> {
     match action {
         UiAction::Editor(EditorAction::Bushing(BushingAct::Row(FieldRow::Number(t)))) => Some(EditorAction::Bushing(BushingAct::TypeValue(t))),
-        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Preload(_) | EditorAction::Lug(_))) => Some(a),
+        UiAction::Editor(a @ (EditorAction::Bushing(_) | EditorAction::Eccentric(_) | EditorAction::Preload(_) | EditorAction::Lug(_) | EditorAction::Vessel(_))) => Some(a),
         _ => None,
     }
 }
@@ -120,6 +131,7 @@ fn dock_item(a: &mut Actions, item: &DockItem) -> Value {
             v
         }
         DockItem::Table(t) => table(a, t),
+        DockItem::Run(d) => json!({"k": "run", "length": d.length, "supports": d.supports, "loads": d.loads, "curve": d.curve, "worst": d.worst, "curveLabel": d.curve_label, "note": d.note}),
         DockItem::Compare(c) => json!({
             "k": "compare", "heads": c.heads, "footer": c.footer,
             "rows": c.rows.iter().map(|r| json!({"title": r.title, "detail": r.detail, "values": r.values, "governing": r.governing, "bar": r.bar, "chip": r.chip.as_ref().map(|(t, k)| json!({"text": t, "tone": tone(*k)})), "dim": r.dim})).collect::<Vec<_>>(),

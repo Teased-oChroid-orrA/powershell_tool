@@ -1,0 +1,7 @@
+/* The line run's view takes the place of the 3D picture. */
+.views .linepage{overflow:auto;padding:56px 14px 14px}
+.linepage .card{margin:0}
+.linerun svg{width:100%;height:auto;display:block}
+.linerun text{fill:var(--dim);font:11px -apple-system,"Segoe UI",system-ui,sans-serif}
+.mx input{width:100%;min-width:4em}
+#reportText{margin:0;max-height:60vh;overflow:auto;white-space:pre-wrap;font:12px ui-monospace,SFMono-Regular,Consolas,monospace}

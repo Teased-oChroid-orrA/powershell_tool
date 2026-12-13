@@ -212,12 +212,12 @@ fn discarding_one_workbench_at_quit_moves_on_to_the_next_with_edits() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = shell();
     dirty_members(&mut v, case(&dir, "a.json"));
-    // A second workbench with edits: type a new wall thickness into Pressure Vessel.
-    v.open_workbench("pressure-vessel", Some(case(&dir, "p.json")));
+    // A second workbench with edits: type a new hole diameter into Fastener Hole.
+    v.open_workbench("fastener-hole", Some(case(&dir, "p.json")));
     frame(&mut v);
-    let wall = target(&v, "Wall Thickness");
-    click(&mut v, wall);
-    for c in "0.5".chars() {
+    let diameter = target(&v, "Hole 2 Diameter Nominal");
+    click(&mut v, diameter);
+    for c in "0.26".chars() {
         v.input(Input::Key(Key::Character(c.to_string().into())));
     }
     v.input(Input::Key(Key::Named(NamedKey::Enter)));
