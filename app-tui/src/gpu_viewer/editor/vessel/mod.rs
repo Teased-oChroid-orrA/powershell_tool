@@ -4,6 +4,7 @@
 //!
 //! Inputs are typed or clicked in the left pane, the checks follow every edit, the line run has a view of its own.
 //! Nothing here computes a stress: `pressure-vessel-solver` does, through `PressureVesselModel::recompute`.
+pub(super) mod rollup;
 mod cards;
 mod page;
 pub mod drawing;

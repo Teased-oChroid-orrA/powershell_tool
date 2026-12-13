@@ -7,6 +7,7 @@
 //! one of a few choices), the plate or the solved model in the centre with the load-travel plot under it, the results on the
 //! right. The viewport shows the plate, then the solved model coloured by equivalent plastic strain. Nothing here computes mechanics:
 //! `inputs.rs` turns the case into the two solvers' inputs, `run.rs` runs them on a worker, `cards.rs` shows the answer.
+pub(super) mod rollup;
 mod cards;
 pub mod inputs;
 pub mod run;

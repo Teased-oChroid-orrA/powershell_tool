@@ -220,6 +220,17 @@ pub(super) fn paint(painter: &Painter, rect: Rect, id: &str, p: &Palette, surfac
             pen.line(&curve, a);
             pen.circle((24.0, 14.0), 2.2, a, pf);
         }
+        "margin-summary" => {
+            // Roll-up table frame (dim) with ranked margin bars; lowest margin highlighted (accent).
+            pen.rect((7.0, 8.0, 34.0, 32.0), 2.5, d, None);
+            pen.line(&[(7.0, 15.0), (41.0, 15.0)], d);
+            pen.line(&[(11.0, 21.0), (21.0, 21.0)], a);
+            pen.line(&[(25.0, 21.0), (37.0, 21.0)], a);
+            pen.line(&[(11.0, 27.0), (21.0, 27.0)], d);
+            pen.line(&[(25.0, 27.0), (34.0, 27.0)], d);
+            pen.line(&[(11.0, 33.0), (21.0, 33.0)], d);
+            pen.line(&[(25.0, 33.0), (31.0, 33.0)], d);
+        }
         _ => return false,
     }
     true

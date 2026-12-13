@@ -4,6 +4,7 @@
 //! Inputs are cards of rows (a typed number, a switch, the material picker), the results follow every edit in their own
 //! cards. Nothing here computes a stress: `lug-solver` does through `model::run`, on a worker a moment after the inputs
 //! stop changing, and the picture is the nodal field that solve read its results from (`LugRun::field`).
+pub(super) mod rollup;
 mod cards;
 pub mod drawing;
 pub mod file;

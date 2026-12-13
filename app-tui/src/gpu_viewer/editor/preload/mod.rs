@@ -8,6 +8,7 @@
 //! on the general kernel (`fe_check::run_with_field`, on a worker a moment after the joint stops changing). That one
 //! solve gives the member-compliance cross-check, the FE-equivalent cone angle the solver can use, and the stress the
 //! picture is coloured by.
+pub(super) mod rollup;
 mod cards;
 pub mod drawing;
 pub mod file;
