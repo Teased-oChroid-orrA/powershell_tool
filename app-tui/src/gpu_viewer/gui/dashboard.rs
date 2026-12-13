@@ -429,7 +429,7 @@ mod tests {
         assert!(rail.x < 232.0, "the buttons are in the left rail at 1100 px");
         frames(&mut gui, &mut dash, click(rail));
         assert_eq!(dash.group, Some(Group::Data));
-        assert_eq!(tiles(&gui), ["Search", "Material Lookup"]);
+        assert_eq!(tiles(&gui), ["Search", "Margin Summary", "Material Lookup"]);
         // The same buttons as chips above the tiles in a narrow window.
         let narrow = |events| egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 1700.0))), events, ..Default::default() };
         let run = |gui: &mut Gui, dash: &mut Dashboard, events| {
