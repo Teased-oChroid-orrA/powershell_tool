@@ -83,16 +83,17 @@ const PSI: f64 = 0.006_894_757_293_168_361;
 
 /// Longest spelling first: "in-lbf" is not inches.
 static UNITS: &[Unit] = &[
-    unit("lbf\u{b7}in", "N\u{b7}m", TORQUE, 2),
-    unit("lbf-in", "N\u{b7}m", TORQUE, 2),
-    unit("in\u{b7}lbf", "N\u{b7}m", TORQUE, 2),
-    unit("in-lbf", "N\u{b7}m", TORQUE, 2),
-    unit("in-lb", "N\u{b7}m", TORQUE, 2),
+    unit("lbf\u{b7}in", "N\u{b7}m", TORQUE, 3),
+    unit("lbf-in", "N\u{b7}m", TORQUE, 3),
+    unit("in\u{b7}lbf", "N\u{b7}m", TORQUE, 3),
+    unit("in-lbf", "N\u{b7}m", TORQUE, 3),
+    unit("in-lb", "N\u{b7}m", TORQUE, 3),
     unit("in/lbf", "mm/N", 25.4 / POUND_FORCE, 6),
     unit("lbf/in", "N/mm", POUND_FORCE / 25.4, 1),
     unit("psi\u{b7}in", "N/mm", POUND_FORCE / 25.4, 1),
     unit("in\u{b2}", "mm\u{b2}", 645.16, 1),
     unit("in^2", "mm^2", 645.16, 1),
+    unit("lb/in^3", "kg/m^3", 27_679.904_710_203_122, 0),
     unit("in\u{b3}", "mm\u{b3}", 16_387.064, 0),
     unit("in^3", "mm^3", 16_387.064, 0),
     unit("in\u{2074}", "mm\u{2074}", 416_231.425_6, 0),
@@ -101,6 +102,8 @@ static UNITS: &[Unit] = &[
     unit("psi", "MPa", PSI, 2),
     unit("ksi", "MPa", PSI * 1000.0, 1),
     unit("Msi", "GPa", PSI * 1000.0, 1),
+    unit("microstrain/F", "microstrain/\u{b0}C", 1.8, 2),
+    unit("uin/in/F", "um/m/\u{b0}C", 1.8, 2),
     degrees("\u{b0}F"),
     degrees("deg F"),
     degrees("F"),
@@ -356,8 +359,8 @@ mod tests {
             ("1,234,567 lbf", "5,491,627.6 N"),
             ("42.1 ksi", "290.3 MPa"),
             ("29.0 Msi", "199.9 GPa"),
-            ("120.00 in-lbf", "13.56 N\u{b7}m"),
-            ("360 lbf-in", "40.67 N\u{b7}m"),
+            ("120.00 in-lbf", "13.558 N\u{b7}m"),
+            ("360 lbf-in", "40.675 N\u{b7}m"),
             ("0.0750 in^2", "48.4 mm^2"),
             ("1.20e-6 in/lbf", "0.00000685 mm/N"),
             ("0.4990 to 0.5010 in", "12.675 to 12.725 mm"),
@@ -437,5 +440,24 @@ mod tests {
         assert_eq!(bare("n/a", def("psi")), "n/a");
         assert_eq!(unit_list("in \u{b7} lbf \u{b7} psi \u{b7} deg"), Some("mm \u{b7} N \u{b7} MPa \u{b7} deg".into()));
         assert_eq!(unit_list("Press \u{b7} in"), None);
+    }
+
+    #[test]
+    fn density_and_thermal_expansion_convert_and_round_trip() {
+        assert_eq!(to_si("0.100 lb/in^3", false), "2768 kg/m^3");
+        assert_eq!(to_si("12.5 microstrain/F", false), "22.50 microstrain/\u{b0}C");
+        assert_eq!(to_si("12.5 uin/in/F", false), "22.50 um/m/\u{b0}C");
+        assert_eq!(header("Density (lb/in^3)").map(|h| h.0), Some("Density (kg/m^3)".into()));
+        assert_eq!(bare("0.100", def("lb/in^3")), "2768");
+
+        let rho = def("lb/in^3");
+        let rho_si = to_si("0.100 lb/in^3", false);
+        let rho_us: f64 = to_us(&rho_si, rho, false).parse().unwrap();
+        assert!((rho_us - 0.1).abs() < 1e-4);
+
+        let alpha = def("microstrain/F");
+        let alpha_si = to_si("12.5 microstrain/F", false);
+        let alpha_us: f64 = to_us(&alpha_si, alpha, false).parse().unwrap();
+        assert!((alpha_us - 12.5).abs() < 1e-12);
     }
 }

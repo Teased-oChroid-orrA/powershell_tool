@@ -752,6 +752,38 @@ impl Authoring for EccentricSession {
     fn context_menu(&self) -> Vec<Item> {
         self.menu_bar().into_iter().find(|m| m.title == "Analysis").map(|m| m.items).unwrap_or_default()
     }
+    fn study(&self) -> Option<super::authoring::Study> {
+        let targets: Vec<model::NumberTarget> = model::field_rows(self.st.ui.advanced_open)
+            .into_iter()
+            .filter_map(|r| match r {
+                model::FieldRow::Number(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        if targets.is_empty() {
+            return None;
+        }
+        let knobs = targets
+            .iter()
+            .map(|&t| super::authoring::Knob { label: t.label().to_string(), value: self.st.ui.number_value(t) })
+            .collect();
+        let base_ui = self.st.ui.clone();
+        let base_bushing = self.bushing.clone();
+        let eval = Box::new(move |i: usize, v: f64| -> Result<(f64, String), String> {
+            let &target = targets.get(i).ok_or_else(|| "invalid knob index".to_string())?;
+            let mut ui = base_ui.clone();
+            if !ui.commit_number(target, v) {
+                return Err("non-finite value".to_string());
+            }
+            let input = model::build_input(&base_bushing, &ui)?;
+            let analysis = eccentric_bushing::analyze(&input)?;
+            if !analysis.margin.is_finite() {
+                return Err("no spin torque at this load angle".to_string());
+            }
+            Ok((analysis.margin, "Spin margin".to_string()))
+        });
+        Some(super::authoring::Study { margin_name: "Spin margin".to_string(), knobs, eval })
+    }
 }
 
 

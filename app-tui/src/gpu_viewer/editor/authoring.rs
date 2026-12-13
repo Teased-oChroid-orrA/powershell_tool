@@ -133,6 +133,22 @@ pub fn flatten(cards: Vec<Card>) -> Vec<DockItem> {
     cards.into_iter().flat_map(|c| std::iter::once(DockItem::Heading(c.title)).chain(c.items)).collect()
 }
 
+/// One numeric input varied by a local sensitivity study.
+#[derive(Clone, Debug)]
+pub struct Knob {
+    pub label: String,
+    pub value: f64,
+}
+
+/// What a one-at-a-time sensitivity study needs from an editor session: the margin it studies, the numeric
+/// knobs to perturb, and a pure evaluator (`Send + Sync`) over a cloned snapshot of the model.
+pub struct Study {
+    pub margin_name: String,
+    pub knobs: Vec<Knob>,
+    /// `(knob_index, value) -> Ok((margin, governing_name)) | Err(reason)`
+    pub eval: Box<dyn Fn(usize, f64) -> Result<(f64, String), String> + Send + Sync>,
+}
+
 pub trait Authoring {
     /// The bench this session is showing.
     fn bench(&self) -> crate::gpu_viewer::bench::Bench;
@@ -330,5 +346,9 @@ pub trait Authoring {
     /// The longer explanation of an input row (its label, then the text), shown by the HTML page as the row's tooltip.
     fn field_hints(&self) -> Vec<(String, String)> {
         Vec::new()
+    }
+    /// Local sensitivity study definition for this session's current inputs, or `None` when not supported.
+    fn study(&self) -> Option<Study> {
+        None
     }
 }

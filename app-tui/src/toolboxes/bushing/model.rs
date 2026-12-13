@@ -833,7 +833,7 @@ impl BushingModel {
 
     /// Solver only - no advice. What trial evaluations use (the advice
     /// search itself calls this, so it must not recurse into `recompute`).
-    fn recompute_output(&mut self) {
+    pub(crate) fn recompute_output(&mut self) {
         self.output = compute(&self.build_inputs());
     }
 

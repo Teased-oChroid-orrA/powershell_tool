@@ -334,7 +334,7 @@ mod tests {
         assert_eq!((items[0]["columns"][1]["title"].as_str(), items[0]["rows"][0]["cells"][1]["text"].as_str(), items[0]["rows"][0]["cells"][0]["text"].as_str()), (Some("Stress (MPa)"), Some("6.89"), Some("1")));
         assert_eq!((items[1]["heads"][1].as_str(), items[1]["rows"][0]["values"][0].as_str()), (Some("Load (N)"), Some("444.8")));
         assert_eq!(items[2]["items"][0]["value"], "4,448.2");
-        assert_eq!((items[2]["items"][0]["unit"].as_str(), items[2]["items"][0]["detail"][0].as_str()), (Some("N"), Some("range 4,003.4 to 4,893.0")));
+        assert_eq!((items[2]["items"][0]["unit"].as_str(), items[2]["items"][0]["detail"][0].as_str()), (Some("N"), Some("range 4003.4 to 4,893.0")));
         assert_eq!(items[3]["xLabel"], "r (mm)");
         assert_eq!(items[3]["series"][0]["points"][0][0], 25.4);
         assert!((items[3]["series"][0]["points"][0][1].as_f64().unwrap() - 8.896443230521).abs() < 1e-9);

@@ -90,6 +90,7 @@ function table(it) {
   return `<table class="mx"><thead>${head}</thead><tbody>${rows}</tbody></table>${it.hint ? `<p class="sm">${esc(it.hint)}</p>` : ''}${it.footer ? `<p class="sm${tn(it.footerTone)}">${esc(it.footer)}</p>` : ''}`;
 }
 function compare(it) {
+  if (!it.rows || !it.rows.length) return it.footer ? `<p class="sm">${esc(it.footer)}</p>` : '';
   const head = `<tr>${it.heads.map((h, i) => `<th${i ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr>`;
   const rows = it.rows.map((r) => `<tr class="${r.governing ? 'gov' : ''}${r.dim ? ' dimrow' : ''}"><td>${esc(r.title)}${r.chip ? ` <span class="chipc${tn(r.chip.tone)}">${esc(r.chip.text)}</span>` : ''}${r.detail ? `<span class="role">${esc(r.detail)}</span>` : ''}</td>${r.values.map((v) => `<td class="r">${esc(v)}</td>`).join('')}</tr>`).join('');
   return `<table class="mx"><thead>${head}</thead><tbody>${rows}</tbody></table>${it.footer ? `<p class="sm">${esc(it.footer)}</p>` : ''}`;

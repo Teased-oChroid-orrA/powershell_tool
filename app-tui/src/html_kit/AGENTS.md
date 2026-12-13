@@ -35,6 +35,8 @@
 - **`window.__<global>.recv`** is how the program talks to the page; the page's `kit.listen(name, fn)` must use the
   `Spec::global`.
 - **`Workbench::tick` also runs after every page message** (a click shows at once), not just on the poll timer.
+- **US/SI display conversion is boundary-only (`units.rs`, `page_host/si.rs`, `materials_host`)**: solvers, case files, and reports stay US customary; `Bridge` converts snapshots, drawings, and 3D scene fields in SI and converts typed inputs / floor sliders back via `units::to_us` (ADR-038).
+- **Generic A/B compare and background sensitivity (`page_host/{bridge,sensitivity}.rs`)**: `PageAct::{Pin,Unpin}` stores US+SI baselines in memory; `PageAct::{RunSensitivity,CancelSensitivity}` runs central `±5%` differences via `Authoring::study()` on a cancellable background thread (ADR-038).
 - **The web view is not `Send`**: slow work belongs on a thread of the workbench's own that answers with
   `Event::Reply` through the proxy `run`'s `make` closure receives (Taper's solver does).
 - **NumberFlow has one copy** (`ui/numberflow.js`, `ui/vendor/`). Hosts' `ui::asset` fall back to

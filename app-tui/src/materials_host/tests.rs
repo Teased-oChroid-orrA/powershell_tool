@@ -429,7 +429,7 @@ fn ml15_the_page_hides_the_rail_below_1080_px_behind_a_button() {
 #[test]
 fn every_message_the_page_posts_is_one_the_bridge_knows() {
     let app = std::str::from_utf8(super::ui::asset("app.js").unwrap().1).unwrap();
-    let known = ["ready", "search", "clearSearch", "select", "move", "mark", "markCurrent", "clearMarks", "compare", "group", "basis", "form", "floor", "clearFloor", "clearFacets", "sort", "esc", "export", "theme", "selftest"];
+    let known = ["ready", "search", "clearSearch", "select", "move", "mark", "markCurrent", "clearMarks", "compare", "group", "basis", "form", "floor", "clearFloor", "clearFacets", "sort", "esc", "export", "units", "theme", "selftest"];
     let mut posted: Vec<&str> = app.split("op: '").skip(1).filter_map(|t| t.split('\'').next()).collect();
     posted.extend(app.split("data-act=\"").skip(1).filter_map(|t| t.split('"').next()));
     posted.sort_unstable();
@@ -437,4 +437,52 @@ fn every_message_the_page_posts_is_one_the_bridge_knows() {
     for op in posted {
         assert!(known.contains(&op), "the page posts {op:?}, which the bridge does not know");
     }
+}
+
+#[test]
+fn si_mode_converts_rows_grids_chips_and_round_trips_floors() {
+    let mut b = bridge();
+    let (_, us_snap) = send(&mut b, json!({"op": "search", "text": "7075 t6"}));
+    assert_eq!(us_snap["si"], false);
+    assert!(us_snap["units"].as_str().unwrap().starts_with("US:"));
+
+    let (rows_us, _) = page(&mut b);
+    let (a, c) = (rows_us[0][0].as_u64().unwrap(), rows_us[1][0].as_u64().unwrap());
+    send(&mut b, json!({"op": "mark", "i": a}));
+    send(&mut b, json!({"op": "mark", "i": c}));
+
+    // Switch to SI and verify no US unit strings remain in rows, detail, marked, floors, or chips.
+    let (rows_si, si_snap) = send(&mut b, json!({"op": "units", "si": true}));
+    assert_eq!(si_snap["si"], true);
+    assert!(si_snap["units"].as_str().unwrap().starts_with("SI:"));
+    assert!(!rows_si.is_empty());
+
+    let us_units = ["ksi", "lb/in^3", "microstrain/F", "uin/in/F"];
+    let prop_text = si_snap["detail"].to_string();
+    for u in us_units {
+        assert!(!prop_text.contains(u), "property detail still contains {u}: {prop_text}");
+    }
+    assert!(prop_text.contains("\"LT 468.8\""), "tagged strength should convert to MPa: {prop_text}");
+    let marked_detail = si_snap["marked"][0]["detail"].as_str().unwrap();
+    assert!(marked_detail.contains("MPa") && marked_detail.contains("kg/m^3"), "{marked_detail}");
+    assert!(!marked_detail.contains("ksi") && !marked_detail.contains("lb/in^3"), "{marked_detail}");
+
+    // Compare grid in SI also converts every unit.
+    let (_, cmp_snap) = send(&mut b, json!({"op": "compare"}));
+    let cmp_text = cmp_snap["detail"]["grid"].to_string();
+    for u in us_units {
+        assert!(!cmp_text.contains(u), "compare grid still contains {u}: {cmp_text}");
+    }
+
+    // Set Fty floor in SI (689.4757293168361 MPa == 100.0 ksi) and verify US state does not drift.
+    let fty_100_si = crate::units::named("ksi").unwrap().si_value(100.0, false).to_string();
+    let (_, floor_si) = send(&mut b, json!({"op": "floor", "id": 0, "text": fty_100_si}));
+    assert_eq!(floor_si["floors"][0]["active"], true);
+    assert_eq!(floor_si["floors"][0]["unit"], "MPa");
+    assert!(floor_si["chips"][0]["label"].as_str().unwrap().contains("MPa"));
+
+    let (_, back_us) = send(&mut b, json!({"op": "units", "si": false}));
+    let us_val = back_us["floors"][0]["value"].as_f64().unwrap();
+    assert!((us_val - 100.0).abs() < 1e-9, "expected 100.0 ksi, got {us_val}");
+    assert_eq!(back_us["chips"][0]["label"], "Fty >= 100 ksi");
 }

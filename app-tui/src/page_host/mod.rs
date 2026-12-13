@@ -10,4 +10,5 @@ mod bench;
 pub mod bridge;
 pub mod draw;
 pub mod model;
+pub mod sensitivity;
 mod si;

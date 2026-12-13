@@ -802,6 +802,39 @@ impl Authoring for BushingSession {
     fn context_menu(&self) -> Vec<Item> {
         self.menu_bar().into_iter().find(|m| m.title == "View").map(|m| m.items).unwrap_or_default()
     }
+    fn study(&self) -> Option<super::authoring::Study> {
+        let targets: Vec<NumberTarget> = self
+            .rows()
+            .into_iter()
+            .filter_map(|r| match r {
+                FieldRow::Number(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        if targets.is_empty() {
+            return None;
+        }
+        let knobs = targets
+            .iter()
+            .map(|&t| super::authoring::Knob { label: t.label().to_string(), value: self.st.model.number_value(t) })
+            .collect();
+        let base = self.st.model.clone();
+        let eval = Box::new(move |i: usize, v: f64| -> Result<(f64, String), String> {
+            let &target = targets.get(i).ok_or_else(|| "invalid knob index".to_string())?;
+            if !v.is_finite() {
+                return Err("non-finite value".to_string());
+            }
+            let mut m = base.clone();
+            m.set_number(target, v);
+            m.recompute_output();
+            let gov = &m.output.governing;
+            if !gov.margin.is_finite() {
+                return Err(format!("{} margin is not finite", gov.name));
+            }
+            Ok((gov.margin, gov.name.to_string()))
+        });
+        Some(super::authoring::Study { margin_name: "Governing margin".to_string(), knobs, eval })
+    }
 }
 
 #[cfg(test)]

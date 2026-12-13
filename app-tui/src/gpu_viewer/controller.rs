@@ -127,6 +127,17 @@ pub enum UiAction {
     RestoreRecovery,
     /// Switch between the dashboard and the open workbenches of the dashboard window (ADR-024).
     Nav(super::nav::NavAct),
+    /// Page-level tools (A/B pin compare, sensitivity sweep) handled by `page_host`.
+    Page(PageAct),
+}
+
+/// Actions owned by `page_host` HTML workbench pages rather than the core editor session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageAct {
+    Pin,
+    Unpin,
+    RunSensitivity,
+    CancelSensitivity,
 }
 
 /// What the Window menu can ask of the adaptive layout (ADR-018).
@@ -199,7 +210,7 @@ pub struct ViewState {
 impl ViewState {
     /// The part of the view that persists between sessions.
     pub fn display_settings(&self) -> super::display::DisplaySettings {
-        super::display::DisplaySettings { style: self.style, background: self.background, key_colours: self.key_colours, panel_pos: self.panel_pos, page_layout: self.page_layout }
+        super::display::DisplaySettings { style: self.style, background: self.background, key_colours: self.key_colours, panel_pos: self.panel_pos, page_layout: self.page_layout, ..Default::default() }
     }
 
     /// Take the stored display style, colours and layout (a workbench shown in the dashboard window keeps the window's).

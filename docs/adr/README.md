@@ -43,3 +43,4 @@ for Sections 13 and 15.
 | [033](ADR-033-lug-html-window.md) | The Lug Analysis workbench is an HTML window over the one Lug session, a process of its own | Accepted (2026-12-08; builds on ADR-030, ADR-031) |
 | [034](ADR-034-preload-html-window.md) | The Preload Analysis workbench is an HTML window over `page_host`; the egui window is removed | Accepted (2026-12-12; follows ADR-031) |
 | [036](ADR-036-html-3d-viewport.md) | FEA Workbench, Assembly Joints and dashboard as HTML windows; 3D in WebGL2, binary geometry over the private protocol | Proposed (owner direction, 2026-12-12; design and measurement only) |
+| [038](ADR-038-shared-workbench-units-compare-sensitivity.md) | Shared US/SI display toggle, in-memory A/B compare, and background sensitivity chart in `page_host` / `html_kit` / `materials_host` | Accepted (2026-12-12; builds on ADR-030) |

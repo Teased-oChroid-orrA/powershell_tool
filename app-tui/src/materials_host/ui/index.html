@@ -19,6 +19,7 @@
   <button class="ghost" id="bRefine" title="Show or hide the Refine rail">Refine</button>
   <button id="bExport" title="Save the plain-text report (Ctrl/Cmd+E)">Export report</button>
   <button class="ghost" id="bHelp" title="Keys and what the numbers mean">Help</button>
+  <button class="ghost" id="bUnits" title="Show values in SI or US customary units. Exported reports stay US customary.">SI units</button>
   <button class="ghost" id="bTheme" title="Light or dark">Light</button>
 </header>
 <nav class="steps" aria-label="Workflow">
@@ -68,7 +69,7 @@
     <tr><td><kbd>Esc</kbd></td><td>Leave Compare, else clear the search</td></tr>
     <tr><td><kbd>Ctrl/Cmd+E</kbd></td><td>Export the report (the filter, the comparison and every listed material)</td></tr>
     <tr><td><kbd>/</kbd> · <kbd>Ctrl/Cmd+F</kbd></td><td>Go to the search box</td></tr></table>
-    <ul><li><b>Values are MIL-HDBK-5J design values in ksi, lb/in^3 and in</b>, plus a curated table of typical values (no basis, no density). A dash is a value the source does not give.</li>
+    <ul><li id="helpUnits"><b>Values are MIL-HDBK-5J design values in ksi, lb/in^3 and in</b>, plus a curated table of typical values (no basis, no density). A dash is a value the source does not give.</li>
     <li><b>The counts</b> in the Refine rail say how many materials each choice would show with your other choices kept.</li>
     <li><b>Compare</b> uses the lowest grain direction for strengths; the star marks the largest value of a row where larger is better.</li>
     <li>A material with no density never passes a density limit, so the curated typical values drop out under one.</li></ul></div>
