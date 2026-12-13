@@ -12,7 +12,7 @@ main{grid-template-columns:236px minmax(0,1fr)}
 .tile.zero b{color:var(--muted)}
 .run{flex:1;min-width:280px;display:grid;align-content:center;gap:5px;padding:0 6px}
 .run .bar{height:6px;border-radius:9px;background:var(--field);overflow:hidden}
-.run .bar i{display:block;height:100%;background:linear-gradient(90deg,#d96b2b,#ffc47a);transition:width .2s}
+.run .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 78%,white));transition:width .2s}
 .grid{overflow:auto;background:var(--view);min-height:0}
 .grid th{top:0;background:var(--panel);padding:7px 8px}
 .grid th.r{text-align:right}

@@ -31,7 +31,8 @@
 
 - **Cascade order is the contract.** `kit.css`, then `workbench.css`, then the page's `style.css`. The before/after
   render diff (computed style + rect of every element, Search, Bushing and Taper) was identical for the split; if a
-  rule moves between files, redo that diff.
+  rule moves between files, redo that diff. Derive accent/surface shades from `var(--accent)`, `var(--accentInk)`, and
+  `var(--line)` (Graphite Amber tokens via `palette_message`, ADR-039) rather than hardcoding hex colours.
 - **`window.__<global>.recv`** is how the program talks to the page; the page's `kit.listen(name, fn)` must use the
   `Spec::global`.
 - **`Workbench::tick` also runs after every page message** (a click shows at once), not just on the poll timer.

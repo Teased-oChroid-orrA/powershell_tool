@@ -86,6 +86,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Bushing workbench as an HTML window (host, bridge, page; inventory and mockup C) | `docs/bushing-workbench-redesign.md`; `docs/adr/ADR-028-bushing-html-window.md` |
 | Shared HTML workbench kit (window, runtime choice, page files, self test; checklist for a new workbench) | `app-tui/src/html_kit/AGENTS.md`; `docs/adr/ADR-030-html-workbench-kit.md` |
 | Shared US/SI toggle, A/B compare, and sensitivity chart across HTML workbenches | `docs/adr/ADR-038-shared-workbench-units-compare-sensitivity.md`; `app-tui/src/html_kit/AGENTS.md` |
+| Graphite Amber design system (`theme.rs`, `html_kit`, all 9 HTML workbenches, Warm Heritage option) | `docs/adr/ADR-039-graphite-amber-design-system.md`; `app-tui/src/html_kit/AGENTS.md` |
 | Eccentric Bushing workbench as an HTML window over `page_host` (host, shared panes kit, inventory EC-01..47) | `docs/eccentric-workbench-redesign.md`; `docs/adr/ADR-031-eccentric-html-window.md`; `app-tui/src/eccentric_host/AGENTS.md` |
 | Material Lookup as an HTML window (inventory ML-01..15, host, page) | `docs/materials-workbench-redesign.md`; `docs/adr/ADR-032-materials-html-window.md`; `app-tui/src/materials_host/AGENTS.md` |
 | Preload Analysis workbench as an HTML window (inventory PR-01..56, section view, joint curves) | `docs/preload-workbench-redesign.md`; `docs/adr/ADR-034-preload-html-window.md`; `app-tui/src/preload_host/AGENTS.md` |

@@ -156,8 +156,8 @@ fn dimmed(c: Color32, f: f32) -> Color32 {
     Color32::from_rgb(ch(c.r()), ch(c.g()), ch(c.b()))
 }
 
-/// The evening and night palette at warmth `w` (0.5 is the exact designed hex values; deeper night is more amber and
-/// its foreground colours are dimmer; towards day it stays a warm brown).
+/// The evening and night palette at warmth `w` (0.5 is the designed Graphite Amber dark hex values; deeper night
+/// warms towards amber and dims foregrounds for dark-adapted eyes).
 fn warm_dark(w: f32) -> Palette {
     let s = (w - DEFAULT_WARMTH) * 2.0;
     let dim = 1.0 - 0.14 * s.max(0.0);
@@ -165,45 +165,45 @@ fn warm_dark(w: f32) -> Palette {
     let fg = |h: u32| dimmed(hex(h), dim);
     Palette {
         dark: true,
-        bg: hex(0x211E19),
-        panel: hex(0x302A21),
-        raised: hex(0x393126),
-        side: hex(0x191712),
-        line: hex(0x494032),
-        text: fg(0xF0DFC2),
-        dim: fg(0xC4B397),
-        muted: fg(0xA18D70),
-        accent: fg(0xD6A85F),
-        link: fg(0xD6B477),
-        select: hex(0x493A28),
-        on_accent: hex(0x211E19),
-        good: fg(0xB5B88A),
-        warn: fg(0xD5A45F),
-        bad: fg(0xD18B78),
+        bg: hex(0x0E1117),
+        panel: hex(0x141922),
+        raised: hex(0x1B222F),
+        side: hex(0x090C11),
+        line: hex(0x2A3446),
+        text: fg(0xF1F5F9),
+        dim: fg(0xCBD5E1),
+        muted: fg(0x8B98A9),
+        accent: fg(0xF59E0B),
+        link: fg(0xFBBF24),
+        select: hex(0x322614),
+        on_accent: hex(0x1A1002),
+        good: fg(0x22C55E),
+        warn: fg(0xF59E0B),
+        bad: fg(0xF87171),
     }
 }
 
-/// The daytime palette at warmth `w`: warm paper and ink, neutral at full daylight and a little creamier towards dusk.
+/// The daytime palette at warmth `w`: Graphite Amber Light (`#EEF2F6` / `#FFFFFF` / `#B45309`), neutral at full daylight and warmer towards dusk.
 fn paper(w: f32) -> Palette {
     let s = w * 0.5;
     let hex = |h: u32| tint(Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8), s);
     Palette {
         dark: false,
-        bg: hex(0xE9E5DC),
-        panel: hex(0xF7F4ED),
-        raised: hex(0xEFEBE2),
-        side: hex(0xE0DBD0),
-        line: hex(0xD2CCBF),
-        text: hex(0x231F18),
-        dim: hex(0x5F5648),
-        muted: hex(0x7B715F),
-        accent: hex(0x9A5B00),
-        link: hex(0x8A5200),
-        select: hex(0xF0DDB4),
+        bg: hex(0xEEF2F6),
+        panel: hex(0xFFFFFF),
+        raised: hex(0xF8FAFC),
+        side: hex(0xE4EAF1),
+        line: hex(0xCBD5E1),
+        text: hex(0x0F172A),
+        dim: hex(0x334155),
+        muted: hex(0x5B687A),
+        accent: hex(0xB45309),
+        link: hex(0x92400E),
+        select: hex(0xFDE68A),
         on_accent: Color32::WHITE,
-        good: hex(0x4F6B22),
-        warn: hex(0xA35A00),
-        bad: hex(0xB23A24),
+        good: hex(0x15803D),
+        warn: hex(0xB45309),
+        bad: hex(0xDC2626),
     }
 }
 
@@ -253,27 +253,27 @@ fn visuals(dark: bool) -> egui::Visuals {
     v.extreme_bg_color = p.bg;
     v.faint_bg_color = p.raised;
     v.window_stroke = Stroke::new(1.0, p.line);
-    v.window_corner_radius = CornerRadius::same(10);
+    v.window_corner_radius = CornerRadius::same(8);
     v.menu_corner_radius = CornerRadius::same(8);
     v.window_shadow = egui::Shadow {
-        offset: [0, 6],
-        blur: 22,
+        offset: [0, 8],
+        blur: 24,
         spread: 0,
-        color: Color32::from_black_alpha(if dark { 110 } else { 46 }),
+        color: Color32::from_black_alpha(if dark { 140 } else { 36 }),
     };
     v.popup_shadow = v.window_shadow;
     v.selection.bg_fill = p.select;
     v.selection.stroke = Stroke::new(1.0, p.accent);
     v.hyperlink_color = p.link;
     v.override_text_color = Some(p.text);
-    let r = CornerRadius::same(6);
+    let r = CornerRadius::same(8);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = p.panel;
     w.noninteractive.bg_stroke = Stroke::new(1.0, p.line);
     w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
     w.inactive.weak_bg_fill = Color32::TRANSPARENT;
     w.inactive.bg_fill = p.raised;
-    w.inactive.bg_stroke = Stroke::NONE;
+    w.inactive.bg_stroke = Stroke::new(1.0, p.line.gamma_multiply(0.55));
     w.inactive.fg_stroke = Stroke::new(1.0, p.text);
     w.hovered.weak_bg_fill = p.raised;
     w.hovered.bg_fill = p.raised;
@@ -451,20 +451,20 @@ mod tests {
         let hex = |h: u32| Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8);
         let p = palette(true);
         let want = [
-            (p.bg, 0x211E19),
-            (p.side, 0x191712),
-            (p.panel, 0x302A21),
-            (p.raised, 0x393126),
-            (p.text, 0xF0DFC2),
-            (p.dim, 0xC4B397),
-            (p.muted, 0xA18D70),
-            (p.line, 0x494032),
-            (p.accent, 0xD6A85F),
-            (p.link, 0xD6B477),
-            (p.good, 0xB5B88A),
-            (p.warn, 0xD5A45F),
-            (p.bad, 0xD18B78),
-            (p.select, 0x493A28),
+            (p.bg, 0x0E1117),
+            (p.side, 0x090C11),
+            (p.panel, 0x141922),
+            (p.raised, 0x1B222F),
+            (p.text, 0xF1F5F9),
+            (p.dim, 0xCBD5E1),
+            (p.muted, 0x8B98A9),
+            (p.line, 0x2A3446),
+            (p.accent, 0xF59E0B),
+            (p.link, 0xFBBF24),
+            (p.good, 0x22C55E),
+            (p.warn, 0xF59E0B),
+            (p.bad, 0xF87171),
+            (p.select, 0x322614),
         ];
         for (got, h) in want {
             assert_eq!(got, hex(h), "{h:06X}");
@@ -522,16 +522,13 @@ mod tests {
     }
 
     #[test]
-    fn every_surface_stays_warm_never_a_cool_charcoal() {
-        for i in 0..=20 {
-            let w = i as f32 / 20.0;
-            for dark in [false, true] {
-                let p = palette_at(dark, w);
-                for (name, c) in [("bg", p.bg), ("side", p.side), ("panel", p.panel), ("raised", p.raised), ("line", p.line)] {
-                    assert!(c.b() <= c.r(), "{name} turned cool at warmth {w}, dark={dark}: {c:?}");
-                }
-            }
-        }
+    fn every_surface_step_is_distinct_and_monotonic() {
+        let p_dark = palette_at(true, DEFAULT_WARMTH);
+        assert!(lum(p_dark.side) < lum(p_dark.bg) && lum(p_dark.bg) < lum(p_dark.panel) && lum(p_dark.panel) < lum(p_dark.raised), "dark surfaces must step cleanly: side < bg < panel < raised");
+        let p_light = palette_at(false, 0.0);
+        assert!(lum(p_light.side) < lum(p_light.bg) && lum(p_light.bg) < lum(p_light.raised) && lum(p_light.raised) < lum(p_light.panel), "light surfaces must stay distinct");
+        let night = palette_at(true, 1.0);
+        assert!(night.bg.b() < p_dark.bg.b(), "deep night lowers blue channel");
     }
 
     #[test]

@@ -45,3 +45,4 @@ for Sections 13 and 15.
 | [035](ADR-035-pressure-vessel-html-window.md) | The Pressure Vessel workbench is an HTML window over `page_host`; the egui window is removed | Accepted (2026-12-12; follows ADR-031) |
 | [036](ADR-036-html-3d-viewport.md) | FEA Workbench, Assembly Joints and dashboard as HTML windows; 3D in WebGL2, binary geometry over the private protocol | Proposed (owner direction, 2026-12-12; design and measurement only) |
 | [038](ADR-038-shared-workbench-units-compare-sensitivity.md) | Shared US/SI display toggle, in-memory A/B compare, and background sensitivity chart in `page_host` / `html_kit` / `materials_host` | Accepted (2026-12-12; builds on ADR-030) |
+| [039](ADR-039-graphite-amber-design-system.md) | Graphite Amber unified design system (`theme.rs`, `html_kit`, all 9 HTML workbenches, Warm Heritage library option) | Accepted (2026-12-13; builds on ADR-030) |

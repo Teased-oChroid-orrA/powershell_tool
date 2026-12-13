@@ -20,13 +20,14 @@ pub struct LibraryTheme {
 const HOOK: &str = "Hook Agency, Website color schemes";
 const ASH: &str = "August Ash, 25 Amazing Website Color Schemes";
 
-pub const LIBRARY: [LibraryTheme; 6] = [
+pub const LIBRARY: [LibraryTheme; 7] = [
     LibraryTheme { id: "deep-blue-tan", name: "Deep Blue and Tan", source: HOOK, palette: deep_blue_tan },
     LibraryTheme { id: "pink-green-purple", name: "Pink, Green and Purple", source: HOOK, palette: pink_green_purple },
     LibraryTheme { id: "dark-horse", name: "Dark Horse", source: HOOK, palette: dark_horse },
     LibraryTheme { id: "monochromatic-ocean", name: "Monochromatic Ocean", source: ASH, palette: monochromatic_ocean },
     LibraryTheme { id: "compelling-complimentary", name: "Compelling Complimentary", source: ASH, palette: compelling_complimentary },
     LibraryTheme { id: "striking-elegance", name: "Striking Elegance", source: ASH, palette: striking_elegance },
+    LibraryTheme { id: "warm-heritage", name: "Warm Heritage", source: "GS Engineering Toolbench (classic)", palette: warm_heritage },
 ];
 
 fn rgb(h: u32) -> Color32 {
@@ -164,6 +165,28 @@ fn compelling_complimentary() -> Palette {
         good: rgb(0x367A25),
         warn,
         bad,
+    }
+}
+
+/// Classic warm dark brown & amber palette preserved from the original Circadian default.
+fn warm_heritage() -> Palette {
+    Palette {
+        dark: true,
+        bg: rgb(0x211E19),
+        panel: rgb(0x302A21),
+        raised: rgb(0x393126),
+        side: rgb(0x191712),
+        line: rgb(0x494032),
+        text: rgb(0xF0DFC2),
+        dim: rgb(0xC4B397),
+        muted: rgb(0xA18D70),
+        accent: rgb(0xD6A85F),
+        link: rgb(0xD6B477),
+        select: rgb(0x493A28),
+        on_accent: rgb(0x211E19),
+        good: rgb(0xB5B88A),
+        warn: rgb(0xD5A45F),
+        bad: rgb(0xD18B78),
     }
 }
 
