@@ -175,37 +175,30 @@ history if a discrepancy is ever suspected.
   `pull_request` trigger. Every push cancels the in-flight run of the same workflow (batch pushes).
 - **OpenCASCADE was retired (ADR-023, 2026-11-19).** No CAD library is linked and no LGPL notice is needed; `git log` before that date holds the `occt` / `occt-source` features and `cadrum` if one is ever needed again.
 
-## CodeGraph-First Engineering Workflow
+## Token-Efficient Tooling: CodeGraph, Graphify & RTK
 
-CodeGraph (`.codegraph/` at the repo root, machine-local) is the primary
-tool for code relationships. Full runbook: `docs/codegraph-workflow.md`.
-Binding rules:
+This repository uses **CodeGraph**, **Graphify**, and **RTK** together on every session to minimize token usage and round-trips. Full CodeGraph engineering runbook: `docs/codegraph-workflow.md`.
 
-- **Use it before deciding**, not just when connected: query callers,
-  callees, types, and dependents before architecture, API, refactor, removal,
-  or shared-crate changes (`engineering-math`, `mechanics-core`, solver
-  crates, `search-core`). Then read the actual source; the graph is not an
-  authority on correctness.
-- **Check freshness.** If the index may be stale, reindex and re-query, or
-  fall back to source. Never present stale graph output as current, and never
-  claim to have used CodeGraph when it was unavailable.
-- **Local repo is the source of truth** over GitHub; never discard local work
-  to sync.
-- **Reuse before writing.** Look for existing implementations (materials,
-  Lamé/press-fit/pressure-vessel math, precision/display, unit conversion,
-  solvers, search/extraction in `search-core`) and keep one authoritative
-  path. Re-check afterward for duplicates and bypassed shared modules.
-- **Debug by tracing the real path** (GUI input -> solver -> validation ->
-  stress/failure -> formatting -> export; or request -> orchestrator ->
-  extraction -> matching -> progress -> report). Never "fix" a numerical or
-  search discrepancy by loosening tolerances, raising iteration limits, or
-  masking failures; find the cause first.
-- **Numerical changes need numerical proof**: analytical/limiting cases,
-  dimensional checks, differential tests (bushing-solver's discipline), and
-  a measurement if the goal is speed or convergence. Keep full precision in
-  calculations; round only at the display boundary; one precision policy.
-- **Verify after**: re-check callers/dependents, then run tests. Neither
-  replaces the other.
+### Verified tool split (always use the right tool first)
+
+| Need | Primary tool | Why / limits (verified locally) |
+|------|--------------|----------------------------------|
+| Read & edit code, trace call flows, check pre-/post-edit blast radius | **CodeGraph** (`codegraph_explore` MCP / `codegraph` CLI; `.codegraph/`, live ~1 s watcher) | Code-only SQLite AST graph (Rust/Python/JS/YAML/XML). Returns **verbatim, line-numbered on-disk source** (Read-equivalent; do not re-`read_file` what it showed) plus call paths and callers/tests in one capped call. Blind to docs/PDFs/images; skips oversized files (`mechanics-core/src/handbook.rs`); warns on unindexed worktrees (fall back to source there). |
+| Docs, ADRs, papers, design rationale, cross-subsystem architecture, doc↔code links | **Graphify** (`graphify` CLI; `graphify-out/graph.json`) | Multi-modal corpus graph (code + Markdown docs/ADRs + PDFs + images + Leiden communities). Use `graphify section "<heading>"` instead of opening whole `.md` files; use `graphify query`, `graphify path`, `graphify explain`, `graphify affected`, `graphify god-nodes` for architecture and cross-boundary links. |
+| Ultra-terse `file:line` lookups without pulling full source bodies | **Graphify** (`graphify def`, `outline`, `importers`, `tests`, `callers --depth N`, `callees`, `chain`) | Tens of tokens per lookup; `callers` includes an `rg` cross-check so do not re-grep to confirm. |
+| Shell / CLI command output (`cargo`, `git`, `ls`, tests) | **RTK** (`rtk`, active automatically via hook) | Condenses noisy command output while keeping errors/signals. Batch related commands into one call; use `rtk recall` / `rtk bypass` only if output is unusable or garbled. |
+| Literal strings, config/comments, oversized/unindexed files, branch-only worktree diffs | Raw `read_file` / `rg` (last resort) | Only after the tools above cannot answer, or to read exact lines `graphify` pointed to. |
+
+### Binding workflow rules
+
+- **Use CodeGraph + Graphify before deciding**, not just when connected: query callers, callees, types, dependents, and relevant ADRs/sections before architecture, API, refactor, removal, or shared-crate changes (`engineering-math`, `mechanics-core`, solver crates, `search-core`). Always trust verified source over graph summaries; neither graph replaces compiler/test checks.
+- **Check freshness.** Respect CodeGraph staleness/worktree banners (sync/reindex or read changed files directly). After modifying code files, run `graphify update .` (AST-only, free) so `graphify-out/` stays current. Never present stale graph output as current, and never claim to have consulted a tool that was unavailable.
+- **No duplicate reads or greps.** Treat source returned by `codegraph_explore` as already Read; do not re-open those files or re-grep callers already checked by `codegraph_explore` or `graphify callers`.
+- **Local repo is the source of truth** over GitHub; never discard local work to sync.
+- **Reuse before writing.** Look for existing implementations (materials, Lamé/press-fit/pressure-vessel math, precision/display, unit conversion, solvers, search/extraction in `search-core`) and keep one authoritative path. Re-check afterward for duplicates and bypassed shared modules.
+- **Debug by tracing the real path** (GUI input -> solver -> validation -> stress/failure -> formatting -> export; or request -> orchestrator -> extraction -> matching -> progress -> report). Never "fix" a numerical or search discrepancy by loosening tolerances, raising iteration limits, or masking failures; find the cause first.
+- **Numerical changes need numerical proof**: analytical/limiting cases, dimensional checks, differential tests (bushing-solver's discipline), and a measurement if the goal is speed or convergence. Keep full precision in calculations; round only at the display boundary; one precision policy.
+- **Verify after**: re-check callers/dependents, update Graphify (`graphify update .`), then run tests. Neither replaces the other.
 
 ## Branching
 
