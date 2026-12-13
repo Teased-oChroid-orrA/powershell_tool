@@ -1,6 +1,7 @@
 # Third-party notices
 
-This file ships next to every release executable (`app-tui.exe`), together with the license texts in `licenses/`.
+This file ships next to every release executable (`app-tui.exe`), together with the license texts in `licenses/` and,
+on Windows, the WebView2 runtime folder described below.
 
 ## Always
 
@@ -35,8 +36,16 @@ On Windows the program links the **Microsoft Edge WebView2 loader** supplied wit
 loader is Copyright (C) Microsoft Corporation and is covered by the BSD 3-Clause license of the Microsoft.Web.WebView2
 SDK package (<https://www.nuget.org/packages/Microsoft.Web.WebView2>); `licenses/webview2-sdk-LICENSE.txt` is that
 package's `LICENSE.txt` (copied from version 1.0.4314.35, 2026-12-06) and must accompany a distributed build. The
-package's `NOTICE.txt` covers its own build tooling, not the loader, and is not reproduced. The WebView2 runtime itself is not part of this program; a Fixed
-Version runtime placed beside it keeps Microsoft's own terms.
+package's `NOTICE.txt` covers its own build tooling, not the loader, and is not reproduced.
+
+## WebView2 runtime (Windows release)
+
+The folder `Microsoft.WebView2.FixedVersionRuntime.<version>.x64` beside `app-tui.exe` is the **Microsoft Edge WebView2
+Runtime (Fixed Version)**, unmodified, Copyright (C) Microsoft Corporation. It is not covered by this program's own
+licences. **It is licensed to you under the Microsoft Software License Terms in
+`licenses/webview2-runtime-LICENSE.txt`; by using this program with that folder you agree to those terms**, and anyone
+who passes this program on must pass those terms on and require the same agreement. Its third-party components keep the
+notices inside the folder. This program switches the runtime's Microsoft Defender SmartScreen off.
 
 The page of the same window animates its numbers with **number-flow 0.6.2** (<https://github.com/barvian/number-flow>,
 Copyright (c) 2024 Maxwell Barvian, MIT). Its `dist/` ES modules are vendored unmodified in `app-tui/src/html_kit/ui/vendor/` except
