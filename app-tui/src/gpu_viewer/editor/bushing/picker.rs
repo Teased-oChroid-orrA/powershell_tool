@@ -122,7 +122,6 @@ impl BushingSession {
                     let tags = if labels.is_empty() { String::new() } else { format!("  {}", labels.join(", ")) };
                     rows.push(CardRow::Choice { label: format!("{}  {:.4} in", e.size_label, e.nominal_in), detail: format!("{tol}{tags}"), action: act(BushingAct::PickBore(i)), current: (e.nominal_in - m.bore_dia).abs() < 1e-9 });
                 }
-                rows.push(CardRow::Choice { label: "Type a value".into(), detail: "a bore that is not a catalog size".into(), action: act(BushingAct::TypeValue(NumberTarget::BoreDia)), current: false });
             }
             Kind::Id => {
                 let all = p.ids.visible();
@@ -131,14 +130,12 @@ impl BushingSession {
                 for (i, r) in all.iter().enumerate().skip(near).take(SHOWN) {
                     rows.push(CardRow::Choice { label: format!("{}  {:.4} in", r.label(), r.id_in()), detail: r.detail(), action: act(BushingAct::PickId(i)), current: (r.id_in() - m.id_bushing).abs() < 1e-9 });
                 }
-                rows.push(CardRow::Choice { label: "Type a value".into(), detail: "an ID that is not a listed size".into(), action: act(BushingAct::TypeValue(NumberTarget::IdBushing)), current: false });
             }
             Kind::Friction => {
                 let q = p.query.to_lowercase();
                 for (i, f) in FRICTION_TYPICALS.iter().enumerate().filter(|(_, f)| q.trim().is_empty() || f.label.to_lowercase().contains(q.trim())) {
                     rows.push(CardRow::Choice { label: format!("{:.2}  {}", f.value, f.label), detail: f.note.chars().take(70).collect::<String>() + if f.note.chars().count() > 70 { "..." } else { "" }, action: act(BushingAct::PickFriction(i)), current: (f.value - m.friction).abs() < 1e-9 });
                 }
-                rows.push(CardRow::Choice { label: "Type a value".into(), detail: "a coefficient that is not listed".into(), action: act(BushingAct::TypeValue(NumberTarget::Friction)), current: false });
             }
         }
         if more > 0 {

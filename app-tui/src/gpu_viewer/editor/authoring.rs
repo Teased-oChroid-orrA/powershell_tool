@@ -345,4 +345,8 @@ pub trait Authoring {
     fn study(&self) -> Option<Study> {
         None
     }
+    /// One-shot right-pane tab focus signal (`("fixes" | "cross" | "results", seq)`), bumped when an action opens a tab.
+    fn focus_tab(&self) -> Option<(String, u64)> {
+        None
+    }
 }

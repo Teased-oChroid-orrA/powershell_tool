@@ -201,6 +201,8 @@ pub struct Parts<'a> {
     pub fix: Option<(String, crate::gpu_viewer::controller::UiAction)>,
     /// The tooltip of an input row, by its label.
     pub hints: &'a [(String, String)],
+    /// One-shot tab focus request (`tab`, monotonic `seq`).
+    pub focus_tab: Option<(String, u64)>,
 }
 
 pub fn snapshot(p: &Parts, a: &mut Actions) -> Value {
@@ -224,5 +226,6 @@ pub fn snapshot(p: &Parts, a: &mut Actions) -> Value {
         "dialog": w.dialog.as_ref().map(|d| dialog(a, d)),
         "valueCard": p.value_card.map(|c| value_card(a, c)),
         "hints": p.hints.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
+        "focusTab": p.focus_tab.as_ref().map(|(tab, seq)| json!({"tab": tab, "seq": seq})),
     })
 }

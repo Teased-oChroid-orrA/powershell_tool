@@ -242,9 +242,10 @@ function patchOverlay(ov, html) {
   lastHtml.set(ov, html);
   return true;
 }
-let overlayTitle = '';
+let overlayTitle = '', lastFocused = null;
 function paintOverlay(s) {
   const ov = $('overlay');
+  const wasOpen = !ov.hidden;
   const d = s.dialog, c = s.valueCard;
   let html = '';
   if (c) {
@@ -261,11 +262,22 @@ function paintOverlay(s) {
     html = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(d.title)}"><div class="dh"><strong>${esc(d.title)}</strong></div><div class="db">${d.intro ? `<p class="sub">${esc(d.intro)}</p>` : ''}<div class="kv">${d.rows.map((r) => `<b>${esc(r.label)}</b><span>${esc(r.text)}</span>`).join('')}</div>${opts}${d.note ? `<p class="sm">${esc(d.note)}</p>` : ''}</div><div class="df">${btn(d.cancel)}${btn(d.confirm, 'primary')}</div></div>`;
   }
   if (typing(ov) && html && patchOverlay(ov, html)) return;
+  if (!wasOpen && html) lastFocused = document.activeElement;
   ov.hidden = !html;
   put(ov, html);
-  // A picker or form that has just opened takes the caret in its first box (the search field), as a person expects.
-  const title = c ? c.title : '';
-  if (title && title !== overlayTitle) { const first = ov.querySelector('input[data-card]'); if (first) { first.focus(); first.setSelectionRange(first.value.length, first.value.length); } }
+  if (wasOpen && !html && lastFocused && lastFocused.isConnected) {
+    lastFocused.focus();
+    lastFocused = null;
+  }
+  // Focus search input in pickers, or the first interactive control in confirmation dialogs.
+  const title = c ? c.title : (d ? d.title : '');
+  if (title && title !== overlayTitle) {
+    const first = ov.querySelector('input[data-card]') || ov.querySelector('button:not([disabled]), [tabindex="0"], select, input');
+    if (first) {
+      first.focus();
+      if (first.setSelectionRange && first.value) first.setSelectionRange(first.value.length, first.value.length);
+    }
+  }
   overlayTitle = title;
 }
 
@@ -297,14 +309,16 @@ function openMenu(btnEl, index) {
 
 // ---- input -------------------------------------------------------------------------------------------------
 // A typed value goes to the program once it is committed (Enter or leaving the box); an unchanged one goes nowhere.
+const commitTimers = new Map();
 function commit(el) {
   if (el.dataset.f == null || el.value === el.dataset.v0) return;
-  host({ op: 'field', g: snap.g, i: Number(el.dataset.f), text: el.value });
+  const key = el.dataset.f;
+  host({ op: 'field', g: snap.g, i: Number(key), text: el.value });
   el.dataset.v0 = el.value;
   // If the program does not change the snapshot (a bad value), the box would keep what was typed: paint it again.
-  const pane = el.closest('#inputs, #linePage, #tab-results');
-  clearTimeout(commit.timer);
-  commit.timer = setTimeout(() => { if (pane) lastHtml.delete(pane); if (snap) paint(); }, 600);
+  const pane = el.closest('#inputs, #linePage, #tab-results, #tab-cross');
+  clearTimeout(commitTimers.get(key));
+  commitTimers.set(key, setTimeout(() => { commitTimers.delete(key); if (pane) lastHtml.delete(pane); if (snap) paint(); }, 600));
 }
 document.addEventListener('change', (ev) => {
   const el = ev.target;
@@ -315,6 +329,13 @@ document.addEventListener('change', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const el = ev.target;
+  if (el.dataset && el.dataset.f != null) {
+    el.classList.remove('bad');
+    el.removeAttribute('aria-invalid');
+    const row = el.closest('.irow');
+    const err = row && row.querySelector('.ferr');
+    if (err) err.remove();
+  }
   if (el.dataset && el.dataset.card != null) host({ op: 'card', index: Number(el.dataset.card), text: el.value });
   else if (el.dataset && el.dataset.key != null) View.key(Number(el.dataset.key), el.value);
 });
@@ -336,11 +357,20 @@ document.addEventListener('keydown', (ev) => {
   }
   if (ev.key === 'Escape' && !$('menu').hidden) { closeMenu(); return; }
   if (!inField && !ctrl && !ev.altKey && ev.key.toLowerCase() === 'm' && !modal) { ev.preventDefault(); View.set('mesh', !View.ui.mesh); repaintCenter(); return; }
+  if (modal && ev.key === 'Tab') {
+    const focusables = [...$('overlay').querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((n) => n.offsetParent !== null);
+    if (focusables.length) {
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      if (ev.shiftKey && (document.activeElement === first || !$('overlay').contains(document.activeElement))) { ev.preventDefault(); last.focus(); return; }
+      if (!ev.shiftKey && (document.activeElement === last || !$('overlay').contains(document.activeElement))) { ev.preventDefault(); first.focus(); return; }
+    }
+  }
   if (pageKey(ev)) return;
   if (el && el.getAttribute && el.getAttribute('role') === 'button' && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a)); return; }
   const k = ev.key.toLowerCase();
+  const inNativeBtn = el && el.closest && !!el.closest('button, a, summary');
   const chord = ctrl && (k === 's' || k === 'z' || k === 'y' || ev.key === 'Enter');
-  const forward = (ev.key === 'Escape' && (modal || !inField)) || (chord && !(inField && (k === 'z' || k === 'y'))) || (modal && ev.key === 'Enter' && !inField);
+  const forward = (ev.key === 'Escape' && (modal || !inField)) || (chord && !(inField && (k === 'z' || k === 'y'))) || (modal && ev.key === 'Enter' && !inField && !inNativeBtn);
   if (forward) {
     ev.preventDefault();
     host({ op: 'key', key: ev.key.length === 1 ? k : ev.key, ctrl, shift: ev.shiftKey });
@@ -348,6 +378,10 @@ document.addEventListener('keydown', (ev) => {
 });
 document.addEventListener('click', (ev) => {
   const t = ev.target;
+  if (t === $('overlay') && !$('overlay').hidden) {
+    host({ op: 'key', key: 'Escape', ctrl: false, shift: false });
+    return;
+  }
   if (viewOpen && !t.closest('#viewpop')) { viewOpen = false; repaintCenter(); }
   if (pageClick(ev)) return;
   const a = t.closest('[data-a]');
@@ -393,7 +427,19 @@ function panesMessage(m) {
   if (m.t === 'pal') palette(m);
   else if (m.t === 'scene') View.scene(m);
   else if (m.t === 'view') View.stdView(m.name);
-  else if (m.t === 'snap') {
+  else if (m.t === 'fieldError') {
+    const inp = document.querySelector(`input[data-f="${m.action}"]`);
+    if (inp) {
+      inp.classList.add('bad');
+      inp.setAttribute('aria-invalid', 'true');
+      const row = inp.closest('.irow');
+      if (row) {
+        let err = row.querySelector('.ferr');
+        if (!err) { err = document.createElement('div'); err.className = 'ferr'; err.setAttribute('role', 'alert'); row.appendChild(err); }
+        err.textContent = m.message || 'Invalid value';
+      }
+    }
+  } else if (m.t === 'snap') {
     snap = m;
     paint();
     watch.forEach((f) => f(snap));

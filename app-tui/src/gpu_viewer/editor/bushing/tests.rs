@@ -190,11 +190,11 @@ fn the_bore_row_opens_a_reamer_picker_whose_choice_sets_the_bore_and_its_toleran
     let c = s.value_card().expect("a picker card");
     assert_eq!(c.title, "Bore diameter");
     let choices: Vec<_> = c.rows.iter().filter_map(|r| if let CardRow::Choice { label, action, .. } = r { Some((label.clone(), *action)) } else { None }).collect();
-    assert!(choices.iter().any(|(l, _)| l == "Type a value"));
+    assert!(!choices.is_empty() && !choices.iter().any(|(l, _)| l == "Type a value"));
     // Searching by a size narrows it to sizes that contain it.
     s.card_field(0, "0.3".into());
     let c = s.value_card().unwrap();
-    let narrowed = c.rows.iter().filter(|r| matches!(r, CardRow::Choice { label, .. } if label != "Type a value")).count();
+    let narrowed = c.rows.iter().filter(|r| matches!(r, CardRow::Choice { label, .. } if label != "Manage library")).count();
     assert!(narrowed > 0 && narrowed <= 12, "{narrowed} sizes near 0.3");
     let (label, action) = c.rows.iter().find_map(|r| if let CardRow::Choice { label, action, .. } = r { Some((label.clone(), *action)) } else { None }).unwrap();
     assert!(label.contains("in"), "{label}");
@@ -632,6 +632,8 @@ fn an_edit_in_place_and_a_delete_keep_the_other_entries() {
     assert_eq!((items[0].item.id_in, items[0].labels.clone()), (0.33, vec!["Preferred".to_string()]));
     manage(&mut s, ManageAct::Edit(0));
     manage(&mut s, ManageAct::Delete);
+    assert_eq!(crate::toolboxes::bushing::bushing_id_persistence::load_from(&file).unwrap().len(), 2, "first delete click asks confirmation");
+    manage(&mut s, ManageAct::Delete);
     let items = crate::toolboxes::bushing::bushing_id_persistence::load_from(&file).unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].item.label, "B-2");
@@ -700,6 +702,7 @@ fn a_material_in_use_cannot_be_deleted_and_a_delete_shifts_the_selection() {
     s.st.model.bushing_material_index = base + 1; // M-two
     s.card_field(0, "M-one".into());
     manage(&mut s, ManageAct::Edit(0));
+    manage(&mut s, ManageAct::Delete);
     manage(&mut s, ManageAct::Delete);
     assert!(card_text(&s).contains("in use"), "{}", card_text(&s));
     assert_eq!(s.st.model.material_catalog().len(), base + 2);

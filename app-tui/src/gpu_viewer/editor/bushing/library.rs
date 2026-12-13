@@ -32,6 +32,7 @@ pub enum ManageAct {
     Edit(usize),
     Save,
     Delete,
+    CancelDelete,
     Preferred,
     Import,
     Export,
@@ -246,6 +247,7 @@ struct Form<T> {
     editing: Option<Entry<T>>,
     texts: Vec<String>,
     preferred: bool,
+    confirm_delete: bool,
 }
 
 enum View<T> {
@@ -328,7 +330,7 @@ impl<C: Catalog> Manager<C> {
     fn open_form(&mut self, editing: Option<Entry<C::T>>) {
         let texts = editing.as_ref().map_or_else(|| vec![String::new(); C::FIELDS.len()], |e| C::to_fields(&e.item));
         let preferred = editing.as_ref().is_some_and(|e| e.labels.iter().any(|l| l == PREFERRED));
-        self.view = View::Form(Form { editing, texts, preferred });
+        self.view = View::Form(Form { editing, texts, preferred, confirm_delete: false });
         self.note.clear();
     }
 
@@ -506,9 +508,20 @@ impl<C: Catalog> Manage for Manager<C> {
                 }
                 rows.push(CardRow::Toggle { label: PREFERRED.into(), on: f.preferred, action: act(ManageAct::Preferred) });
                 if f.editing.as_ref().is_some_and(|e| !e.builtin) {
-                    rows.push(CardRow::Choice { label: "Delete this entry".into(), detail: String::new(), action: act(ManageAct::Delete), current: false });
+                    if f.confirm_delete {
+                        rows.push(CardRow::Text("Delete this saved entry permanently? This cannot be undone.".into()));
+                        rows.push(CardRow::Choice { label: "Confirm permanent delete".into(), detail: "remove from library".into(), action: act(ManageAct::Delete), current: false });
+                        rows.push(CardRow::Choice { label: "Cancel delete".into(), detail: "keep this entry".into(), action: act(ManageAct::CancelDelete), current: false });
+                    } else {
+                        rows.push(CardRow::Choice { label: "Delete this entry".into(), detail: "permanently remove from saved library".into(), action: act(ManageAct::Delete), current: false });
+                    }
                 }
-                (if f.editing.is_some() { "Edit entry".to_string() } else { "New entry".to_string() }, if builtin { "shipped" } else { "saved" }, if builtin { "Back" } else { "Save" })
+                let heading = match (f.editing.is_some(), builtin) {
+                    (true, true) => "View shipped entry",
+                    (true, false) => "Edit entry",
+                    (false, _) => "New entry",
+                };
+                (heading.to_string(), if builtin { "shipped" } else { "saved" }, if builtin { "Back" } else { "Save" })
             }
             View::Conflict(q) => {
                 if let Some((at, incoming)) = q.current() {
@@ -545,17 +558,29 @@ impl<C: Catalog> Manage for Manager<C> {
                 }
             }
             ManageAct::Save => self.save_form(m),
-            ManageAct::Delete => self.delete(m),
+            ManageAct::Delete => {
+                if let View::Form(f) = &mut self.view {
+                    if f.editing.as_ref().is_some_and(|e| !e.builtin) && !f.confirm_delete {
+                        f.confirm_delete = true;
+                        return true;
+                    }
+                }
+                self.delete(m);
+            }
+            ManageAct::CancelDelete => {
+                if let View::Form(f) = &mut self.view {
+                    f.confirm_delete = false;
+                }
+            }
             ManageAct::Preferred => {
                 if let View::Form(f) = &mut self.view {
                     f.preferred = !f.preferred;
-                    // A shipped entry has no other field to save: the tag is applied now.
+                    // A shipped entry has no other field to save: the tag is applied now, staying on the form.
                     if let Some(e) = f.editing.as_ref().filter(|e| e.builtin) {
                         let (e, on) = (Entry { item: e.item.clone(), labels: e.labels.clone(), builtin: true, user: e.user }, f.preferred);
                         self.set_preferred(&e, on);
                         if self.persist(m) {
                             self.note = format!("{} {}.", C::key(&e.item), if on { "is Preferred" } else { "is no longer Preferred" });
-                            self.view = View::List;
                         }
                     }
                 }

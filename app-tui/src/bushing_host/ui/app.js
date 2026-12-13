@@ -5,7 +5,7 @@
 const PAGE = { name: 'Bushing', units: 'US customary: in · lbf · psi · °F' };
 let rtab = 'results';
 
-let plotOpen = false, lastSize = '';
+let plotOpen = false, lastSize = '', lastFocusSeq = 0;
 function paintCenter(s) {
   const view = (e) => btn(e, '');
   const sw = s.switches || [];
@@ -75,7 +75,15 @@ function paintResults(s) {
   const stale = cross.some((c) => c.tagTone === 'warn');
   cb.hidden = !cross.some((c) => c.tag === 'current' || stale);
   cb.textContent = stale ? '!' : '✓';
-  tabs();
+  if (s.focusTab && s.focusTab.seq > lastFocusSeq) {
+    lastFocusSeq = s.focusTab.seq;
+    rtab = s.focusTab.tab;
+    tabs();
+    drawer('rightPane', true);
+    const rs = $('rscroll'); if (rs) rs.scrollTop = 0;
+  } else {
+    tabs();
+  }
 }
 function tabs() {
   document.querySelectorAll('[data-rtab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rtab === rtab)));
@@ -157,6 +165,13 @@ async function runSelftest() {
       }
       press('Escape');
       check('Escape closes the picker', await until(() => !snap.valueCard && $('overlay').hidden, 5000));
+    }
+    // Clicking a Fixes button opens the Ways to fix tab automatically.
+    const fixBtn = document.querySelector('#hero .acts button');
+    if (fixBtn) {
+      fixBtn.click();
+      check('fixes button opens Ways to fix tab', await until(() => !$('tab-fixes').hidden, 5000));
+      document.querySelector('[data-rtab="results"]').click();
     }
     // The tabs switch.
     document.querySelector('[data-rtab="cross"]').click();

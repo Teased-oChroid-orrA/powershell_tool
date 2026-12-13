@@ -41,6 +41,7 @@ main{grid-template-columns:minmax(300px,336px) minmax(420px,1fr) minmax(330px,38
 .vbox.pick input{padding-right:30px;cursor:pointer;text-overflow:ellipsis}
 .vbox.pick .u{right:7px;font-size:13px}
 .irow.flag input{border-color:var(--warn)}
+.ferr{grid-column:1/-1;color:var(--err);font-size:11px;margin-top:2px}
 .irow.editing input{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 .irow select{width:100%}
 .seg.wide{display:flex;width:100%}.seg.wide button{flex:1;padding:4px 4px;font-size:12px}
