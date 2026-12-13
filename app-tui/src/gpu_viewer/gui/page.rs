@@ -1,12 +1,11 @@
-//! Draws the page pieces of `page.rs`: pills, the supported line with its margin curve, the requirements table. Fixed row
-//! heights and a fixed drawing height, so an edit never moves what is under it.
+//! Draws the page pieces of `page.rs`: pills and tables. Fixed row heights, so an edit never moves what is under it.
 use super::{
     theme::{tone_color, Palette},
     with_alpha, Gui,
 };
 use crate::gpu_viewer::{
     menu::Outcome,
-    page::{Cell, DockTable, LineDrawing, Pill},
+    page::{Cell, DockTable, Pill},
 };
 use egui::{Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
@@ -14,43 +13,8 @@ const ROW_H: f32 = 34.0;
 const HEAD_H: f32 = 26.0;
 /// Below this width the table leaves out its optional columns.
 const NARROW: f32 = 640.0;
-const DRAWING_H: f32 = 244.0;
-
-fn axis(v: f64) -> String {
-    let a = v.abs();
-    if a >= 100.0 {
-        format!("{v:.0}")
-    } else if a >= 10.0 {
-        format!("{v:.1}")
-    } else {
-        format!("{v:.2}")
-    }
-}
 
 impl Gui {
-    /// A scrolling page over the model's viewport. As an area it takes the pointer, so a drag on it does not turn the
-    /// hidden model.
-    pub(super) fn page_over_model(&mut self, ui: &mut egui::Ui, area: Rect, items: &[crate::gpu_viewer::ui::DockItem], p: &Palette, out: &mut Vec<Outcome>) {
-        if area.width() < 200.0 || area.height() < 120.0 {
-            return;
-        }
-        egui::Area::new(Id::new("model-page")).fade_in(false).order(egui::Order::Middle).fixed_pos(area.min).show(ui.ctx(), |ui| {
-            let (rect, _) = ui.allocate_exact_size(area.size(), Sense::click_and_drag());
-            ui.painter().rect_filled(rect, 0.0, p.bg);
-            let content = Rect::from_min_max(Pos2::new(rect.left() + 16.0, rect.top() + 6.0), Pos2::new(rect.right() - 16.0, rect.bottom()));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
-                egui::ScrollArea::both().id_salt("model-page-scroll").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
-                    ui.set_max_width(content.width().min(1120.0));
-                    for item in items {
-                        self.dock_item(ui, item, p, out);
-                    }
-                    ui.add_space(24.0);
-                });
-            });
-        });
-    }
-
     pub(super) fn pills(&mut self, ui: &mut egui::Ui, pills: &[Pill], p: &Palette, out: &mut Vec<Outcome>) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
@@ -77,75 +41,6 @@ impl Gui {
                 }
             }
         });
-    }
-
-    /// The tube to scale with its supports and loads, and under it the margin curve along the same x.
-    pub(super) fn line_drawing(&mut self, ui: &mut egui::Ui, d: &LineDrawing, p: &Palette) {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), DRAWING_H), Sense::hover());
-        let painter = ui.painter();
-        painter.rect(rect, CornerRadius::same(10), p.panel, Stroke::new(1.0, p.line), StrokeKind::Inside);
-        let (left, right) = (rect.left() + 48.0, rect.right() - 24.0);
-        let length = d.length.max(1e-9);
-        let x = |v: f64| left + (right - left) * (v / length).clamp(0.0, 1.0) as f32;
-        // The tube.
-        let tube = Rect::from_min_max(Pos2::new(left, rect.top() + 74.0), Pos2::new(right, rect.top() + 90.0));
-        painter.rect(tube, 3.0, with_alpha(p.accent, 60), Stroke::new(1.5, p.accent), StrokeKind::Inside);
-        // Supports: a triangle under the tube and its position.
-        for (at, label) in &d.supports {
-            let cx = x(*at);
-            let top = tube.bottom();
-            painter.add(egui::Shape::convex_polygon(vec![Pos2::new(cx, top + 1.0), Pos2::new(cx - 8.0, top + 15.0), Pos2::new(cx + 8.0, top + 15.0)], with_alpha(p.dim, 90), Stroke::new(1.2, p.dim)));
-            painter.text(Pos2::new(cx, top + 17.0), Align2::CENTER_TOP, label, FontId::monospace(10.5), p.dim);
-        }
-        // Loads: an arrow down onto the tube, the label above it.
-        for (at, label, text) in &d.loads {
-            let cx = x(*at);
-            let tip = Pos2::new(cx, tube.top() - 1.0);
-            let tail = Pos2::new(cx, rect.top() + 34.0);
-            painter.line_segment([tail, tip], Stroke::new(2.0, p.warn));
-            painter.add(egui::Shape::convex_polygon(vec![tip, Pos2::new(cx - 5.0, tip.y - 9.0), Pos2::new(cx + 5.0, tip.y - 9.0)], p.warn, Stroke::NONE));
-            painter.text(Pos2::new(cx, tail.y - 3.0), Align2::CENTER_BOTTOM, label, FontId::proportional(11.5), p.text);
-            painter.text(Pos2::new(cx, tail.y - 15.0), Align2::CENTER_BOTTOM, text, FontId::monospace(10.0), p.dim);
-        }
-        // The curve's frame.
-        let frame = Rect::from_min_max(Pos2::new(left, rect.top() + 142.0), Pos2::new(right, rect.bottom() - 22.0));
-        painter.rect(frame, 3.0, p.bg, Stroke::new(1.0, p.line), StrokeKind::Inside);
-        painter.text(Pos2::new(rect.left() + 12.0, rect.top() + 128.0), Align2::LEFT_CENTER, &d.curve_label, FontId::proportional(11.0), p.dim);
-        if d.curve.len() < 2 {
-            let note = if d.note.is_empty() { "No curve" } else { &d.note };
-            painter.text(frame.center(), Align2::CENTER_CENTER, note, FontId::proportional(12.0), p.dim);
-        } else {
-            let (mut lo, mut hi) = (0.0_f64, 0.0_f64);
-            for q in &d.curve {
-                lo = lo.min(q[1]);
-                hi = hi.max(q[1]);
-            }
-            let pad = 0.1 * (hi - lo).max(1e-9);
-            let (y0, y1) = (lo - pad, hi + pad);
-            let to = |q: &[f64; 2]| Pos2::new(x(q[0]), frame.bottom() - frame.height() * ((q[1] - y0) / (y1 - y0)) as f32);
-            let zero = to(&[0.0, 0.0]).y;
-            // Short of the requirement (below zero) shaded warm, met cool.
-            painter.rect_filled(Rect::from_min_max(Pos2::new(frame.left() + 1.0, zero), Pos2::new(frame.right() - 1.0, frame.bottom() - 1.0)), 0.0, with_alpha(p.warn, 20));
-            painter.line_segment([Pos2::new(frame.left(), zero), Pos2::new(frame.right(), zero)], Stroke::new(1.0, p.dim));
-            for v in [hi, 0.0, lo] {
-                if v == 0.0 || (v - 0.0).abs() > 1e-9 {
-                    painter.text(Pos2::new(frame.left() - 5.0, to(&[0.0, v]).y), Align2::RIGHT_CENTER, axis(v), FontId::monospace(10.0), p.dim);
-                }
-            }
-            let pts: Vec<Pos2> = d.curve.iter().map(to).collect();
-            painter.add(egui::Shape::line(pts, Stroke::new(2.0, p.accent)));
-            if let Some(w) = &d.worst {
-                let at = to(w);
-                painter.line_segment([Pos2::new(at.x, frame.top()), Pos2::new(at.x, frame.bottom())], Stroke::new(1.0, with_alpha(p.warn, 140)));
-                painter.circle(at, 4.5, p.warn, Stroke::new(1.5, p.panel));
-                let right_side = at.x < frame.center().x;
-                let below = at.y < frame.center().y;
-                painter.text(Pos2::new(at.x + if right_side { 8.0 } else { -8.0 }, (at.y + if below { 14.0 } else { -14.0 }).clamp(frame.top() + 8.0, frame.bottom() - 8.0)), if right_side { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER }, format!("worst {} at x {}", axis(w[1]), axis(w[0])), FontId::monospace(10.5), p.warn);
-            }
-        }
-        painter.text(Pos2::new(left, frame.bottom() + 4.0), Align2::LEFT_TOP, axis(0.0), FontId::monospace(10.0), p.dim);
-        painter.text(Pos2::new(right, frame.bottom() + 4.0), Align2::RIGHT_TOP, axis(d.length), FontId::monospace(10.0), p.dim);
-        painter.text(Pos2::new((left + right) / 2.0, frame.bottom() + 4.0), Align2::CENTER_TOP, "x along the run (in)", FontId::proportional(10.5), p.dim);
     }
 
     pub(super) fn dock_table(&mut self, ui: &mut egui::Ui, t: &DockTable, p: &Palette, out: &mut Vec<Outcome>) {

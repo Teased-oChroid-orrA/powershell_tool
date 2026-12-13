@@ -157,11 +157,14 @@ impl PressureVesselModel {
         }
         let v: f64 = text.parse().ok().filter(|v: &f64| v.is_finite()).ok_or_else(|| format!("{} not changed: {text:?} is not a number.", e.label()))?;
         if let Edit::Number(t) = e {
-            let changed = v != self.number_value(t);
-            if changed {
-                self.commit_number(t, v);
+            if v == self.number_value(t) {
+                return Ok(false);
             }
-            return Ok(changed);
+            if let Some(why) = t.reject(v) {
+                return Err(format!("{} not changed: it {why}.", e.label()));
+            }
+            self.commit_number(t, v);
+            return Ok(true);
         }
         if v == self.line_or_req_value(e) {
             return Ok(false);

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Margin Summary</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<header>
+  <span class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a1503" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-7"/></svg></span>
+  <span class="titles"><span class="brand">GS TOOLBENCH</span><h1>Margin Summary</h1></span>
+  <span class="spacer"></span>
+  <button id="bFiles" title="Add case files (Ctrl/Cmd+O)">Add files</button>
+  <button id="bFolder" title="Add every case file in a folder">Add folder</button>
+  <button id="bAll">Re-run all</button>
+  <button id="bReport" class="primary" title="Save a printable page (Ctrl/Cmd+E)">Export report</button>
+  <button id="bCsv">CSV</button>
+  <button class="ghost" id="bHelp" title="What the results mean">Help</button>
+  <button class="ghost" id="bTheme" title="Light or dark">Light</button>
+</header>
+<section class="tiles">
+  <div id="tiles" class="tileset"></div>
+  <div class="run">
+    <div class="row between"><span id="runText" role="status"></span><span><button id="bChanged" hidden></button> <button id="bCancel" hidden>Cancel</button></span></div>
+    <div class="bar" id="bar" hidden><i id="barFill"></i></div>
+    <div class="sub" id="runSub"></div>
+  </div>
+</section>
+<main>
+<aside class="left" aria-label="Filters and sources"><div class="scroll">
+  <h3>Workbench</h3><div id="kinds"></div>
+  <h3>Sources</h3><div id="sources"></div>
+  <button class="ghost" id="bClear" hidden>Clear the list</button>
+  <div id="skipped"></div>
+  <div id="notes"></div>
+</div></aside>
+<section class="grid" aria-label="Cases">
+  <table>
+    <thead><tr><th>Result</th><th>Case</th><th>Workbench</th><th>Governing check</th><th class="r">MS</th><th aria-hidden="true"></th><th>Checks</th><th>Flags</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty"><strong>No cases listed</strong><span>Add case files or a folder. Each is run again with its own workbench's solver; no case file is changed.</span><span class="row"><button class="primary" data-add="files">Add files</button><button data-add="folder">Add folder</button></span></div>
+</section>
+</main>
+</div>
+<div class="status" id="status"></div>
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
+<dialog id="helpDlg" aria-labelledby="hlpTitle">
+  <div class="dh"><strong id="hlpTitle">What the results mean</strong><button class="ghost" data-close>Close</button></div>
+  <div class="db">
+    <ul>
+    <li><b>FAIL</b>: a check the workbench counts is not met.</li>
+    <li><b>UNREADABLE</b>: the file could not be read or run, so nothing is known about it.</li>
+    <li><b>REVIEW</b>: the workbench asks for a look, an input in the file was not applied, or a code check outside its verdict is not met.</li>
+    <li><b>PASS</b>: every counted check is met.</li>
+    <li><b>NO MARGIN</b>: the workbench states no pass rule for the case (an allowable with no load, or a finite-element model with no allowable).</li>
+    <li><b>MS</b> is the margin of safety as that workbench states it. The bar shows it between -1 and +1.</li>
+    <li>Case files are only read. A report or CSV is never written over a .json file.</li>
+    </ul>
+    <p class="sub">Ctrl/Cmd+O adds files, Ctrl/Cmd+E exports the report, Up/Down move between rows, Enter opens a row, Esc cancels a run.</p>
+  </div>
+  <div class="df"><button class="primary" data-close>Close</button></div>
+</dialog>
+<script src="kit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

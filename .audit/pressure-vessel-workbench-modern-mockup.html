@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Pressure Vessel workbench: layout</title>
+<style>
+body{margin:0;font:13px/1.5 system-ui,sans-serif;background:#1d1a17;color:#eee4d8;display:grid;grid-template:auto auto 1fr / 300px 1fr 320px;height:100vh;gap:8px;padding:8px;box-sizing:border-box}
+header,nav{grid-column:1/-1}
+header,nav,section,aside>div{background:#26221e;border:1px solid #3a342e;border-radius:10px;padding:8px 12px}
+aside,main{display:flex;flex-direction:column;gap:8px;min-height:0}
+.v{flex:1}
+.b{display:inline-block;border:1px solid #4a433b;border-radius:8px;padding:2px 10px;margin-right:4px}
+.p{background:#e3a256;color:#2a1503;border-color:#e3a256}
+.pass{color:#a5d38b;font-size:24px;font-weight:700}
+</style>
+<header><b>Pressure Vessel</b> <span class="b">in · lbf · psi</span><span class="b">PASS</span><span class="b">saved</span> <span style="float:right"><span class="b">Undo</span><span class="b">Redo</span><span class="b">Save</span><span class="b p">Export report</span><span class="b">File</span><span class="b">Edit</span><span class="b">Tools</span></span></header>
+<nav><span class="b p">1 Inputs</span><span class="b">2 Results</span><span class="b">3 Report</span></nav>
+<aside><div>Geometry</div><div>Loads</div><div>Head / shell code check</div><div>Material</div><div>Requirements · Allowables</div><div>Line run · Supports · Point loads · Load cases · Segment</div></aside>
+<main><section class="v"><span class="b p">3D vessel</span><span class="b">Line run</span> <span class="b">Colour by: Hoop stress</span><p>Three-quarter section coloured by stress; or the run to scale with supports, loads, margin curve and the editable requirements table.</p></section><section>Plots: stress through the wall</section></main>
+<aside><div><div class="pass">PASS</div>governing check and margin</div><div>Result</div><div>Failure checks</div><div>Minimum wall thickness</div><div>Stress through the wall</div><div>Head / shell code check</div><div>Tube · Governing · Reactions</div></aside>

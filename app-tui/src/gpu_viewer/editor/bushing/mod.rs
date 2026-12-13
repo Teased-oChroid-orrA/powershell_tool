@@ -6,6 +6,7 @@
 //! The finite-element model of the joint (`fe`, a `SolidSession` over a derived `Problem`) is used two ways: "Quick FE
 //! check" solves it here as a check on the closed-form pressure, and "Send joint to FEM" opens it in the FEA Workbench
 //! (`handoff`). Nothing here computes engineering results: `bushing-solver`, `edge-check` and the FE kernel do.
+pub(super) mod rollup;
 mod cards;
 pub mod drawing;
 pub mod fe;

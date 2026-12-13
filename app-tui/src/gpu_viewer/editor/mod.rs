@@ -1,6 +1,7 @@
 //! Native member editor: pure state, picking, scene building and capability rules. The winit
 //! runner (`window/`) only forwards input here and draws the result.
 pub mod camera;
+pub mod rollup;
 pub mod scene;
 pub mod state;
 pub mod caps;

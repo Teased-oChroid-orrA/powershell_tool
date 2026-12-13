@@ -1,4 +1,6 @@
 //! Native stack sizing. Calculations live in bushing-solver, never in the painter.
+pub(super) mod rollup;
+
 use super::{
     authoring::Authoring,
     camera::Camera,

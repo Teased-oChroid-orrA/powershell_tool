@@ -66,6 +66,8 @@ pub enum EditorKind {
     Search,
     /// The Material Lookup workbench: an HTML page in a window of its own (`crate::materials_host`, never a dashboard tab); it has no file.
     Materials,
+    /// The Margin Summary (`crate::margins_host`): every case file's verdict in one list, an HTML window of its own.
+    Margins,
     /// The Pressure Vessel workbench (`editor::vessel::file::VesselFile`).
     PressureVessel,
     /// The Preload Analysis workbench (`editor::preload::file::PreloadFile`).
@@ -90,19 +92,20 @@ impl EditorKind {
             EditorKind::Assembly => "--gpu-assembly",
             EditorKind::Search => "--gpu-search-html",
             EditorKind::Materials => "--gpu-materials-html",
-            EditorKind::PressureVessel => "--gpu-pressure-vessel",
+            EditorKind::Margins => "--gpu-margins-html",
+            EditorKind::PressureVessel => "--gpu-pressure-vessel-html",
             EditorKind::Preload => "--gpu-preload-html",
             EditorKind::Lug => "--gpu-lug-html",
             EditorKind::Taper => "--gpu-taper",
         }
     }
     /// Whether the workbench is an HTML window in a process of its own (never a dashboard tab): Taper Surface, Search, Bushing, Eccentric Bushing,
-    /// Preload Analysis, Lug Analysis and Material Lookup.
+    /// Pressure Vessel, Preload Analysis, Lug Analysis, Material Lookup and Margin Summary.
     pub fn own_window(self) -> bool {
-        matches!(self, EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric | EditorKind::Preload | EditorKind::Lug | EditorKind::Materials)
+        matches!(self, EditorKind::Taper | EditorKind::Search | EditorKind::Bushing | EditorKind::Eccentric | EditorKind::PressureVessel | EditorKind::Preload | EditorKind::Lug | EditorKind::Materials | EditorKind::Margins)
     }
     pub fn from_flag(flag: &str) -> Option<Self> {
-        [EditorKind::Members, EditorKind::Solid, EditorKind::Bushing, EditorKind::BushingStackup, EditorKind::Eccentric, EditorKind::FastenerHole, EditorKind::PlateEdge, EditorKind::Thread, EditorKind::Assembly, EditorKind::Search, EditorKind::Materials, EditorKind::PressureVessel, EditorKind::Preload, EditorKind::Lug, EditorKind::Taper].into_iter().find(|k| k.flag() == flag)
+        [EditorKind::Members, EditorKind::Solid, EditorKind::Bushing, EditorKind::BushingStackup, EditorKind::Eccentric, EditorKind::FastenerHole, EditorKind::PlateEdge, EditorKind::Thread, EditorKind::Assembly, EditorKind::Search, EditorKind::Materials, EditorKind::Margins, EditorKind::PressureVessel, EditorKind::Preload, EditorKind::Lug, EditorKind::Taper].into_iter().find(|k| k.flag() == flag)
     }
     pub fn title(self) -> &'static str {
         match self {
@@ -117,6 +120,7 @@ impl EditorKind {
             EditorKind::Assembly => "Assembly joints workbench",
             EditorKind::Search => "Search workbench",
             EditorKind::Materials => "Material Lookup",
+            EditorKind::Margins => "Margin Summary",
             EditorKind::PressureVessel => "Pressure vessel workbench",
             EditorKind::Preload => "Preload analysis workbench",
             EditorKind::Lug => "Lug analysis workbench",
@@ -138,7 +142,7 @@ impl EditorKind {
             EditorKind::Preload => "preload-case.json",
             EditorKind::Lug => "lug-case.json",
             // Taper Surface: none, the last session is restored.
-            EditorKind::Assembly | EditorKind::Search | EditorKind::Materials | EditorKind::Taper => "",
+            EditorKind::Assembly | EditorKind::Search | EditorKind::Materials | EditorKind::Margins | EditorKind::Taper => "",
         }
     }
 }
@@ -181,7 +185,7 @@ mod tests {
 
     #[test]
     fn editor_flags_round_trip_and_unknown_flags_are_not_editors() {
-        for k in [EditorKind::Members, EditorKind::Solid, EditorKind::Bushing, EditorKind::BushingStackup, EditorKind::Eccentric, EditorKind::FastenerHole, EditorKind::PlateEdge, EditorKind::Thread, EditorKind::Assembly, EditorKind::Search, EditorKind::Materials, EditorKind::PressureVessel, EditorKind::Preload, EditorKind::Lug, EditorKind::Taper] {
+        for k in [EditorKind::Members, EditorKind::Solid, EditorKind::Bushing, EditorKind::BushingStackup, EditorKind::Eccentric, EditorKind::FastenerHole, EditorKind::PlateEdge, EditorKind::Thread, EditorKind::Assembly, EditorKind::Search, EditorKind::Materials, EditorKind::Margins, EditorKind::PressureVessel, EditorKind::Preload, EditorKind::Lug, EditorKind::Taper] {
             assert_eq!(EditorKind::from_flag(k.flag()), Some(k));
         }
         assert_eq!(EditorKind::from_flag("--gpu-viewer"), None);

@@ -73,7 +73,34 @@ function plot(p) {
   return `<div class="plotwrap">${s}<div class="plotkey sub">${key}<span>${esc(p.yLabel)}</span></div></div>`;
 }
 
-function cell(c) {
+// A supported line to scale: the tube, the supports under it, the loads above it, and the margin curve below with zero
+// marked (nothing is drawn of a margin with no value).
+function run(it) {
+  const W = 760, L = 44, R = 24, len = it.length > 0 ? it.length : 1;
+  const X = (x) => (L + x / len * (W - L - R)).toFixed(1);
+  let s = `<svg viewBox="0 0 ${W} 270" role="img" aria-label="The run, its supports and loads, and the margin along it">`;
+  s += `<rect x="${L}" y="62" width="${W - L - R}" height="14" rx="4" fill="var(--select)" stroke="var(--line)"/>`;
+  s += `<text x="${L}" y="112">0</text><text x="${W - R}" y="112" text-anchor="end">${num(len, 1)} in</text>`;
+  for (const [x, label] of it.supports) s += `<path d="M${X(x)} 76l-8 16h16z" fill="var(--accent)"/><text x="${X(x)}" y="106" text-anchor="middle">${esc(label)}</text>`;
+  it.loads.forEach(([x, label, size], i) => {
+    const y = 16 + (i % 2) * 18;
+    s += `<path d="M${X(x)} ${y + 4}V60m-4-7l4 8l4-8" fill="none" stroke="var(--err)" stroke-width="1.6"/><text x="${X(x)}" y="${y}" text-anchor="middle">${esc(label)} ${esc(size)}</text>`;
+  });
+  const pts = it.curve.filter((q) => q[0] != null && q[1] != null);
+  if (pts.length) {
+    const y0 = Math.min(0, ...pts.map((q) => q[1])), y1 = Math.max(0, ...pts.map((q) => q[1])) || 1;
+    const Y = (v) => (134 + (y1 - v) / (y1 - y0 || 1) * 116).toFixed(1);
+    s += `<line x1="${L}" y1="${Y(0)}" x2="${W - R}" y2="${Y(0)}" stroke="var(--line)" stroke-dasharray="4 4"/><text x="${L - 4}" y="${Y(0)}" text-anchor="end">0</text>`;
+    s += `<text x="${L - 4}" y="142" text-anchor="end">${num(y1, 2)}</text>${y0 < 0 ? `<text x="${L - 4}" y="250" text-anchor="end">${num(y0, 2)}</text>` : ''}`;
+    s += `<path class="curve" d="${pts.map((q, i) => (i ? 'L' : 'M') + X(q[0]) + ' ' + Y(q[1])).join('')}" fill="none" stroke="var(--ok)" stroke-width="2"/>`;
+    if (it.worst && it.worst[1] != null) s += `<circle cx="${X(it.worst[0])}" cy="${Y(it.worst[1])}" r="4" fill="var(--warn)"/><text x="${X(it.worst[0])}" y="${(Number(Y(it.worst[1])) - 8).toFixed(1)}" text-anchor="middle">lowest ${num(it.worst[1], 2)}</text>`;
+  }
+  s += `<text x="${(W / 2).toFixed(0)}" y="266" text-anchor="middle">${esc(it.curveLabel)}</text></svg>`;
+  return `<div class="linerun">${s}${it.note ? `<p class="sm tn-warn">${esc(it.note)}</p>` : ''}</div>`;
+}
+
+function cell(c, title) {
+  if (c.k === 'edit') return `<span class="vbox${c.editing ? ' editing' : ''}"><input data-f="${c.action}" data-v0="${esc(c.text)}" value="${esc(c.text)}" inputmode="${c.kind === 'number' ? 'decimal' : 'text'}" autocomplete="off" spellcheck="false" aria-label="${esc(title || '')}"></span>`;
   const go = c.action != null ? ` role="button" tabindex="0" data-a="${c.action}"` : '';
   if (c.k === 'chip') return `<span class="chipc${tn(c.tone)}">${esc(c.text)}</span>`;
   if (c.k === 'button') return `<button data-a="${c.action}">${esc(c.text)}</button>`;
@@ -86,8 +113,8 @@ function cell(c) {
 function table(it) {
   const cols = it.columns;
   const head = `<tr>${cols.map((c) => `<th${c.right ? ' class="r"' : ''}>${esc(c.title)}</th>`).join('')}</tr>`;
-  const rows = it.rows.map((r) => `<tr class="${r.governing ? 'gov' : ''}">${r.cells.map((c, i) => `<td${cols[i] && cols[i].right ? ' class="r"' : ''}>${cell(c)}</td>`).join('')}</tr>`).join('');
-  return `<table class="mx"><thead>${head}</thead><tbody>${rows}</tbody></table>${it.hint ? `<p class="sm">${esc(it.hint)}</p>` : ''}${it.footer ? `<p class="sm${tn(it.footerTone)}">${esc(it.footer)}</p>` : ''}`;
+  const rows = it.rows.map((r) => `<tr class="${r.governing ? 'gov' : ''}">${r.cells.map((c, i) => `<td${cols[i] && cols[i].right ? ' class="r"' : ''}>${cell(c, cols[i] && cols[i].title)}</td>`).join('')}</tr>`).join('');
+  return `<table class="mx"><thead>${head}</thead><tbody>${rows}</tbody></table>${it.add ? `<button class="lbtn" data-a="${it.add.action}">${esc(it.add.text)}</button>` : ''}${it.hint ? `<p class="sm">${esc(it.hint)}</p>` : ''}${it.footer ? `<p class="sm${tn(it.footerTone)}">${esc(it.footer)}</p>` : ''}`;
 }
 function compare(it) {
   if (!it.rows || !it.rows.length) return it.footer ? `<p class="sm">${esc(it.footer)}</p>` : '';
@@ -158,6 +185,7 @@ function dock(items, inputs) {
       case 'bracket': return bracket(it);
       case 'plot': return plot(it);
       case 'table': return table(it);
+      case 'run': return run(it);
       case 'compare': return compare(it);
       default: return '';
     }
@@ -274,8 +302,9 @@ function commit(el) {
   host({ op: 'field', g: snap.g, i: Number(el.dataset.f), text: el.value });
   el.dataset.v0 = el.value;
   // If the program does not change the snapshot (a bad value), the box would keep what was typed: paint it again.
+  const pane = el.closest('#inputs, #linePage, #tab-results');
   clearTimeout(commit.timer);
-  commit.timer = setTimeout(() => { lastHtml.delete($('inputs')); if (snap) paintInputs(snap); }, 600);
+  commit.timer = setTimeout(() => { if (pane) lastHtml.delete(pane); if (snap) paint(); }, 600);
 }
 document.addEventListener('change', (ev) => {
   const el = ev.target;

@@ -598,7 +598,7 @@ fn evaluate_case(run: &LineRun, class: &MaterialClass, mesh: &Mesh, case: &LoadC
             let r = mesh.x[i] - x0;
             f += p[i] + reaction[i];
             mo += p[i] * r + reaction[i] * r + m[i] + reaction_m[i];
-            scale_f += p[i].abs() + reaction[i].abs();
+            scale_f += p[i].abs() + reaction[i].abs() + (m[i].abs() + reaction_m[i].abs()) / len;
             scale_m += (p[i] * r).abs() + (reaction[i] * r).abs() + m[i].abs() + reaction_m[i].abs();
         }
         (f.abs() / scale_f.max(1e-300)).max(mo.abs() / scale_m.max(1e-300))
@@ -607,7 +607,7 @@ fn evaluate_case(run: &LineRun, class: &MaterialClass, mesh: &Mesh, case: &LoadC
     residual = residual.max(balance(&bz.reaction_w, &bz.reaction_m, &pz, &neg_myn, qz));
     if let Some(b) = &bar {
         let mut f = qx * len;
-        let mut sc = (qx * len).abs();
+        let mut sc = (qx * len).abs() + (run.tube.e * a * run.tube.alpha * case.delta_t).abs();
         for i in 0..nn {
             f += px[i] + b.reaction[i];
             sc += px[i].abs() + b.reaction[i].abs();

@@ -108,6 +108,12 @@ impl Mesh {
     }
 }
 
+/// Whether nothing of `scene` can be seen (`empty`'s placeholder): every vertex at the origin. Not told by the label,
+/// which each workbench words its own way.
+pub fn is_empty(scene: &Scene) -> bool {
+    scene.positions.iter().all(|p| *p == [0.0; 3])
+}
+
 /// A scene with nothing visible in it (one degenerate triangle), for a case that cannot be drawn.
 pub fn empty(label: String, range: [f32; 2]) -> Scene {
     Scene { label, positions: vec![[0.0; 3]; 3], triangles: vec![0, 1, 2], samples: vec![[0.0; 4]; 3], times: vec![0.0], range, gain: 1.0, harmonic_period: None, weld: Vec::new(), field_label: String::new(), fields: Vec::new() }
