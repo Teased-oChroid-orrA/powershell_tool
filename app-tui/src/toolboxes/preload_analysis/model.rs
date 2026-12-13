@@ -241,21 +241,21 @@ impl NumberTarget {
             NumberTarget::MuThread | NumberTarget::MuBearing | NumberTarget::FastenerNu | NumberTarget::MemberPoissonRatio(_) | NumberTarget::FrictionInterfaceMu | NumberTarget::NutPoissonRatio => format!("{value:.3}"),
             NumberTarget::ThreadStarts | NumberTarget::EngagedThreads => format!("{value:.0}"),
             _ if self.is_angle() => format!("{value:.2} deg"),
-            NumberTarget::AppliedTorque | NumberTarget::PrevailingTorque => format!("{value:.2} in-lbf"),
+            NumberTarget::AppliedTorque | NumberTarget::PrevailingTorque => format!("{value:.*} in-lbf", crate::units::places(2)),
             NumberTarget::TargetPreload
             | NumberTarget::SnugPreload
             | NumberTarget::ExternalAxialLoad
             | NumberTarget::AppliedShearLoad
-            | NumberTarget::ProofLoad => format!("{value:.1} lbf"),
+            | NumberTarget::ProofLoad => format!("{value:.*} lbf", crate::units::places(1)),
             NumberTarget::FastenerE | NumberTarget::YieldStrength | NumberTarget::UltimateStrength | NumberTarget::MemberModulus(_) | NumberTarget::NutModulus | NumberTarget::ThreadShearStrength => {
-                format!("{value:.0} psi")
+                format!("{value:.*} psi", crate::units::places(0))
             }
             NumberTarget::TurnsAfterSnug => format!("{value:.4} rev"),
             NumberTarget::MuThreadTolPct | NumberTarget::MuBearingTolPct | NumberTarget::TorqueTolPct => format!("{value:.1} %"),
-            NumberTarget::PitchDiameterTol | NumberTarget::BearingRadiusTol => format!("{value:.4} in"),
+            NumberTarget::PitchDiameterTol | NumberTarget::BearingRadiusTol => format!("{value:.*} in", crate::units::places(4)),
             NumberTarget::MonteCarloSamples => format!("{value:.0}"),
             NumberTarget::MonteCarloSeed => format!("{value:.0}"),
-            _ => format!("{value:.4} in"),
+            _ => format!("{value:.*} in", crate::units::places(4)),
         }
     }
 }

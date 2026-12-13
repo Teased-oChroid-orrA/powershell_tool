@@ -54,7 +54,7 @@ pub(super) fn run(launch: Launch) -> Result<(), String> {
             Ok(Preload { bridge: Bridge::new(session), _scratch: Some(dir) })
         } else {
             let case = launch.target.clone().unwrap_or_else(|| PathBuf::from(crate::gpu_viewer::EditorKind::Preload.default_file()));
-            Ok(Preload { bridge: Bridge::new(PreloadSession::open(&case)?), _scratch: None })
+            Ok(Preload { bridge: Bridge::new(PreloadSession::open(&case)?).with_stored_units(), _scratch: None })
         }
     })
 }

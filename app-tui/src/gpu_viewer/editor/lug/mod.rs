@@ -588,6 +588,42 @@ impl Authoring for LugSession {
     fn context_menu(&self) -> Vec<Item> {
         self.menu_bar().into_iter().find(|m| m.title == "Tools").map(|m| m.items).unwrap_or_default()
     }
+    fn study(&self) -> Option<super::authoring::Study> {
+        let targets: Vec<model::NumberTarget> = model::field_rows(&self.model)
+            .into_iter()
+            .filter_map(|r| match r {
+                model::FieldRow::Number(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        if targets.is_empty() {
+            return None;
+        }
+        let knobs = targets
+            .iter()
+            .map(|&t| super::authoring::Knob { label: t.label().to_string(), value: self.model.number_value(t) })
+            .collect();
+        let base = self.model.clone();
+        let eval = Box::new(move |i: usize, v: f64| -> Result<(f64, String), String> {
+            let &target = targets.get(i).ok_or_else(|| "invalid knob index".to_string())?;
+            if !v.is_finite() {
+                return Err("non-finite value".to_string());
+            }
+            let mut m = base.clone();
+            m.commit_number(target, v);
+            let input = m.input()?;
+            let (res, _) = model::run(&input, None);
+            let run = res?;
+            let (margin, name) = run
+                .checks
+                .iter()
+                .filter_map(|c| c.margin.filter(|m| m.is_finite()).map(|m| (m, c.name)))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .ok_or_else(|| "no finite margins".to_string())?;
+            Ok((margin, name.to_string()))
+        });
+        Some(super::authoring::Study { margin_name: "Lowest margin".to_string(), knobs, eval })
+    }
 }
 
 #[cfg(test)]

@@ -128,10 +128,13 @@ pub struct DisplaySettings {
     /// How a page bench (Search) places its two cards; `None`: the default arrangement.
     #[serde(default)]
     pub page_layout: Option<PageLayout>,
+    /// The workbench pages show SI (the case stays US customary).
+    #[serde(default)]
+    pub si: bool,
 }
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { style: DisplayStyle::default(), background: Background::default(), key_colours: default_key_colours(), panel_pos: [None; 2], page_layout: None }
+        Self { style: DisplayStyle::default(), background: Background::default(), key_colours: default_key_colours(), panel_pos: [None; 2], page_layout: None, si: false }
     }
 }
 
@@ -246,7 +249,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("fea-editor").join(FILE);
         assert_eq!(DisplaySettings::load_from(&path), DisplaySettings::default());
-        let s = DisplaySettings { style: DisplayStyle::HiddenLinesRemoved, background: Background::Gradient { top: [10, 20, 30], bottom: [200, 210, 220] }, key_colours: [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]], panel_pos: [Some([0.25, 0.5]), None], page_layout: Some(PageLayout { detail_first: true, stacked: true, split: 0.3 }) };
+        let s = DisplaySettings { style: DisplayStyle::HiddenLinesRemoved, background: Background::Gradient { top: [10, 20, 30], bottom: [200, 210, 220] }, key_colours: [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]], panel_pos: [Some([0.25, 0.5]), None], page_layout: Some(PageLayout { detail_first: true, stacked: true, split: 0.3 }), si: true };
         s.save_to(&path).unwrap();
         assert_eq!(DisplaySettings::load_from(&path), s);
         crate::persistence::write(&path, "{ not json").unwrap();

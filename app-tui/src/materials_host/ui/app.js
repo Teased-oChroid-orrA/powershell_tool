@@ -5,10 +5,10 @@
 let snap = null, rows = [], dark = true, selftest = false;
 let cursorDrawn = -2, rowsEpoch = 0, lastEpoch = -1;
 const ROW_H = 46, OVER = 6;
-const COLUMNS = [
+const columns = (si) => [
   { title: 'Material', key: 'name' }, { title: 'Basis' },
-  { title: 'Ftu ksi', key: 'ftu', r: 1 }, { title: 'Fty ksi', key: 'fty', r: 1 }, { title: 'Fbru ksi', key: 'fbru', r: 1 },
-  { title: 'E ksi', key: 'modulus', r: 1 }, { title: 'lb/in^3', key: 'density', r: 1 }, { title: 'Fty/dens in', key: 'specific_yield', r: 1 },
+  { title: si ? 'Ftu MPa' : 'Ftu ksi', key: 'ftu', r: 1 }, { title: si ? 'Fty MPa' : 'Fty ksi', key: 'fty', r: 1 }, { title: si ? 'Fbru MPa' : 'Fbru ksi', key: 'fbru', r: 1 },
+  { title: si ? 'E MPa' : 'E ksi', key: 'modulus', r: 1 }, { title: si ? 'kg/m^3' : 'lb/in^3', key: 'density', r: 1 }, { title: si ? 'Fty/dens mm' : 'Fty/dens in', key: 'specific_yield', r: 1 },
 ];
 const SORTS = [['name', 'Name'], ['ftu', 'Ftu'], ['fty', 'Fty'], ['fbru', 'Fbru'], ['modulus', 'E'], ['density', 'Density'], ['specific_yield', 'Fty / density'], ['specific_modulus', 'E / density']];
 const group = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -27,6 +27,7 @@ function palette(p) {
   $('bTheme').textContent = dark ? 'Light' : 'Dark';
 }
 $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
+$('bUnits').addEventListener('click', () => host({ op: 'units', si: !(snap && snap.si) }));
 $('bHelp').addEventListener('click', () => $('helpDlg').showModal());
 kit.closeDialogs();
 
@@ -44,6 +45,9 @@ function paintRail(s) {
   }
   for (const f of s.floors) {
     const box = $('floors').querySelector(`[data-floor="${f.id}"]`), input = box.querySelector('input');
+    input.min = f.min;
+    input.max = f.max;
+    input.step = f.step;
     if (document.activeElement !== input) input.value = f.value;
     const free = f.free_at_max ? 'no limit' : 'any';
     box.querySelector('b').innerHTML = f.active ? `${f.free_at_max ? '≤' : '≥'} ${Number(f.value).toFixed(f.decimals)} ${esc(f.unit)} <button class="ghost" data-clearfloor="${f.id}" title="Take this limit back">×</button>` : `<span class="free">${free}</span>`;
@@ -97,7 +101,7 @@ function paintBar(s) {
 }
 
 // ---- the table (a window of rows: only what is on screen is built) ----------------------------------------------
-const head = () => `<span></span>` + COLUMNS.map((c, k) => {
+const head = () => `<span></span>` + columns(!!(snap && snap.si)).map((c) => {
   const sorted = snap && c.key && snap.query.sort === c.key;
   const arrow = sorted ? (snap.query.desc ? ' ↓' : ' ↑') : '';
   return c.key ? `<button data-sort="${c.key}" class="${c.r ? 'r' : ''}${sorted ? ' sorted' : ''}" title="Sort by ${esc(c.title)}">${esc(c.title)}${arrow}</button>` : `<span class="${c.r ? 'r' : ''}">${esc(c.title)}</span>`;
@@ -230,6 +234,8 @@ document.addEventListener('keydown', (ev) => {
 // ---- messages from the program ----------------------------------------------------------------------------------
 function draw() {
   if (!snap) return;
+  $('bUnits').textContent = snap.si ? 'US units' : 'SI units';
+  $('helpUnits').innerHTML = `<b>Values are MIL-HDBK-5J design values in ${snap.si ? 'MPa, kg/m^3 and mm' : 'ksi, lb/in^3 and in'}</b>, plus a curated table of typical values (no basis, no density). A dash is a value the source does not give.`;
   paintRail(snap);
   paintBar(snap);
   put($('thead'), head());
@@ -321,5 +327,11 @@ async function runSelftest() {
     check('Export says where the report went', await until(() => /^Report written to /.test(snap.status), 10000), snap.status);
     document.querySelector('#basket [data-act="clearMarks"]').click();
     check('Clear marks empties the basket', await until(() => snap.marked.length === 0 && document.querySelectorAll('#basket .slot.empty').length === snap.max_compare, 5000));
+
+    // Units: toggle SI and back to US.
+    $('bUnits').click();
+    check('SI units converts headers and detail', await until(() => snap.si && /MPa/.test($('thead').textContent) && $('bUnits').textContent === 'US units', 5000));
+    $('bUnits').click();
+    check('US units restores headers', await until(() => !snap.si && /ksi/.test($('thead').textContent) && $('bUnits').textContent === 'SI units', 5000));
   });
 }

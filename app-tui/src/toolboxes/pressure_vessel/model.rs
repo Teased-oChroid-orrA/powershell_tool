@@ -112,12 +112,12 @@ impl NumberTarget {
     /// `LINEAR_DECIMALS`/`ANGLE_DECIMALS` constants).
     pub fn format_value(self, value: f64) -> String {
         match self {
-            NumberTarget::OuterDiameter | NumberTarget::WallThickness | NumberTarget::CorrosionAllowance | NumberTarget::UnsupportedLength | NumberTarget::HeadRadius | NumberTarget::HeadCrownRadius | NumberTarget::HeadKnuckleRadius => format!("{value:.4} in"),
+            NumberTarget::OuterDiameter | NumberTarget::WallThickness | NumberTarget::CorrosionAllowance | NumberTarget::UnsupportedLength | NumberTarget::HeadRadius | NumberTarget::HeadCrownRadius | NumberTarget::HeadKnuckleRadius => format!("{value:.*} in", crate::units::places(4)),
             NumberTarget::MillUndertolerance => format!("{value:.2} %"),
-            NumberTarget::InternalPressure | NumberTarget::ExternalPressure | NumberTarget::HeadAllowableStress | NumberTarget::HeadPressure => format!("{value:.0} psi"),
+            NumberTarget::InternalPressure | NumberTarget::ExternalPressure | NumberTarget::HeadAllowableStress | NumberTarget::HeadPressure => format!("{value:.*} psi", crate::units::places(0)),
             NumberTarget::HeadEfficiency => format!("{value:.2}"),
             NumberTarget::RequiredMs => format!("{value:.2}"),
-            NumberTarget::TemperatureDifferential => format!("{value:+.1} \u{b0}F"),
+            NumberTarget::TemperatureDifferential => format!("{value:+.*} \u{b0}F", crate::units::places(1)),
         }
     }
 

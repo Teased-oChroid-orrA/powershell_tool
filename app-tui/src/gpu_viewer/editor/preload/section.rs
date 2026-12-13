@@ -48,13 +48,13 @@ pub(super) fn sketch(model: &PreloadModel) -> Option<Sketch> {
     }
     let right = widest;
     for &(y0, y1, t) in &spans {
-        out.dims.push(Dim::Linear { a: [right, y0], b: [right, y1], horizontal: false, side: 1, tier: 0, text: format!("{t:.3}"), ink: Ink::Thin });
+        out.dims.push(Dim::Linear { a: [right, y0], b: [right, y1], horizontal: false, side: 1, tier: 0, text: crate::units::length(t, 3), ink: Ink::Thin });
     }
     if spans.len() > 1 {
-        out.dims.push(Dim::Linear { a: [right, 0.0], b: [right, total], horizontal: false, side: 1, tier: 1, text: format!("grip {total:.3}"), ink: Ink::Thin });
+        out.dims.push(Dim::Linear { a: [right, 0.0], b: [right, total], horizontal: false, side: 1, tier: 1, text: format!("grip {}", crate::units::length(total, 3)), ink: Ink::Thin });
     }
-    out.dims.push(Dim::Linear { a: [-head, total + tall], b: [head, total + tall], horizontal: true, side: 1, tier: 0, text: format!("bearing {:.3}", 2.0 * head), ink: Ink::Thin });
-    out.dims.push(Dim::Linear { a: [-shank, end], b: [shank, end], horizontal: true, side: -1, tier: 0, text: format!("shank {:.3}", model.shank_diameter), ink: Ink::Thin });
+    out.dims.push(Dim::Linear { a: [-head, total + tall], b: [head, total + tall], horizontal: true, side: 1, tier: 0, text: format!("bearing {}", crate::units::length(2.0 * head, 3)), ink: Ink::Thin });
+    out.dims.push(Dim::Linear { a: [-shank, end], b: [shank, end], horizontal: true, side: -1, tier: 0, text: format!("shank {}", crate::units::length(model.shank_diameter, 3)), ink: Ink::Thin });
     Some(out)
 }
 

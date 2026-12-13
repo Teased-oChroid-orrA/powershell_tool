@@ -33,6 +33,7 @@ impl Viewer {
             }
             UiAction::DiscardAndClose => self.discard_and_close(),
             UiAction::Nav(act) => self.nav_act(act),
+            UiAction::Page(_) => {}
             UiAction::RestoreRecovery => {
                 if let Some(ed) = &mut self.editor {
                     let message = match ed.restore_recovery() {

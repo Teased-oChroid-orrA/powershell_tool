@@ -540,6 +540,49 @@ impl Authoring for PreloadSession {
     fn context_menu(&self) -> Vec<Item> {
         self.menu_bar().into_iter().find(|m| m.title == "Tools").map(|m| m.items).unwrap_or_default()
     }
+    fn study(&self) -> Option<super::authoring::Study> {
+        let targets: Vec<model::NumberTarget> = model::field_rows(&self.model)
+            .into_iter()
+            .filter_map(|r| match r {
+                model::FieldRow::Number(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        if targets.is_empty() {
+            return None;
+        }
+        let knobs = targets
+            .iter()
+            .map(|&t| super::authoring::Knob { label: t.label().to_string(), value: self.model.number_value(t) })
+            .collect();
+        let has_margins = self.model.output.as_ref().is_ok_and(|s| !crate::toolboxes::preload_analysis::report::margins(s).is_empty());
+        let base_preload = self.model.output.as_ref().ok().map(|s| s.preload).filter(|&p| p > 0.0);
+        if !has_margins && base_preload.is_none() {
+            return None;
+        }
+        let base = self.model.clone();
+        let eval = Box::new(move |i: usize, v: f64| -> Result<(f64, String), String> {
+            let &target = targets.get(i).ok_or_else(|| "invalid knob index".to_string())?;
+            let mut m = base.clone();
+            if !m.set_number(target, v) {
+                return Err("non-finite or out-of-range value".to_string());
+            }
+            m.recompute();
+            let sol = m.output.as_ref().map_err(|e| e.to_string())?;
+            if has_margins {
+                let (name, margin) = crate::toolboxes::preload_analysis::report::margins(sol)
+                    .into_iter()
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .ok_or_else(|| "no finite margins".to_string())?;
+                Ok((margin, name))
+            } else {
+                let p0 = base_preload.expect("checked above");
+                Ok((sol.preload / p0 - 1.0, "Preload".to_string()))
+            }
+        });
+        let margin_name = if has_margins { "Lowest margin" } else { "Preload change" }.to_string();
+        Some(super::authoring::Study { margin_name, knobs, eval })
+    }
 }
 
 #[cfg(test)]

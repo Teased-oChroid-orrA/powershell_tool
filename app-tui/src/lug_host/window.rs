@@ -55,7 +55,7 @@ pub(super) fn run(launch: Launch) -> Result<(), String> {
             Ok(Lug { bridge: Bridge::new(session), _scratch: Some(dir) })
         } else {
             let case = launch.target.clone().unwrap_or_else(|| PathBuf::from(crate::gpu_viewer::EditorKind::Lug.default_file()));
-            Ok(Lug { bridge: Bridge::new(LugSession::open(&case)?), _scratch: None })
+            Ok(Lug { bridge: Bridge::new(LugSession::open(&case)?).with_stored_units(), _scratch: None })
         }
     })
 }

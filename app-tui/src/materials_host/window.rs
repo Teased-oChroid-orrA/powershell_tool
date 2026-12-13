@@ -69,6 +69,11 @@ pub(super) fn run(launch: Launch) -> Result<(), String> {
     };
     window::run(spec, launch, |launch, _| {
         let scratch = if launch.selftest.is_some() { Some(tempfile::tempdir().map_err(|e| e.to_string())?) } else { None };
-        Ok(Materials { bridge: Bridge::new(MaterialsSession::default()), scratch })
+        let bridge = if launch.selftest.is_some() {
+            Bridge::new(MaterialsSession::default())
+        } else {
+            Bridge::new(MaterialsSession::default()).with_stored_units()
+        };
+        Ok(Materials { bridge, scratch })
     })
 }

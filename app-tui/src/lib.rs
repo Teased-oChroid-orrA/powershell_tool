@@ -29,6 +29,7 @@ pub mod search_host;
 pub mod taper_host;
 pub mod theme;
 pub mod toolboxes;
+pub mod units;
 pub mod widgets;
 
 pub mod gpu_viewer;

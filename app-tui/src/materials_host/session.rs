@@ -54,30 +54,64 @@ fn short_group(g: &str) -> String {
     g.replace("Precipitation and Transformation-Hardening", "PH & TH").replace("Beta, Near-Beta and Metastable-Beta", "Beta").trim_end_matches(" Alloys").to_string()
 }
 
-/// A list value: one decimal, "-" when not given (the toolbox's list rule: zero means not given).
-fn value(v: f64, decimals: usize) -> String {
-    model::format_value((v > 0.0).then_some(v), decimals)
+fn si_opt(v: Option<f64>, us_decimals: usize, unit_name: &str, si: bool) -> String {
+    if si {
+        v.map_or_else(|| "-".to_string(), |x| crate::units::bare(&x.to_string(), crate::units::named(unit_name).expect("known unit")))
+    } else {
+        model::format_value(v, us_decimals)
+    }
+}
+
+fn si_pos(v: f64, us_decimals: usize, unit_name: &str, si: bool) -> String {
+    si_opt((v > 0.0).then_some(v), us_decimals, unit_name, si)
 }
 
 fn basis_cell(m: &Material) -> &'static str {
     m.extra.map_or("typ.", |x| if x.basis.is_empty() { "-" } else { x.basis })
 }
 
-/// `[catalog index, name, basis, Ftu, Fty, Fbru, E, lb/in^3, Fty/density, group and spec]`: one result row.
-fn row(i: usize) -> Value {
+/// `[catalog index, name, basis, Ftu, Fty, Fbru, E, density, Fty/density, group and spec]`: one result row.
+fn row(i: usize, si: bool) -> Value {
     let m = model::catalog()[i];
     let mut sub = model::group_of(m).to_string();
     if let Some(x) = m.extra.filter(|x| !x.spec.is_empty()) {
         sub.push_str(&format!("  ·  {}", x.spec));
     }
-    json!([i, m.name, basis_cell(m), value(m.ftu_ksi, 1), value(m.sy_ksi, 1), value(m.fbru_ksi, 1), value(m.e_ksi, 0), model::format_value(model::density(m), 3), model::format_value(model::specific_yield_in(m), 0), sub])
+    json!([
+        i,
+        m.name,
+        basis_cell(m),
+        si_pos(m.ftu_ksi, 1, "ksi", si),
+        si_pos(m.sy_ksi, 1, "ksi", si),
+        si_pos(m.fbru_ksi, 1, "ksi", si),
+        si_pos(m.e_ksi, 0, "ksi", si),
+        si_opt(model::density(m), 3, "lb/in^3", si),
+        si_opt(model::specific_yield_in(m), 0, "in", si),
+        sub
+    ])
 }
 
 fn grid_row(cells: Vec<String>, section: bool, best: Vec<usize>) -> Value {
     json!({"c": cells, "s": section, "b": best})
 }
 
-fn prop(label: &str, v: String, unit: &str) -> Value {
+fn convert_tagged(v: &str, u: &crate::units::Unit) -> String {
+    let trimmed = v.trim();
+    let (prefix, rest) = ["LT ", "ST ", "L "]
+        .into_iter()
+        .find_map(|p| trimmed.strip_prefix(p).map(|r| (p, r)))
+        .unwrap_or(("", trimmed));
+    let (core, suffix) = rest.strip_suffix('*').map_or((rest, ""), |c| (c, "*"));
+    let converted = crate::units::bare(core.trim(), u);
+    format!("{prefix}{converted}{suffix}")
+}
+
+fn prop(label: &str, v: String, unit: &str, si: bool) -> Value {
+    if si {
+        if let Some(u) = crate::units::named(unit) {
+            return grid_row(vec![label.into(), convert_tagged(&v, u), u.si.into()], false, Vec::new());
+        }
+    }
     grid_row(vec![label.into(), v, unit.into()], false, Vec::new())
 }
 
@@ -87,49 +121,79 @@ fn section(title: &str) -> Value {
 
 /// The highlighted material: every handbook value (or the curated solver fields), then the weight-specific figures.
 pub fn property_grid(m: &Material) -> Value {
+    property_grid_in(m, false)
+}
+
+pub fn property_grid_in(m: &Material, si: bool) -> Value {
     let mut rows = Vec::new();
+    let pair = |a: &str, b: &str| -> (String, &'static str) {
+        if si {
+            let u = crate::units::named("ksi").expect("ksi unit");
+            (format!("{} / {}", crate::units::bare(a, u), crate::units::bare(b, u)), u.si)
+        } else {
+            (format!("{a} / {b}"), "ksi")
+        }
+    };
     let note = match material_detail::facts(m) {
         Some(f) => {
             rows.push(section("Strength"));
-            rows.push(prop("Ftu", f.ftu, "ksi"));
-            rows.push(prop("Fty", f.fty, "ksi"));
-            rows.push(prop("Fcy", f.fcy, "ksi"));
-            rows.push(prop("Fsu", f.fsu, "ksi"));
-            rows.push(prop("Fbru  e/D 2.0 / 1.5", format!("{} / {}", f.fbru.0, f.fbru.1), "ksi"));
-            rows.push(prop("Fbry  e/D 2.0 / 1.5", format!("{} / {}", f.fbry.0, f.fbry.1), "ksi"));
-            rows.push(prop("Elongation", f.elongation, "%"));
+            rows.push(prop("Ftu", f.ftu, "ksi", si));
+            rows.push(prop("Fty", f.fty, "ksi", si));
+            rows.push(prop("Fcy", f.fcy, "ksi", si));
+            rows.push(prop("Fsu", f.fsu, "ksi", si));
+            let (fbru_v, fbru_u) = pair(&f.fbru.0, &f.fbru.1);
+            rows.push(grid_row(vec!["Fbru  e/D 2.0 / 1.5".into(), fbru_v, fbru_u.into()], false, Vec::new()));
+            let (fbry_v, fbry_u) = pair(&f.fbry.0, &f.fbry.1);
+            rows.push(grid_row(vec!["Fbry  e/D 2.0 / 1.5".into(), fbry_v, fbry_u.into()], false, Vec::new()));
+            rows.push(prop("Elongation", f.elongation, "%", si));
             rows.push(section("Stiffness and weight"));
-            rows.push(prop("E", f.e, "ksi"));
-            rows.push(prop("Ec", f.ec, "ksi"));
-            rows.push(prop("G", f.g, "ksi"));
-            rows.push(prop("Poisson ratio", f.nu, ""));
-            rows.push(prop("Density", f.density, "lb/in^3"));
+            rows.push(prop("E", f.e, "ksi", si));
+            rows.push(prop("Ec", f.ec, "ksi", si));
+            rows.push(prop("G", f.g, "ksi", si));
+            rows.push(prop("Poisson ratio", f.nu, "", si));
+            rows.push(prop("Density", f.density, "lb/in^3", si));
             f.note
         }
         None => {
             rows.push(section("Solver values"));
             for (label, v) in material_detail::curated_values(m) {
-                rows.push(prop(label, v, if label == "Poisson ratio" { "" } else { "ksi" }));
+                rows.push(prop(label, v, if label == "Poisson ratio" { "" } else { "ksi" }, si));
             }
             "Curated typical values carry no density, so the weight-specific figures are not shown.".to_string()
         }
     };
     rows.push(section("Derived"));
-    rows.push(prop("Fty / density", model::format_value(model::specific_yield_in(m), 0), "in"));
-    rows.push(prop("E / density", model::format_value(model::specific_modulus_in(m), 0), "in"));
-    rows.push(prop("Thermal expansion", format!("{:.1}", m.alpha_u_f), "microstrain/F"));
+    rows.push(prop("Fty / density", model::format_value(model::specific_yield_in(m), 0), "in", si));
+    rows.push(prop("E / density", model::format_value(model::specific_modulus_in(m), 0), "in", si));
+    rows.push(prop("Thermal expansion", format!("{:.1}", m.alpha_u_f), "microstrain/F", si));
+    let note = if si { crate::units::to_si(&note, true) } else { note };
     json!({"columns": ["Property", "Value", "Unit"], "rows": rows, "note": note})
 }
 
 /// The marked materials side by side (`model::compare_rows`); `b` lists the columns holding a row's best value.
 pub fn compare_grid(ms: &[&Material]) -> Value {
+    compare_grid_in(ms, false)
+}
+
+pub fn compare_grid_in(ms: &[&Material], si: bool) -> Value {
     let mut columns = vec!["Property".to_string(), "Unit".to_string()];
     columns.extend((1..=ms.len()).map(|k| format!("#{k}")));
     let rows: Vec<Value> = model::compare_rows(ms)
         .into_iter()
         .map(|r| {
-            let mut cells = vec![r.label.to_string(), r.unit.to_string()];
-            cells.extend(r.values.iter().map(|v| model::format_value(*v, r.decimals)));
+            let (unit_str, unit) = if si {
+                crate::units::named(r.unit).map_or((r.unit, None), |u| (u.si, Some(u)))
+            } else {
+                (r.unit, None)
+            };
+            let mut cells = vec![r.label.to_string(), unit_str.to_string()];
+            cells.extend(r.values.iter().map(|v| {
+                let s = model::format_value(*v, r.decimals);
+                match unit {
+                    Some(u) => crate::units::bare(&s, u),
+                    None => s,
+                }
+            }));
             grid_row(cells, false, r.best.iter().map(|c| c + 2).collect())
         })
         .collect();
@@ -248,8 +312,18 @@ impl MaterialsSession {
 
     /// A slider's value; an unparsable or empty text is "no limit".
     pub fn set_floor(&mut self, floor: usize, text: &str) {
+        self.set_floor_in(floor, text, false);
+    }
+
+    pub fn set_floor_in(&mut self, floor: usize, text: &str, si: bool) {
         let Some(&f) = Floor::ALL.get(floor) else { return };
-        let v = text.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let converted = if si && !text.trim().is_empty() {
+            crate::units::named(f.unit()).map(|u| crate::units::to_us(text, u, false))
+        } else {
+            None
+        };
+        let raw = converted.as_deref().unwrap_or(text);
+        let v = raw.trim().parse::<f64>().ok().filter(|v| v.is_finite());
         if v != self.st.query.limit(f) {
             self.status.clear();
             self.st.query.set_limit(f, v);
@@ -320,12 +394,12 @@ impl MaterialsSession {
     }
 
     /// The listed materials, one row each (`row`); sent when the list changes, not when only the highlight does.
-    pub fn rows(&self) -> Vec<Value> {
-        self.st.hits.iter().map(|&i| row(i)).collect()
+    pub fn rows(&self, si: bool) -> Vec<Value> {
+        self.st.hits.iter().map(|&i| row(i, si)).collect()
     }
 
     /// Everything but the rows: the choices and their counts, the highlight, the marks, the detail card, the status.
-    pub fn snapshot(&mut self) -> Value {
+    pub fn snapshot(&mut self, si: bool) -> Value {
         let counts = self.counts();
         let q = self.st.query.clone();
         let cat = model::catalog();
@@ -338,8 +412,24 @@ impl MaterialsSession {
             .map(|(k, f)| {
                 let (min, max) = f.range();
                 let free_at_max = f == Floor::Density;
-                json!({"id": k, "label": f.label(), "unit": f.unit(), "min": min, "max": max, "step": f.step(), "decimals": f.decimals(), "free_at_max": free_at_max,
-                    "value": q.limit(f).unwrap_or(if free_at_max { max } else { min }), "active": q.limit(f).is_some()})
+                let us_val = q.limit(f).unwrap_or(if free_at_max { max } else { min });
+                if si {
+                    let u = crate::units::named(f.unit()).expect("floor unit");
+                    json!({
+                        "id": k, "label": f.label(), "unit": u.si,
+                        "min": u.si_value(min, false), "max": u.si_value(max, false),
+                        "step": f.step() * u.si_value(1.0, false), "decimals": 0,
+                        "free_at_max": free_at_max, "value": u.si_value(us_val, false),
+                        "active": q.limit(f).is_some()
+                    })
+                } else {
+                    json!({
+                        "id": k, "label": f.label(), "unit": f.unit(),
+                        "min": min, "max": max, "step": f.step(), "decimals": f.decimals(),
+                        "free_at_max": free_at_max, "value": us_val,
+                        "active": q.limit(f).is_some()
+                    })
+                }
             })
             .collect();
         let mut chips: Vec<Value> = Vec::new();
@@ -359,7 +449,13 @@ impl MaterialsSession {
                     Floor::Density => ("<=", "Density"),
                     Floor::SpecificYield => (">=", "Fty/density"),
                 };
-                chips.push(json!({"label": format!("{name} {op} {v:.*} {}", f.decimals(), f.unit()), "op": "floor", "arg": k}));
+                let (shown_v, decimals, unit) = if si {
+                    let u = crate::units::named(f.unit()).expect("floor unit");
+                    (u.si_value(v, false), 0, u.si)
+                } else {
+                    (v, f.decimals(), f.unit())
+                };
+                chips.push(json!({"label": format!("{name} {op} {shown_v:.decimals$} {unit}"), "op": "floor", "arg": k}));
             }
         }
         let marked: Vec<Value> = self
@@ -368,25 +464,30 @@ impl MaterialsSession {
             .iter()
             .map(|&i| {
                 let m = cat[i];
-                json!({"i": i, "name": m.name, "detail": format!("{} ksi Fty  ·  {} lb/in^3", value(m.sy_ksi, 0), model::format_value(model::density(m), 3))})
+                let fty_s = si_pos(m.sy_ksi, 0, "ksi", si);
+                let dens_s = si_opt(model::density(m), 3, "lb/in^3", si);
+                let (fty_u, dens_u) = if si { ("MPa", "kg/m^3") } else { ("ksi", "lb/in^3") };
+                json!({"i": i, "name": m.name, "detail": format!("{fty_s} {fty_u} Fty  ·  {dens_s} {dens_u}")})
             })
             .collect();
         let comparing = self.comparing();
         let detail = if comparing {
             let ms: Vec<&Material> = self.st.marked.iter().map(|&i| cat[i]).collect();
             let subtitle = ms.iter().enumerate().map(|(k, m)| format!("#{} {}", k + 1, m.name)).collect::<Vec<_>>().join("  ·  ");
-            json!({"kind": "compare", "title": format!("Compare  ·  {} marked", ms.len()), "subtitle": subtitle, "grid": compare_grid(&ms)})
+            json!({"kind": "compare", "title": format!("Compare  ·  {} marked", ms.len()), "subtitle": subtitle, "grid": compare_grid_in(&ms, si)})
         } else if let Some(i) = self.st.current() {
             let m = cat[i];
             let subtitle = match material_detail::facts(m) {
                 Some(f) => format!("{}  ·  {}", f.heading, f.source),
                 None => format!("{}  ·  typical values, no handbook record", model::CURATED_GROUP),
             };
-            json!({"kind": "properties", "i": i, "title": m.name, "subtitle": subtitle, "grid": property_grid(m), "marked": self.st.marked.contains(&i)})
+            json!({"kind": "properties", "i": i, "title": m.name, "subtitle": subtitle, "grid": property_grid_in(m, si), "marked": self.st.marked.contains(&i)})
         } else {
             Value::Null
         };
         json!({
+            "si": si,
+            "units": if si { "SI: mm \u{b7} MPa \u{b7} kg/m^3 \u{b7} \u{b0}C" } else { "US: in \u{b7} ksi \u{b7} lb/in^3 \u{b7} \u{b0}F" },
             "query": {"text": q.text, "sort": sort_name(q.sort), "desc": q.descending, "has_facets": q.has_facets()},
             "shown": self.st.hits.len(), "total": cat.len(), "max_compare": MAX_COMPARE,
             "bases": bases, "forms": forms, "groups": groups, "floors": floors, "chips": chips,

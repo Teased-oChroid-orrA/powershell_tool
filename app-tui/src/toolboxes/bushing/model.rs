@@ -206,10 +206,10 @@ impl NumberTarget {
     pub fn format_value(self, value: f64) -> String {
         match self {
             NumberTarget::Friction => format!("{value:.3}"),
-            NumberTarget::Load => format!("{value:.1} lbf"),
+            NumberTarget::Load => format!("{value:.*} lbf", crate::units::places(1)),
             _ if self.is_angle() => format!("{value:.3} deg"),
-            _ if self.is_temperature() => format!("{value:+.1} \u{b0}F"),
-            _ => format!("{value:.4} in"),
+            _ if self.is_temperature() => format!("{value:+.*} \u{b0}F", crate::units::places(1)),
+            _ => format!("{value:.*} in", crate::units::places(4)),
         }
     }
 }
@@ -833,7 +833,7 @@ impl BushingModel {
 
     /// Solver only - no advice. What trial evaluations use (the advice
     /// search itself calls this, so it must not recurse into `recompute`).
-    fn recompute_output(&mut self) {
+    pub(crate) fn recompute_output(&mut self) {
         self.output = compute(&self.build_inputs());
     }
 
@@ -1032,10 +1032,15 @@ impl BushingModel {
     pub fn tolerance_display(&self, group: TolGroup) -> String {
         let (n, p, m) = group.targets();
         let (nominal, plus, minus) = (self.number_value(n), self.number_value(p), self.number_value(m));
-        let dp = if group.is_angle() { 3 } else { 4 };
+        // An angle is degrees in both systems; a length has no unit beside it, so SI says "mm" itself.
+        let (show, unit): (fn(f64) -> String, &str) = if group.is_angle() {
+            (|v| format!("{v:.3}"), "")
+        } else {
+            (|v| crate::units::length(v, 4), crate::units::length_suffix())
+        };
         match self.tolerance_mode {
-            ToleranceMode::PlusMinus => format!("+{plus:.dp$} / -{minus:.dp$}"),
-            ToleranceMode::MinMax => format!("{:.dp$} .. {:.dp$}", nominal - minus, nominal + plus),
+            ToleranceMode::PlusMinus => format!("+{} / -{}{unit}", show(plus), show(minus)),
+            ToleranceMode::MinMax => format!("{} .. {}{unit}", show(nominal - minus), show(nominal + plus)),
         }
     }
 
