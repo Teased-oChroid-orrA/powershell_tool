@@ -147,7 +147,11 @@ impl VesselSession {
     /// Start the line run's wall solve when the model waits for one and the worker holds no job for this revision. An
     /// older job is told to stop, its answer is dropped (`set_line_walls`), and `poll` starts the new one once it ends.
     fn kick_walls(&mut self) {
-        if self.model.walls.is_some() || !self.model.line.enabled {
+        if !self.model.line.enabled {
+            self.walls.cancel();
+            return;
+        }
+        if self.model.walls.is_some() {
             return;
         }
         match self.walls.tag() {
@@ -461,7 +465,7 @@ impl Authoring for VesselSession {
         self.prompt.is_some()
     }
     fn solving(&self) -> bool {
-        self.walls.is_running()
+        self.walls.is_busy()
     }
     fn status(&self) -> String {
         if !self.status.is_empty() {

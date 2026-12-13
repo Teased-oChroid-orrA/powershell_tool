@@ -660,3 +660,36 @@ fn bounds_need_two_held_ends_and_report_the_governing_bound_per_criterion() {
         assert_eq!(w.bound, if c < p { Bound::Clamped } else { Bound::Pinned });
     }
 }
+
+#[test]
+fn free_thermal_growth_with_one_anchor_on_nonuniform_mesh_passes_equilibrium() {
+    // Non-uniform element lengths (0, 45, 60, 90) with a single axial anchor and nonzero delta_t:
+    // free thermal expansion has zero true anchor reaction, so rounding noise in reaction[0] is
+    // O(eps * E*A*alpha*|dT|) and must be measured against the thermal force scale, not against itself.
+    let mut rn = run(vec![sup(60.0)], 90.0, 0.0);
+    rn.tube = Tube { outer_diameter: 7.0, wall: 0.9, e: 29e6, alpha: 6.5e-6, weight_density: 0.0 };
+    rn.point_loads.push(PointLoad { x: 45.0, weight: 25.0, ..Default::default() });
+    rn.point_loads.push(PointLoad { x: 90.0, ..Default::default() });
+    let mut c = case([0.0, 0.0, -1.0]);
+    c.internal_pressure = 4000.0;
+    c.external_pressure = 50.0;
+    c.pressure_end_load = true;
+    c.delta_t = 10.0;
+    let ends = [SegmentEnd { fixity: EndFixity::Pinned, axial_anchor: true }, end(EndFixity::Pinned)];
+    let sb = analyze_segment_bounds(&rn, ends, &ductile(), &[c]).unwrap();
+    for res in [&sb.pinned.cases[0], &sb.clamped.cases[0]] {
+        assert!(res.residual < 1e-12, "residual {}", res.residual);
+        assert!(res.reactions.iter().all(|r| r.force[0].abs() < 1e-6), "free thermal growth has zero axial reaction");
+    }
+}
+
+#[test]
+fn cantilever_pure_end_moment_passes_equilibrium_on_nonuniform_mesh() {
+    let mut rn = run(vec![Support { x: 0.0, axial_anchor: false, rotation_fixed: true, rotation_stiffness: None }], 90.0, 0.0);
+    rn.point_loads.push(PointLoad { x: 35.0, ..Default::default() });
+    rn.point_loads.push(PointLoad { x: 90.0, moment: [0.0, 250.0, 0.0], ..Default::default() });
+    let r = one(&rn, case([0.0; 3]));
+    assert!(r.residual < 1e-12, "residual {}", r.residual);
+    assert!(r.reactions[0].force[2].abs() < 1e-6, "pure moment has zero shear reaction");
+    close(r.reactions[0].moment[1], -250.0, 1e-12, "root moment balances applied moment");
+}

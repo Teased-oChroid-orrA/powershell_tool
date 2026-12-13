@@ -643,3 +643,36 @@ fn the_report_states_the_segment_and_both_bounds() {
     assert!(text.contains("Segment between two supports") && text.contains("idealisation") && text.contains("worse margin per requirement"), "{text}");
     assert!(text.contains("pinned") && text.contains("clamped") && text.contains("worse"), "{text}");
 }
+
+#[test]
+fn editing_while_a_wall_solve_is_in_flight_keeps_solving_until_the_restart_finishes() {
+    let mut s = session("cancel-while-busy");
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    s.walls.start(0, move || {
+        let _ = rx.recv();
+        Ok(Vec::new())
+    }).unwrap();
+
+    // Turning on the line run bumps walls_revision and cancels the older in-flight job; while the old
+    // thread winds down, solving() and the "solving walls" chip must stay true so callers wait for the restart.
+    act(&mut s, VesselAct::ToggleLineRun);
+    assert!(!s.walls.is_running() && s.walls.is_busy());
+    assert!(s.solving());
+    assert!(s.workbench_data().chips.iter().any(|(c, _)| c == "solving walls"));
+
+    // Another edit while the cancelled thread is still alive keeps the pending state intact.
+    act(&mut s, VesselAct::Edit(Edit::Line(LineField::Length)));
+    type_text(&mut s, "90");
+    s.key(Key::Enter, Mods::default());
+    assert!(s.solving());
+    assert!(s.workbench_data().chips.iter().any(|(c, _)| c == "solving walls"));
+
+    // Release the cancelled thread; poll() drops its answer and kick_walls() runs the new revision.
+    drop(tx);
+    settle(&mut s);
+    assert!(!s.solving());
+    assert!(!s.workbench_data().chips.iter().any(|(c, _)| c == "solving walls"));
+    assert_eq!(s.model.line.length, 90.0);
+    assert!(matches!(s.model.walls, Some(Ok(_))));
+    assert!(table(&s).rows.iter().any(|r| matches!(&r.cells[4], Cell::Wall { .. })));
+}

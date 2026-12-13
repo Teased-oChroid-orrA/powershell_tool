@@ -291,7 +291,20 @@ fn every_inventory_feature_is_reached_through_the_page() {
     ve.check(&[30], loads(&click_row(&mut b, "  + Valve or fitting at this end", 1)) == had + 1, "valve at an end");
     click_row(&mut b, "Bound (pinned and clamped)", 0);
     let s = settle(&mut b);
-    ve.check(&[30, 40, 42], card(&s, "results", "vessel-bound").is_some() && line_items(&s, "table").iter().any(|t| t["columns"].as_array().unwrap().iter().any(|c| c["title"] == "Clamped")) && line_items(&s, "line").iter().any(|l| l["text"].as_str().is_some_and(|t| t.contains("idealisation"))), "bound and note");
+    ve.check(
+        &[30, 40, 42],
+        card(&s, "results", "vessel-bound").is_some()
+            && line_items(&s, "table").iter().any(|t| t["columns"].as_array().unwrap().iter().any(|c| c["title"] == "Clamped"))
+            && line_items(&s, "line").iter().any(|l| l["text"].as_str().is_some_and(|t| t.contains("idealisation"))),
+        &format!(
+            "bound and note: vessel-bound={:?}, bounds={:?}, line_result={:?}, tables={:?}, lines={:?}",
+            card(&s, "results", "vessel-bound").is_some(),
+            b.session().model().bounds.is_some(),
+            b.session().model().line_result.as_ref().map(|r| r.as_ref().map(|_| "Ok")),
+            line_items(&s, "table").len(),
+            line_items(&s, "line"),
+        ),
+    );
     let s = press(&mut b, None, "Export report");
     ve.check(&[47], s["status"].as_str().unwrap().contains("Report written"), "report with the run");
 

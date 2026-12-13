@@ -94,7 +94,7 @@ impl VesselSession {
             (true, false) => ("REVIEW".into(), Tone::Warn),
         });
         chips.push((if self.dirty { "unsaved" } else if self.path.exists() { "saved" } else { "not saved yet" }.into(), Tone::Dim));
-        if self.walls.is_running() {
+        if self.walls.is_busy() && m.line.enabled {
             chips.push(("solving walls".into(), Tone::Dim));
         }
         let view = self.shown_view();
