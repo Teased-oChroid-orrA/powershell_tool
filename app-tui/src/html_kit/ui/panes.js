@@ -30,7 +30,7 @@ function palette(p) {
   dark = kit.palette(p);
   document.documentElement.style.setProperty('--shadow', p.dark ? '0 12px 32px #000a' : '0 10px 30px #0f172a24');
   View.setDark(p.dark);
-  $('bTheme').textContent = dark ? 'Light' : 'Dark';
+  $('bTheme').textContent = dark ? 'Theme: Light' : 'Theme: Dark';
 }
 
 // ---- small renderers -----------------------------------------------------------------------------------------

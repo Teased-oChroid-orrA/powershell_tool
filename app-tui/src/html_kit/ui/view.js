@@ -225,6 +225,22 @@ void main(){ o=vec4(uColor,1.); }`;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('wheel', (e) => { e.preventDefault(); ui.zoom = Math.max(0.2, Math.min(12, ui.zoom * Math.exp(-e.deltaY * 0.0015))); later(); }, { passive: false });
     el.addEventListener('dblclick', () => stdView('isometric'));
+    el.addEventListener('keydown', (e) => {
+      const k = e.key;
+      if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
+        const dx = k === 'ArrowLeft' ? -1 : k === 'ArrowRight' ? 1 : 0;
+        const dy = k === 'ArrowUp' ? -1 : k === 'ArrowDown' ? 1 : 0;
+        if (e.shiftKey) { ui.px += dx * 0.08; ui.py -= dy * 0.08; }
+        else { ui.yaw += dx * 0.12; ui.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, ui.pitch + dy * 0.12)); }
+        e.preventDefault(); later();
+      } else if (k === '+' || k === '=') {
+        ui.zoom = Math.max(0.2, Math.min(12, ui.zoom * 1.15)); e.preventDefault(); later();
+      } else if (k === '-' || k === '_') {
+        ui.zoom = Math.max(0.2, Math.min(12, ui.zoom / 1.15)); e.preventDefault(); later();
+      } else if (k === '0' || k === 'Home') {
+        e.preventDefault(); stdView('isometric');
+      }
+    });
     new ResizeObserver(() => { later(); onSize(); }).observe($('v3d'));
   }
 

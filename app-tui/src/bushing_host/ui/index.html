@@ -36,7 +36,7 @@
   <div class="stage" id="stage">
     <div class="float glass" id="float"></div>
     <div class="views split" id="views" data-show="split">
-      <div class="v3d" id="v3d"><canvas id="gl3d" aria-label="3D joint. Drag to orbit, wheel to zoom, Shift-drag to pan, double-click to reset."></canvas>
+      <div class="v3d" id="v3d"><canvas id="gl3d" tabindex="0" aria-label="3D joint. Drag or Arrow keys to orbit, wheel or +/- to zoom, Shift-drag or Shift-Arrows to pan, double-click or 0 to reset."></canvas>
         <div class="ttl3" id="ttl3"></div>
         <div class="glass vlegend" id="vlegend" hidden></div>
         <div class="viewfoot" id="vfoot"></div>
@@ -82,7 +82,8 @@
     <tr><td><kbd>Esc</kbd></td><td>Cancel an edit, close a dialog or picker, cancel a running edge check</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>Apply a typed value, send in the Send dialog</td></tr>
     <tr><td><kbd>M</kbd></td><td>Mesh edges on the 3D view</td></tr>
-    <tr><td>Drag · wheel · Shift-drag · double-click</td><td>Orbit · zoom · pan · reset the 3D view</td></tr></table>
+    <tr><td>Drag · wheel · Shift-drag · double-click</td><td>Orbit · zoom · pan · reset the 3D view</td></tr>
+    <tr><td><kbd>Arrows</kbd> · <kbd>Shift+Arrows</kbd> · <kbd>+/-</kbd> · <kbd>0</kbd></td><td>Keyboard orbit · pan · zoom · reset when 3D view has focus</td></tr></table>
     <ul><li><b>The inputs are the model.</b> The pictures follow them; the closed-form results are the verdict. The edge-distance table and the quick FE check are cross-checks and never change PASS / REVIEW.</li>
     <li><b>Ways to fix</b> lists solver-verified options when a check fails; click any Fixes button to open it. Nothing applies unasked.</li>
     <li>A <b>!</b> before an input marks one a failing check points at.</li></ul></div>
