@@ -318,7 +318,7 @@ void main(){ o=vec4(uColor,1.); }`;
   function sizes() {
     const room = (id) => { const b = $(id); if (!b || b.offsetParent === null) return null; const r = b.querySelector('.svgbox').getBoundingClientRect(); return r.width > 40 && r.height > 40 ? { w: Math.round(r.width), h: Math.round(r.height) } : null; };
     const probe = document.createElement('span');
-    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:10.5px -apple-system,"Segoe UI",system-ui,sans-serif';
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:11px -apple-system,"Segoe UI",system-ui,sans-serif';
     probe.textContent = 'Ø0.5000 in bore e/D 0.750 free edge 12345';
     document.body.appendChild(probe);
     const r = probe.getBoundingClientRect(), cw = r.width / probe.textContent.length, lh = Math.ceil(r.height);

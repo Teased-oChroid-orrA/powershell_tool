@@ -261,10 +261,92 @@ async function runSelftest() {
     $('helpDlg').querySelector('[data-close]').click();
     check('Help closes', !$('helpDlg').open);
     // Layout: nothing spills sideways and the header does not wrap over the steps.
+    const checkTopDock = (tag) => {
+      const hb = document.querySelector('header').getBoundingClientRect(), sb = document.querySelector('.steps').getBoundingClientRect();
+      check(`header sits above the steps (${tag})`, hb.bottom <= sb.top + 1, Math.round(hb.bottom) + ' / ' + Math.round(sb.top));
+      const dockItems = [...document.querySelectorAll('header #chips .chip2, header #actions button, header #menus button, header #bUnits button, header #bHelp, header #bTheme, .steps .step')];
+      const dockOverflow = dockItems.filter((e) => {
+        if (e.offsetParent === null) return false;
+        const r = e.getBoundingClientRect();
+        return r.right > innerWidth + 0.5 || r.left < -0.5 || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis');
+      }).map((e) => `${e.tagName}.${e.className}#${e.id}:${e.textContent.trim()}(${Math.round(e.scrollWidth)}/${Math.round(e.clientWidth)})`);
+      check(`top dock items fit their boxes (${tag})`, dockOverflow.length === 0, dockOverflow.join('; '));
+    };
+    const realClick = async (el) => {
+      const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const opts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse' };
+      el.dispatchEvent(new PointerEvent('pointerdown', opts));
+      el.dispatchEvent(new MouseEvent('mousedown', opts));
+      await new Promise((res) => setTimeout(res, 40));
+      el.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0 }));
+      el.dispatchEvent(new MouseEvent('mouseup', { ...opts, buttons: 0 }));
+      el.click();
+    };
+    checkTopDock('US');
+    // Single-click activation while an input is focused & edited (without pressing Enter first).
+    const edBox = [...document.querySelectorAll('#inputs input[data-f]')].find((b) => b.getAttribute('aria-label').includes('Edge Distance'));
+    if (edBox) {
+      edBox.focus();
+      edBox.value = '1.05';
+      const shrinkBtn = [...document.querySelectorAll('#inputs .seg button')].find((b) => b.dataset.label === 'Shrink');
+      if (shrinkBtn) {
+        await realClick(shrinkBtn);
+        check('single click activates Fit Type while input focused', await until(() => shrinkBtn.getAttribute('aria-pressed') === 'true' && find(snap.inputs, 'Edge Distance').value.startsWith('1.05'), 5000));
+        const pressBtn = [...document.querySelectorAll('#inputs .seg button')].find((b) => b.dataset.label === 'Press');
+        if (pressBtn) { await realClick(pressBtn); await until(() => pressBtn.getAttribute('aria-pressed') === 'true', 5000); }
+      }
+      edBox.focus();
+      edBox.value = '0.95';
+      const siBtn = document.querySelector('#bUnits button[data-si="1"]');
+      if (siBtn) {
+        await realClick(siBtn);
+        check('single click activates SI units while input focused', await until(() => !!snap.si && siBtn.getAttribute('aria-pressed') === 'true', 5000));
+        checkTopDock('SI');
+        const usBtn = document.querySelector('#bUnits button[data-si="0"]');
+        if (usBtn) { await realClick(usBtn); await until(() => !snap.si, 5000); }
+      }
+      const fileMenuBtn = document.querySelector('#menus button[data-menu="0"]');
+      if (fileMenuBtn) {
+        await realClick(fileMenuBtn);
+        check('single click opens File menu', !$('menu').hidden);
+        press('Escape');
+      }
+    }
+    // Single-click choice in Bore picker while search box is focused.
+    const borePickBtn = document.querySelector('#inputs button.pk');
+    if (borePickBtn) {
+      await realClick(borePickBtn);
+      await until(() => snap.valueCard && document.querySelector('#overlay .ch'), 5000);
+      const searchInp = document.querySelector('#overlay input[data-card]');
+      const choiceBtn = document.querySelector('#overlay .ch:not(.cur)');
+      if (searchInp && choiceBtn) {
+        searchInp.focus();
+        await realClick(choiceBtn);
+        check('single click picks Bore entry while search focused', await until(() => !snap.valueCard && $('overlay').hidden, 5000));
+      } else { press('Escape'); }
+    }
+    // 3D Display popover opens on screen, not hidden behind left dock, and controls work.
+    const viewSum = document.querySelector('#viewpop summary');
+    if (viewSum) {
+      await realClick(viewSum);
+      await until(() => $('viewpop') && $('viewpop').open, 3000);
+      const popBody = document.querySelector('#viewpop .popbody');
+      const pr = popBody ? popBody.getBoundingClientRect() : null;
+      const lr = $('leftPane').getBoundingClientRect();
+      const visible = !!pr && pr.width > 100 && pr.left >= lr.right - 1 && pr.right <= innerWidth && pr.top >= 0 && pr.bottom <= innerHeight;
+      check('3D Display dropdown is clear of left dock and in viewport', visible, pr ? `left:${Math.round(pr.left)} leftPaneRight:${Math.round(lr.right)} right:${Math.round(pr.right)}` : 'missing');
+      const frontBtn = popBody && popBody.querySelector('button[data-std="front"]');
+      if (frontBtn) await realClick(frontBtn);
+      await realClick(document.querySelector('#title'));
+      check('clicking outside closes 3D Display dropdown', await until(() => !$('viewpop') || !$('viewpop').open, 3000));
+    }
+    // Theme toggle + Why + Advanced + Fixes + Cross-checks + Undo/Redo.
+    await realClick($('bTheme'));
+    await until(() => document.documentElement.style.getPropertyValue('color-scheme').trim() === 'light' || document.documentElement.style.getPropertyValue('color-scheme').trim() === 'dark', 3000);
+    checkTopDock('ThemeToggle');
+    await realClick($('bTheme'));
     const wide = [...document.querySelectorAll('body *')].filter((e) => e.offsetParent !== null && e.getBoundingClientRect().right > innerWidth + 0.5).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.id}:${Math.round(e.getBoundingClientRect().right)}`);
     check('no sideways scroll', document.documentElement.scrollWidth <= innerWidth + 1, document.documentElement.scrollWidth + ' of ' + innerWidth + (wide.length ? '; ' + wide.join(' ') : ''));
-    const hb = document.querySelector('header').getBoundingClientRect(), sb = document.querySelector('.steps').getBoundingClientRect();
-    check('header sits above the steps', hb.bottom <= sb.top + 1, Math.round(hb.bottom) + ' / ' + Math.round(sb.top));
     const clipped = [...document.querySelectorAll('#inputs .lab')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
     check('no input label is cut off', clipped.length === 0, clipped.join(', '));
   });

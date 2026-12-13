@@ -352,6 +352,42 @@ mod flow {
         let _ = Instant::now();
         let _ = EccentricAct::Undo;
     }
+
+    #[test]
+    fn closing_fea_workbench_writes_results_and_updates_linked_bushing_session() {
+        let d = dir("fea-close-sync");
+        let case = d.join("wing.json");
+        let mut s = BushingSession::open(&case).unwrap();
+        bushing_act(&mut s, BushingAct::SendDialog);
+        bushing_act(&mut s, BushingAct::ConfirmSend);
+        let fea = fea_path(&case);
+        launched();
+        let problem = crate::gpu_viewer::editor::solid::read_problem(&fea).unwrap();
+        let solved = fea_problem::solve(&problem, None).expect("plane bushing FE solves");
+        sync_on_close(&fea, &problem, Some(&solved));
+        assert!(result_path(&fea).exists(), "result sidecar written on FEA close");
+        due(&mut s);
+        assert!(s.status().contains("Updated all results from FEA Workbench"), "{}", s.status());
+        let wb = s.workbench().unwrap();
+        assert!(wb.chips.iter().any(|(t, _)| t.contains("FEA results active")), "{:?}", wb.chips);
+        let cards = &wb.results;
+        assert_eq!(cards.iter().find(|c| c.id == "bushing-verdict").unwrap().tag, "FEA (2D)");
+        assert_eq!(cards.iter().find(|c| c.id == "bushing-install").unwrap().tag, "FEA");
+        assert_eq!(cards.iter().find(|c| c.id == "bushing-stress").unwrap().tag, "FEA");
+        assert_eq!(cards.iter().find(|c| c.id == "bushing-margins").unwrap().tag, "FEA");
+        assert_eq!(cards.iter().find(|c| c.id == "bushing-quick-fe").unwrap().tag, "FEA active");
+        // Editing an input marks FEA stale and returns cards to live closed-form results.
+        bushing_act(&mut s, BushingAct::Row(crate::toolboxes::bushing::model::FieldRow::Number(crate::toolboxes::bushing::model::NumberTarget::Load)));
+        s.key(crate::gpu_viewer::editor::session::Key::Char('2'), crate::gpu_viewer::editor::session::Mods::default());
+        s.key(crate::gpu_viewer::editor::session::Key::Char('0'), crate::gpu_viewer::editor::session::Mods::default());
+        s.key(crate::gpu_viewer::editor::session::Key::Char('0'), crate::gpu_viewer::editor::session::Mods::default());
+        s.key(crate::gpu_viewer::editor::session::Key::Char('0'), crate::gpu_viewer::editor::session::Mods::default());
+        s.key(crate::gpu_viewer::editor::session::Key::Enter, crate::gpu_viewer::editor::session::Mods::default());
+        let wb2 = s.workbench().unwrap();
+        let cards2 = &wb2.results;
+        assert!(cards2.iter().find(|c| c.id == "bushing-verdict").unwrap().tag.is_empty());
+        assert_eq!(cards2.iter().find(|c| c.id == "bushing-quick-fe").unwrap().tag, "stale");
+    }
 }
 
 #[test]

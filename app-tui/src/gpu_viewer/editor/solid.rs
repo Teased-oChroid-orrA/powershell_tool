@@ -384,6 +384,8 @@ pub struct SolidSession {
 impl Drop for SolidSession {
     fn drop(&mut self) {
         if super::handoff::Link::exists(&self.path) {
+            let solved = self.current_solution().or_else(|| self.last_solution()).map(Arc::as_ref);
+            super::handoff::sync_on_close(&self.path, &self.problem, solved);
             super::handoff::clear_beat(&self.path);
         }
     }
@@ -637,7 +639,12 @@ impl SolidSession {
     /// Hand the model (as it is now, saved or not) to the workbench `kind`: its case file takes what changed and it opens.
     fn send_to(&mut self, kind: crate::gpu_viewer::EditorKind) {
         self.status = match self.send_availability(kind).and_then(|()| super::handoff::send_from_fea(&self.path, &self.problem, kind)) {
-            Ok(msg) => msg,
+            Ok(msg) => {
+                if let Some(solved) = self.current_solution().or_else(|| self.last_solution()) {
+                    let _ = super::handoff::write_fea_result(&self.path, solved);
+                }
+                msg
+            }
             Err(e) => format!("Cannot send to {}: {e}", kind.title()),
         };
     }
