@@ -28,7 +28,7 @@ function act(i) { if (snap && i != null) host({ op: 'act', g: snap.g, i }); }
 // ---- palette -------------------------------------------------------------------------------------------------
 function palette(p) {
   dark = kit.palette(p);
-  document.documentElement.style.setProperty('--shadow', p.dark ? '0 10px 30px #0008' : '0 10px 30px #4a321a33');
+  document.documentElement.style.setProperty('--shadow', p.dark ? '0 12px 32px #000a' : '0 10px 30px #0f172a24');
   View.setDark(p.dark);
   $('bTheme').textContent = dark ? 'Light' : 'Dark';
 }

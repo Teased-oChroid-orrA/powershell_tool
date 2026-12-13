@@ -476,12 +476,12 @@ function trace(points) { ctx.beginPath(); points.forEach((p, i) => { const q = v
 function segments(list) { ctx.beginPath(); for (const [a, b] of list) { const p = view.to(a), q = view.to(b); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); } ctx.stroke(); }
 function halo(paint, color, width, dash, alpha = 1) { ctx.save(); ctx.lineCap = 'round'; ctx.globalAlpha = alpha * 0.6; ctx.strokeStyle = '#000'; ctx.lineWidth = width + 1.8; ctx.setLineDash(dash || []); paint(); ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; paint(); ctx.restore(); }
 const chips = [];
-function chip(x, y, text, color) { ctx.save(); ctx.font = '11px system-ui'; const w = ctx.measureText(text).width + 10; for (let t = 0; t < 4; t++) { if (!chips.some(c => Math.abs(c[0] - x) < (c[2] + w) / 2 && Math.abs(c[1] - y) < 17)) break; y += 18; } chips.push([x, y, w]); ctx.fillStyle = '#16110dee'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 8.5, w, 17, 5); ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 0.5); ctx.restore(); }
+function chip(x, y, text, color) { ctx.save(); ctx.font = '11px system-ui'; const w = ctx.measureText(text).width + 10; for (let t = 0; t < 4; t++) { if (!chips.some(c => Math.abs(c[0] - x) < (c[2] + w) / 2 && Math.abs(c[1] - y) < 17)) break; y += 18; } chips.push([x, y, w]); ctx.fillStyle = '#0E1117ee'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 8.5, w, 17, 5); ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 0.5); ctx.restore(); }
 function ring(p, color, radius = 8) { const q = view.to(p); halo(() => { ctx.beginPath(); ctx.arc(q[0], q[1], radius, 0, 7); ctx.stroke(); }, color, 1.8); }
-function label(text, x, y) { ctx.lineWidth = 3.5; ctx.strokeStyle = '#14100cdd'; ctx.strokeText(text, x, y); ctx.fillStyle = '#fff'; ctx.fillText(text, x, y); }
+function label(text, x, y) { ctx.lineWidth = 3.5; ctx.strokeStyle = '#0E1117dd'; ctx.strokeText(text, x, y); ctx.fillStyle = '#fff'; ctx.fillText(text, x, y); }
 function marker(p, text, status, selected) {
   const q = view.to(p), ex = status === 'extrapolated', r = selected ? 7 : 5.5;
-  ctx.save(); ctx.lineWidth = selected ? 2.5 : 1.8; ctx.strokeStyle = '#14100c'; ctx.fillStyle = status === 'disagree' ? '#ff7a62' : ex ? '#f3c453' : '#fff';
+  ctx.save(); ctx.lineWidth = selected ? 2.5 : 1.8; ctx.strokeStyle = '#0E1117'; ctx.fillStyle = status === 'disagree' ? '#ff7a62' : ex ? '#f3c453' : '#fff';
   ctx.beginPath(); if (ex) { ctx.moveTo(q[0], q[1] - r - 1.5); ctx.lineTo(q[0] + r + 1.5, q[1] + r); ctx.lineTo(q[0] - r - 1.5, q[1] + r); ctx.closePath(); } else ctx.arc(q[0], q[1], r, 0, 7); ctx.fill(); ctx.stroke();
   if (selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.setLineDash(ex ? [3, 3] : []); ctx.beginPath(); ctx.arc(q[0], q[1], r + 6, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   ctx.font = (selected ? '700 ' : '600 ') + '11.5px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; label(text + (ex ? ' ⚠ extrap.' : ''), q[0] + 9, q[1] - 7); ctx.restore();
@@ -489,7 +489,7 @@ function marker(p, text, status, selected) {
 function rowMarks(r, id, selected) {
   r.row.forEach((q, i) => {
     const p = view.to(q.at.xyz);
-    ctx.save(); ctx.beginPath(); ctx.arc(p[0], p[1], selected ? 4.5 : 3.5, 0, 7); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#14100c'; ctx.lineWidth = 1.6; ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.beginPath(); ctx.arc(p[0], p[1], selected ? 4.5 : 3.5, 0, 7); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0E1117'; ctx.lineWidth = 1.6; ctx.fill(); ctx.stroke();
     ctx.font = '600 10px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
     if (i === 0) label(id + '.1', p[0] + 5, p[1] - 4); else if (selected && r.row.length <= 40) label(String(i + 1), p[0] + 4, p[1] - 3);
     ctx.restore();
@@ -560,11 +560,11 @@ function draw() {
   if (ui.contours && ui.view === 'plan') { ctx.save(); ctx.font = '600 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; levels.forEach((v, n) => { if (n % 2) return; const s = contourSegments(v); if (!s.length) return; const q = view.to(s[Math.floor(s.length * 0.62)][0]); label(short(v), q[0], q[1]); }); ctx.restore(); }
   if (ui.arrows) arrows();
   if (ui.mesh) {
-    ctx.save(); ctx.strokeStyle = '#14100c'; ctx.globalAlpha = 0.65; ctx.lineWidth = 1.1;
+    ctx.save(); ctx.strokeStyle = '#0E1117'; ctx.globalAlpha = 0.65; ctx.lineWidth = 1.1;
     for (const e of surf.edges) trace(e.points);
     ctx.globalAlpha = 1; ctx.lineWidth = 2; segments(surf.boundary.map(e => [e.a, e.b]));
     ctx.font = '10.5px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    for (const n of M.nodes) { const p = nodePos(n); if (!p) continue; const q = view.to(p); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#14100c'; ctx.lineWidth = 1.5; ctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); ctx.strokeRect(q[0] - 2.5, q[1] - 2.5, 5, 5); if (M.nodes.length <= 300) label(n.id, q[0], q[1] + 5); }
+    for (const n of M.nodes) { const p = nodePos(n); if (!p) continue; const q = view.to(p); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0E1117'; ctx.lineWidth = 1.5; ctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); ctx.strokeRect(q[0] - 2.5, q[1] - 2.5, 5, 5); if (M.nodes.length <= 300) label(n.id, q[0], q[1] + 5); }
     if (ui.view === 'plan' && M.patches.length <= 200) for (const p of M.patches) { const pts = p.nodes.map(id => nodePos(nodeById(id))); if (!pts.every(Boolean) || !pts.length) continue; const q = view.to([0, 1, 2].map(k => pts.reduce((s, v) => s + v[k], 0) / pts.length)); ctx.globalAlpha = 0.75; label(p.id, q[0], q[1] - 6); ctx.globalAlpha = 1; }
     ctx.restore();
   }
