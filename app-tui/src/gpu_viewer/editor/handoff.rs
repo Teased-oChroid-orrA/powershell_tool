@@ -402,5 +402,195 @@ pub fn send_from_fea(fea: &Path, problem: &Problem, kind: EditorKind) -> Result<
     }
 }
 
+pub fn result_path(fea: &Path) -> PathBuf {
+    fea.with_extension("result.json")
+}
+
+/// Summary of an FEA Workbench solve exported back to the linked Bushing Workbench when the FEA window closes or sends.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FeaHandoffResult {
+    pub analysis: String,
+    pub is_solid: bool,
+    pub nodes: usize,
+    pub elements: usize,
+    pub solve_ms: f64,
+    pub equilibrium_error: f64,
+    pub zz_error: f64,
+    pub max_von_mises_psi: f64,
+    pub max_principal_psi: f64,
+    pub max_displacement_in: f64,
+    pub housing_von_mises_psi: f64,
+    pub housing_hoop_psi: f64,
+    pub housing_axial_psi: f64,
+    pub bushing_von_mises_psi: f64,
+    pub bushing_hoop_psi: f64,
+    pub bushing_axial_psi: f64,
+    pub mean_pressure_psi: Option<f64>,
+    pub peak_pressure_psi: Option<f64>,
+    pub open_arc_deg: Option<f64>,
+    pub torque_capacity_lbf_in: Option<f64>,
+    pub slip_share: Option<f64>,
+    pub normal_force_lbf: Option<f64>,
+    pub fea_margin: Option<f64>,
+}
+
+impl FeaHandoffResult {
+    /// Extract US-customary (`in`, `lbf`, `psi`) summary metrics from any `fea_problem::Solved`.
+    pub fn from_solved(solved: &fea_problem::Solved) -> Self {
+        let us = fea_problem::UnitSystem::InchPsi;
+        let from = solved.problem.units;
+        let stress_scale = from.stress_pa() / us.stress_pa();
+        let len_scale = from.length_m() / us.length_m();
+        let force_scale = from.force_n() / us.force_n();
+        let torque_scale = force_scale * len_scale;
+
+        let hole_center = match &solved.problem.geometry {
+            Geometry::Sketch { holes, .. } => match holes.first() {
+                Some(Shape::Circle { cx, cy, .. }) => [*cx, *cy],
+                _ => [0.0, 0.0],
+            },
+            _ => [0.0, 0.0],
+        };
+
+        let n_nodes = solved.model.mesh.nodes.len();
+        let mut is_bushing = vec![false; n_nodes];
+        let mut has_bushing_block = false;
+        for block in &solved.model.mesh.blocks {
+            if block.name.starts_with('b') {
+                has_bushing_block = true;
+                for &nid in &block.conn {
+                    if let Some(slot) = is_bushing.get_mut(nid) {
+                        *slot = true;
+                    }
+                }
+            }
+        }
+
+        let mut h_vm = 0.0f64;
+        let mut h_hoop = 0.0f64;
+        let mut h_axial = 0.0f64;
+        let mut b_vm = 0.0f64;
+        let mut b_hoop = 0.0f64;
+        let mut b_axial = 0.0f64;
+        for (i, s) in solved.nodal.iter().enumerate() {
+            let vm = fea_core::kernel::von_mises(s) * stress_scale;
+            let [x, y, _] = solved.model.mesh.nodes[i];
+            let (dx, dy) = (x - hole_center[0], y - hole_center[1]);
+            let r = dx.hypot(dy);
+            let hoop = if r > 1e-12 {
+                let (c, sn) = (dx / r, dy / r);
+                (s[0] * sn * sn + s[1] * c * c - 2.0 * s[3] * sn * c) * stress_scale
+            } else {
+                0.0
+            };
+            let axial = s[2] * stress_scale;
+            if has_bushing_block && is_bushing[i] {
+                b_vm = b_vm.max(vm);
+                if hoop.abs() > b_hoop.abs() {
+                    b_hoop = hoop;
+                }
+                if axial.abs() > b_axial.abs() {
+                    b_axial = axial;
+                }
+            } else {
+                h_vm = h_vm.max(vm);
+                if hoop.abs() > h_hoop.abs() {
+                    h_hoop = hoop;
+                }
+                if axial.abs() > h_axial.abs() {
+                    h_axial = axial;
+                }
+            }
+        }
+
+        let sum = &solved.summary;
+        let iface = sum.interfaces.first();
+        let is_solid = solved.problem.analysis == fea_problem::Analysis::Solid;
+        Self {
+            analysis: if is_solid { "3D solid".into() } else { "2D plane stress".into() },
+            is_solid,
+            nodes: sum.nodes,
+            elements: sum.elements,
+            solve_ms: sum.solve_ms,
+            equilibrium_error: sum.equilibrium_error,
+            zz_error: sum.zz_error,
+            max_von_mises_psi: sum.max_von_mises.value * stress_scale,
+            max_principal_psi: sum.max_principal.value * stress_scale,
+            max_displacement_in: sum.max_displacement.value * len_scale,
+            housing_von_mises_psi: h_vm,
+            housing_hoop_psi: h_hoop,
+            housing_axial_psi: h_axial,
+            bushing_von_mises_psi: b_vm,
+            bushing_hoop_psi: b_hoop,
+            bushing_axial_psi: b_axial,
+            mean_pressure_psi: iface.map(|f| f.mean_pressure * stress_scale),
+            peak_pressure_psi: iface.map(|f| f.peak_pressure * stress_scale),
+            open_arc_deg: iface.map(|f| f.open_arc_deg),
+            torque_capacity_lbf_in: iface.map(|f| f.torque_capacity * torque_scale),
+            slip_share: iface.map(|f| f.slip_share),
+            normal_force_lbf: iface.map(|f| f.normal_force * force_scale),
+            fea_margin: sum.margin,
+        }
+    }
+}
+
+pub fn write_fea_result(fea: &Path, solved: &fea_problem::Solved) -> Result<(), String> {
+    let res = FeaHandoffResult::from_solved(solved);
+    let text = serde_json::to_string_pretty(&res).map_err(|e| e.to_string())?;
+    crate::persistence::write(result_path(fea), text).map_err(|e| format!("cannot write FEA result: {e}"))
+}
+
+pub fn read_fea_result(fea: &Path) -> Option<FeaHandoffResult> {
+    let text = std::fs::read_to_string(result_path(fea)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Quietly push edited inputs and the latest FEA solution back to any linked Bushing/Eccentric case on FEA close,
+/// without spawning any new window.
+pub fn sync_on_close(fea: &Path, problem: &Problem, solved: Option<&fea_problem::Solved>) {
+    if !Link::exists(fea) {
+        return;
+    }
+    let link = Link::load(fea);
+    if link.bushing.is_some() && sendable(problem, EditorKind::Bushing).is_ok() {
+        let case = link.case(fea, EditorKind::Bushing);
+        if case.exists() {
+            if let Ok((mut m, name)) = read_bushing(&case) {
+                if let Ok(did) = bushing_from_problem(&mut m, problem) {
+                    if !did.is_empty() {
+                        if let Ok(file) = capture_bushing_with_context(&m, &name, &case) {
+                            let _ = write(&case, &file.to_json());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if link.eccentric.is_some() && sendable(problem, EditorKind::Eccentric).is_ok() {
+        let case = link.case(fea, EditorKind::Eccentric);
+        if case.exists() {
+            if let Ok(raw) = std::fs::read_to_string(&case) {
+                if let Ok(existing) = EccentricFile::from_json(&raw) {
+                    let mut ui = existing.ui();
+                    let bushing_path = EccentricFile::new("", &existing.bushing_case, &ui).case_path(&case);
+                    if let Ok((mut m, bname)) = read_bushing(&bushing_path) {
+                        if let Ok(did) = eccentric_from_problem(&mut m, &mut ui, problem) {
+                            if !did.is_empty() {
+                                if let Ok(bfile) = capture_bushing_with_context(&m, &bname, &bushing_path) {
+                                    let _ = write(&bushing_path, &bfile.to_json());
+                                }
+                                let _ = write(&case, &EccentricFile::new(&existing.name, &existing.bushing_case, &ui).to_json());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(s) = solved {
+        let _ = write_fea_result(fea, s);
+    }
+}
+
 #[cfg(test)]
 mod tests;

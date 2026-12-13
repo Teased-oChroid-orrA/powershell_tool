@@ -18,9 +18,9 @@ h1{font-size:15px;margin:0;font-weight:650}
 .pill{font-size:11px;letter-spacing:.08em;border:1px solid var(--line);border-radius:99px;padding:2px 9px;color:var(--muted)}
 .spacer{flex:1}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
-.seg button{border:0;border-radius:0;background:transparent;padding:4px 10px;color:var(--muted)}
+.seg button{border:0;border-radius:0;background:transparent;padding:4px 10px;color:var(--muted);flex:none;white-space:nowrap}
 .steps{display:flex;gap:6px;padding:7px 14px;border-bottom:1px solid var(--line);background:var(--bg);align-items:center;overflow-x:auto;white-space:nowrap}
-.step{display:flex;align-items:center;gap:7px;border:1px solid var(--soft);background:transparent;border-radius:99px;padding:3px 12px 3px 4px;color:var(--muted)}
+.step{display:flex;align-items:center;gap:7px;border:1px solid var(--soft);background:transparent;border-radius:99px;padding:3px 12px 3px 4px;color:var(--muted);flex:none;white-space:nowrap}
 .step b{width:19px;height:19px;border-radius:50%;display:grid;place-items:center;background:var(--raised);font-size:11px}
 .step.done b{background:var(--ok);color:var(--bg)}
 .step.bad b{background:var(--err);color:var(--bg)}

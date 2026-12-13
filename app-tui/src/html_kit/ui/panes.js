@@ -15,6 +15,32 @@
 let snap = null, dark = true, selftest = false;
 const opened = new Map(); // input card id -> open, as the person left it
 const watch = [];
+const genMap = new WeakMap();
+function genOf(el) {
+  for (let n = el; n; n = n.parentElement) {
+    if (genMap.has(n)) return genMap.get(n);
+  }
+  return snap ? snap.g : 0;
+}
+let pointerDown = false, paintDeferred = false, pointerTimer = 0;
+function releasePointer() {
+  clearTimeout(pointerTimer);
+  if (!pointerDown) return;
+  setTimeout(() => {
+    pointerDown = false;
+    if (paintDeferred && snap) { paintDeferred = false; paint(); }
+  }, 0);
+}
+document.addEventListener('pointerdown', (ev) => {
+  if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+  if (ev.target && ev.target.tagName === 'SELECT') return;
+  pointerDown = true;
+  clearTimeout(pointerTimer);
+  pointerTimer = setTimeout(() => { pointerDown = false; if (paintDeferred && snap) { paintDeferred = false; paint(); } }, 1500);
+}, true);
+document.addEventListener('pointerup', releasePointer, true);
+document.addEventListener('pointercancel', releasePointer, true);
+window.addEventListener('blur', releasePointer);
 
 function toast(message) {
   const t = $('toast');
@@ -23,7 +49,7 @@ function toast(message) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { t.hidden = true; }, 3200);
 }
-function act(i) { if (snap && i != null) host({ op: 'act', g: snap.g, i }); }
+function act(i, el) { if (snap && i != null) host({ op: 'act', g: el ? genOf(el) : snap.g, i }); }
 
 // ---- palette -------------------------------------------------------------------------------------------------
 function palette(p) {
@@ -177,7 +203,7 @@ function dock(items, inputs) {
       case 'line':
         if (it.action == null) return `<div class="ln${tn(it.tone)}">${esc(it.text)}</div>`;
         if (it.text.startsWith('>')) return `<div class="opt sel rl${tn(it.tone)}" role="button" tabindex="0" data-a="${it.action}"><span class="s">${esc(it.text.replace(/^>\s*/, ''))}</span></div>`;
-        if (it.text.startsWith(' ') && !it.text.startsWith('  ')) return `<button class="opt lbtn" data-a="${it.action}" style="width:100%;text-align:left"><span class="s">${esc(it.text.trim())}</span></button>`;
+        if (it.text.startsWith(' ')) return `<button class="opt lbtn" data-a="${it.action}" style="width:100%;text-align:left"><span class="s">${esc(it.text.trim())}</span></button>`;
         return `<button class="lbtn${it.tone === 'title' && it.text.startsWith('Apply') ? ' primary' : ''}" data-a="${it.action}">${esc(it.text)}</button>`;
       case 'field':
         // A result card's typed field (the cross-check's CV percent) is an edit box too: the program takes its text as keys.
@@ -236,7 +262,23 @@ function paintInputs(s) {
   put(el, html);
 }
 let viewOpen = false;
-function repaintCenter() { lastHtml.delete($('float')); if (snap) paintCenter(snap); }
+function positionViewPop() {
+  const pop = $('viewpop');
+  if (!pop || !pop.open) return;
+  const body = pop.querySelector('.popbody'), sum = pop.querySelector('summary');
+  if (!body || !sum) return;
+  const r = sum.getBoundingClientRect();
+  const bw = body.offsetWidth || 268, bh = body.offsetHeight || 240;
+  let left = r.right - bw;
+  if (left < 8) left = r.left;
+  left = Math.max(8, Math.min(left, innerWidth - bw - 8));
+  let top = r.bottom + 8;
+  if (top + bh > innerHeight - 8) top = Math.max(8, r.top - bh - 8);
+  body.style.left = Math.round(left) + 'px';
+  body.style.top = Math.round(top) + 'px';
+}
+window.addEventListener('resize', positionViewPop);
+function repaintCenter() { lastHtml.delete($('float')); if (snap) { paintCenter(snap); if (viewOpen) positionViewPop(); } }
 function paintStatus(s) {
   const fix = s.fix ? `<button class="primary" data-a="${s.fix.action}">${esc(s.fix.label)}</button>` : '';
   put($('status'), `<span id="statusText">${esc(s.status || 'Ready')}</span>${fix}<span class="sp"></span><span class="sub">${esc(s.units || PAGE.units)}</span>`);
@@ -298,13 +340,19 @@ function paintOverlay(s) {
 }
 
 function paint() {
+  if (pointerDown) { paintDeferred = true; return; }
   const s = snap;
   paintHeader(s);
   paintInputs(s);
   paintCenter(s);
+  if (viewOpen) positionViewPop();
   paintResults(s);
   paintStatus(s);
   paintOverlay(s);
+  for (const id of ['actions', 'menus', 'inputs', 'float', 'under', 'hero', 'tab-results', 'tab-fixes', 'tab-cross', 'results', 'linePage', 'status', 'overlay']) {
+    const el = $(id);
+    if (el) genMap.set(el, s.g);
+  }
 }
 
 // ---- menus ---------------------------------------------------------------------------------------------------
@@ -324,6 +372,7 @@ function openMenu(btnEl, index) {
     return `<button role="menuitem" class="${i.enabled ? '' : 'off'}" data-a="${i.action}"${off}><span>${i.checked ? '✓ ' : ''}${esc(i.label)}</span>${i.shortcut ? `<kbd>${esc(i.shortcut)}</kbd>` : ''}</button>`;
   }).join('');
   openMenuIndex = index;
+  genMap.set(menu, snap.g);
   document.querySelectorAll('[data-menu]').forEach((b) => b.setAttribute('aria-expanded', String(Number(b.dataset.menu) === index)));
   const r = btnEl.getBoundingClientRect();
   menu.hidden = false;
@@ -339,19 +388,19 @@ const commitTimers = new Map();
 function commit(el) {
   if (el.dataset.f == null || el.value === el.dataset.v0) return;
   const key = el.dataset.f;
-  host({ op: 'field', g: snap.g, i: Number(key), text: el.value });
+  host({ op: 'field', g: genOf(el), i: Number(key), text: el.value });
   el.dataset.v0 = el.value;
   // If the program does not change the snapshot (a bad value), the box would keep what was typed: paint it again.
   const pane = el.closest('#inputs, #linePage, #tab-results, #tab-cross');
   clearTimeout(commitTimers.get(key));
-  commitTimers.set(key, setTimeout(() => { commitTimers.delete(key); if (pane) lastHtml.delete(pane); if (snap) paint(); }, 600));
+  commitTimers.set(key, setTimeout(() => { commitTimers.delete(key); if (pane) lastHtml.delete(pane); if (pointerDown) { paintDeferred = true; return; } if (snap) paint(); }, 600));
 }
 document.addEventListener('change', (ev) => {
   const el = ev.target;
   if (el.dataset && el.dataset.f != null) commit(el);
-  else if (el.dataset && el.dataset.sel != null) act(Number(el.value));
+  else if (el.dataset && el.dataset.sel != null) act(Number(el.value), el);
   else if (el.dataset && el.dataset.pic != null) { View.set(el.dataset.pic, el.type === 'checkbox' ? el.checked : el.value); repaintCenter(); }
-  else if (el.type === 'checkbox' && el.dataset.a != null) act(Number(el.dataset.a));
+  else if (el.type === 'checkbox' && el.dataset.a != null) act(Number(el.dataset.a), el);
 });
 document.addEventListener('input', (ev) => {
   const el = ev.target;
@@ -366,12 +415,15 @@ document.addEventListener('input', (ev) => {
   else if (el.dataset && el.dataset.key != null) View.key(Number(el.dataset.key), el.value);
 });
 document.addEventListener('focusout', () => {
-  setTimeout(() => { if (repaintLater && snap) { repaintLater = false; paint(); } }, 0);
+  setTimeout(() => {
+    if (pointerDown) { if (repaintLater) { repaintLater = false; paintDeferred = true; } return; }
+    if (repaintLater && snap) { repaintLater = false; paint(); }
+  }, 0);
 });
 document.addEventListener('toggle', (ev) => {
   const d = ev.target;
   if (d.tagName === 'DETAILS' && d.dataset.id) opened.set(d.dataset.id, d.open);
-  if (d.id === 'viewpop') viewOpen = d.open;
+  if (d.id === 'viewpop') { viewOpen = d.open; if (d.open) positionViewPop(); }
 }, true);
 document.addEventListener('keydown', (ev) => {
   const el = ev.target, inField = el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
@@ -401,7 +453,7 @@ document.addEventListener('keydown', (ev) => {
     }
   }
   if (pageKey(ev)) return;
-  if (el && el.getAttribute && (el.getAttribute('role') === 'button' || el.getAttribute('role') === 'radio') && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a)); return; }
+  if (el && el.getAttribute && (el.getAttribute('role') === 'button' || el.getAttribute('role') === 'radio') && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a), el); return; }
   const k = ev.key.toLowerCase();
   const inNativeBtn = el && el.closest && !!el.closest('button, a, summary');
   const chord = ctrl && (k === 's' || k === 'z' || k === 'y' || ev.key === 'Enter');
@@ -422,7 +474,7 @@ document.addEventListener('click', (ev) => {
   const a = t.closest('[data-a]');
   if (a && a.tagName !== 'INPUT') {
     closeMenu();
-    if (a.dataset.off) toast(a.dataset.off); else act(Number(a.dataset.a));
+    if (a.dataset.off) toast(a.dataset.off); else act(Number(a.dataset.a), a);
     return;
   }
   const m = t.closest('[data-menu]');
@@ -442,8 +494,8 @@ function step(where) {
 }
 // A tap outside an open drawer closes it.
 document.addEventListener('pointerdown', (ev) => {
-  if (!ev.target.closest('#rightPane,#edgeTab')) drawer('rightPane', false);
-  if (!ev.target.closest('#leftPane,#leftTab')) drawer('leftPane', false);
+  if (!ev.target.closest('#rightPane,#edgeTab,#steps')) drawer('rightPane', false);
+  if (!ev.target.closest('#leftPane,#leftTab,#steps')) drawer('leftPane', false);
 });
 $('bHelp').addEventListener('click', () => $('helpDlg').showModal());
 kit.closeDialogs();

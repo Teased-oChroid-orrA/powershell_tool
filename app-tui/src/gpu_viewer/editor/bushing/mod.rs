@@ -79,6 +79,7 @@ pub enum BushingAct {
     /// Solve the joint's FE model here as a check on the closed-form pressure; cancel it.
     QuickFe,
     CancelSolve,
+    ClearFeaHandoff,
     /// Which views the centre shows, what the 3D picture is coloured by, the quarter cut, the standard view again.
     View(WorkbenchView),
     Field(drawing::Field),
@@ -151,6 +152,9 @@ pub struct BushingSession {
     /// The case file's modification time when this window last read or wrote it: another time means another window changed it.
     stamp: Option<std::time::SystemTime>,
     saved_revision: Option<String>,
+    fea_handoff: Option<handoff::FeaHandoffResult>,
+    fea_handoff_stale: bool,
+    fea_result_rev: Option<String>,
     beat_at: std::time::Instant,
     watch_at: std::time::Instant,
 }
@@ -201,11 +205,15 @@ impl BushingSession {
             drawn: false,
             stamp: None,
             saved_revision: None,
+            fea_handoff: None,
+            fea_handoff_stale: false,
+            fea_result_rev: None,
             beat_at: std::time::Instant::now(),
             watch_at: std::time::Instant::now(),
         };
         s.stamp = handoff::stamp(&s.path);
         s.saved_revision = crate::persistence::revision(&s.path);
+        s.fea_result_rev = crate::persistence::revision(&handoff::result_path(&handoff::fea_path(&s.path)));
         s.refresh_fea();
         s
     }
@@ -246,11 +254,17 @@ impl BushingSession {
         }
         self.redo.clear();
     }
+    pub(super) fn active_fea(&self) -> Option<&handoff::FeaHandoffResult> {
+        self.fea_handoff.as_ref().filter(|_| !self.fea_handoff_stale)
+    }
     /// The inputs changed: the pictures and the FE model follow, and what the last fix did is no longer news.
     fn changed(&mut self) {
         self.dirty = true;
         self.st.last_applied = None;
         self.st.input_error = None;
+        if self.fea_handoff.is_some() {
+            self.fea_handoff_stale = true;
+        }
         self.refresh_fea();
     }
     /// Hand the FE session the problem for the current inputs (it is meshed and solved only when Quick FE check asks), and
@@ -339,53 +353,68 @@ impl BushingSession {
             }
         }
         let built = if self.send_solid { fe::solid_problem(&self.st.model) } else { fe::housing_problem(&self.st.model) };
+        self.fea_result_rev = crate::persistence::revision(&handoff::result_path(&handoff::fea_path(&self.path)));
         self.status = match built.and_then(|p| handoff::open_in_fea(&self.path, crate::gpu_viewer::EditorKind::Bushing, &p)) {
             Ok(msg) => msg,
             Err(e) => format!("Could not open the FEA workbench: {e}"),
         };
     }
-    /// Make the next `poll` look at the case file (tests; otherwise it looks once a second).
+    /// Make the next `poll` look at the case file (tests; otherwise it looks every 400 ms).
     #[cfg(test)]
     pub(crate) fn make_watch_due(&mut self) {
         self.watch_at = std::time::Instant::now() - std::time::Duration::from_secs(5);
     }
-    /// Once a second: keep the heartbeat while this case is linked to an FEA file, and take in a change another window made to
-    /// the case file (the FEA workbench's Send) unless there are unsaved edits here.
+    /// Every 400 ms: keep the heartbeat while this case is linked to an FEA file, and take in changes or FEA results when
+    /// the FEA workbench closes or sends back (unless unsaved edits conflict).
     fn watch(&mut self) -> bool {
-        if self.watch_at.elapsed() < std::time::Duration::from_secs(1) {
+        if self.watch_at.elapsed() < std::time::Duration::from_millis(400) {
             return false;
         }
         self.watch_at = std::time::Instant::now();
-        if handoff::Link::exists(&handoff::fea_path(&self.path)) && self.beat_at.elapsed() >= std::time::Duration::from_secs(2) {
+        let fea = handoff::fea_path(&self.path);
+        if handoff::Link::exists(&fea) && self.beat_at.elapsed() >= std::time::Duration::from_secs(2) {
             self.beat_at = std::time::Instant::now();
             handoff::beat(&self.path);
         }
+        let mut updated = false;
+        let rev = crate::persistence::revision(&self.path);
         let now = handoff::stamp(&self.path);
-        if now == self.stamp {
-            return false;
-        }
-        self.stamp = now;
-        let Some(text) = now.and_then(|_| std::fs::read_to_string(&self.path).ok()) else { return false;
-        };
-        if self.dirty {
-            self.status = "The case file changed on disk (the FEA workbench sent a model); this window has unsaved edits: save to keep them, or reopen the file for the new inputs.".into();
-            return true;
-        }
-        match BushingFile::from_json(&text) {
-            Ok(f) => {
-                self.undo.push(self.snapshot());
-                self.redo.clear();
-                let skipped = f.apply(&mut self.st.model);
-                self.changed();
-                self.dirty = false;
-                self.saved_revision = crate::persistence::revision(&self.path);
-                self.status = if skipped.is_empty() { "Updated from the FEA workbench.".into() } else { format!("Updated from the FEA workbench; not applied: {}.", skipped.join("; ")) };
+        if now != self.stamp || (rev != self.saved_revision && !self.dirty) {
+            self.stamp = now;
+            if let Some(text) = now.and_then(|_| std::fs::read_to_string(&self.path).ok()) {
+                if self.dirty {
+                    self.status = "The case file changed on disk (the FEA workbench sent a model); this window has unsaved edits: save to keep them, or reopen the file for the new inputs.".into();
+                    updated = true;
+                } else {
+                    match BushingFile::from_json(&text) {
+                        Ok(f) => {
+                            self.undo.push(self.snapshot());
+                            self.redo.clear();
+                            let skipped = f.apply(&mut self.st.model);
+                            self.changed();
+                            self.dirty = false;
+                            self.saved_revision = crate::persistence::revision(&self.path);
+                            self.status = if skipped.is_empty() { "Updated from the FEA workbench.".into() } else { format!("Updated from the FEA workbench; not applied: {}.", skipped.join("; ")) };
+                        }
+                        Err(why) => {
+                            self.status = format!("The case file changed on disk but cannot be read: {why}");
+                        }
+                    }
+                    updated = true;
+                }
             }
-            Err(why) => {
-                self.status = format!("The case file changed on disk but cannot be read: {why}")
+        }
+        let res_rev = crate::persistence::revision(&handoff::result_path(&fea));
+        if res_rev.is_some() && res_rev != self.fea_result_rev {
+            self.fea_result_rev = res_rev;
+            if let Some(res) = handoff::read_fea_result(&fea) {
+                self.fea_handoff = Some(res.clone());
+                self.fea_handoff_stale = false;
+                self.status = format!("Updated all results from FEA Workbench ({}, {} nodes, {} elements).", res.analysis, res.nodes, res.elements);
+                updated = true;
             }
         }
-        true
+        updated
     }
     /// The report text beside the file (`name.report.txt`).
     fn export(&mut self) {
@@ -609,6 +638,11 @@ impl BushingSession {
                 Err(why) => self.status = format!("Quick FE check not run: {why}."),
             },
             BushingAct::CancelSolve => self.fea.do_action(SolidAction::CancelSolve),
+            BushingAct::ClearFeaHandoff => {
+                self.fea_handoff = None;
+                self.fea_handoff_stale = false;
+                self.status = "Showing closed-form Lamé results.".into();
+            }
             BushingAct::View(v) => self.show = v,
             BushingAct::Field(f) => {
                 self.field = f;

@@ -78,15 +78,116 @@ pub(super) fn grouped(v: f64, decimals: usize) -> String {
 /// The units of every input and result (the solver is US customary only).
 pub(super) const UNITS_CHIP: &str = "in \u{b7} lbf \u{b7} psi \u{b7} \u{b0}F";
 
+struct EffectiveResults<'a> {
+    pressure: f64,
+    install_force: f64,
+    retained_install_force: f64,
+    stress_housing: f64,
+    stress_bushing: f64,
+    housing_ms: f64,
+    bushing_ms: f64,
+    candidates: Vec<(&'static str, f64)>,
+    governing_name: &'static str,
+    governing_margin: f64,
+    failing: usize,
+    housing_sev: Severity,
+    bushing_sev: Severity,
+    fea: Option<&'a handoff::FeaHandoffResult>,
+}
+
+fn margin_severity(m: f64) -> Severity {
+    if !m.is_finite() {
+        Severity::Pass
+    } else if m < 0.0 {
+        Severity::Fail
+    } else if m < advice::WARN_MARGIN {
+        Severity::Warn
+    } else {
+        Severity::Pass
+    }
+}
+
 impl BushingSession {
+    fn effective_results(&self) -> EffectiveResults<'_> {
+        let m = &self.st.model;
+        let out = &m.output;
+        let base_candidates: Vec<(&'static str, f64)> = out.candidates.iter().map(|c| (c.name, c.margin)).collect();
+        let Some(fea) = self.active_fea() else {
+            return EffectiveResults {
+                pressure: out.pressure,
+                install_force: out.install_force,
+                retained_install_force: out.retained_install_force,
+                stress_housing: out.stress_hoop_housing,
+                stress_bushing: out.stress_hoop_bushing,
+                housing_ms: out.housing_ms,
+                bushing_ms: out.bushing_ms,
+                candidates: base_candidates,
+                governing_name: out.governing.name,
+                governing_margin: out.governing.margin,
+                failing: self.failing(),
+                housing_sev: advice::severity_of(&m.checks, CheckKind::HousingStress),
+                bushing_sev: advice::severity_of(&m.checks, CheckKind::BushingStress),
+                fea: None,
+            };
+        };
+        let pressure = fea.mean_pressure_psi.filter(|p| p.is_finite() && *p > 0.0).unwrap_or(out.pressure);
+        let install_force = m.friction * pressure * std::f64::consts::PI * m.bore_dia * m.housing_len;
+        let retained_install_force = if out.install_force > 0.0 {
+            install_force * (out.retained_install_force / out.install_force)
+        } else {
+            install_force
+        };
+        let stress_housing = if fea.housing_von_mises_psi > 0.0 { fea.housing_von_mises_psi } else { fea.max_von_mises_psi };
+        let stress_bushing = if fea.bushing_von_mises_psi > 0.0 { fea.bushing_von_mises_psi } else { out.stress_hoop_bushing.abs() };
+        let housing_ms = if stress_housing > 0.0 { (m.housing_material().sy_ksi * 1000.0) / stress_housing - 1.0 } else { out.housing_ms };
+        let bushing_ms = if stress_bushing > 0.0 { (m.bushing_material().sy_ksi * 1000.0) / stress_bushing - 1.0 } else { out.bushing_ms };
+        let mut candidates = base_candidates;
+        for (name, val) in &mut candidates {
+            if *name == "Housing" {
+                *val = housing_ms;
+            } else if *name == "Bushing" {
+                *val = bushing_ms;
+            }
+        }
+        let (governing_name, governing_margin) = candidates
+            .iter()
+            .filter(|(_, v)| v.is_finite())
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .copied()
+            .unwrap_or((out.governing.name, out.governing.margin));
+        let housing_sev = margin_severity(housing_ms);
+        let bushing_sev = margin_severity(bushing_ms);
+        let other_failing = m.checks.iter().filter(|c| !matches!(c.kind, CheckKind::HousingStress | CheckKind::BushingStress) && c.severity == Severity::Fail).count();
+        let failing = other_failing + usize::from(housing_sev == Severity::Fail) + usize::from(bushing_sev == Severity::Fail);
+        EffectiveResults {
+            pressure,
+            install_force,
+            retained_install_force,
+            stress_housing,
+            stress_bushing,
+            housing_ms,
+            bushing_ms,
+            candidates,
+            governing_name,
+            governing_margin,
+            failing,
+            housing_sev,
+            bushing_sev,
+            fea: Some(fea),
+        }
+    }
+
     // ------------------------------------------------------------------ the three panes
 
     pub(super) fn workbench_data(&self) -> Workbench {
         let m = &self.st.model;
-        let failing = self.failing();
+        let eff = self.effective_results();
+        let failing = eff.failing;
         let mut chips = vec![(UNITS_CHIP.to_string(), Tone::Normal)];
         chips.push(if failing == 0 { ("PASS".to_string(), Tone::On) } else { (format!("REVIEW \u{b7} {failing} check{} failing", if failing == 1 { "" } else { "s" }), Tone::Err) });
-        if handoff::Link::exists(&handoff::fea_path(&self.path)) {
+        if let Some(fea) = eff.fea {
+            chips.push((format!("FEA results active ({})", fea.analysis), Tone::On));
+        } else if handoff::Link::exists(&handoff::fea_path(&self.path)) {
             chips.push(("linked to the FEA Workbench".to_string(), Tone::Dim));
         }
         let view = |label: &str, v: WorkbenchView| entry(label, "", BushingAct::View(v)).checked(self.show == v);
@@ -120,9 +221,9 @@ impl BushingSession {
             under: if self.show == WorkbenchView::Model { vec![self.through_wall_card()] } else { Vec::new() },
             view_status: Some((
                 if failing == 0 {
-                    format!("PASS \u{b7} governing {} MS {}", m.output.governing.name, margin(m.output.governing.margin))
+                    format!("PASS \u{b7} governing {} MS {}", eff.governing_name, margin(eff.governing_margin))
                 } else {
-                    format!("REVIEW \u{b7} {failing} check(s) failing \u{b7} governing {} MS {}", m.output.governing.name, margin(m.output.governing.margin))
+                    format!("REVIEW \u{b7} {failing} check(s) failing \u{b7} governing {} MS {}", eff.governing_name, margin(eff.governing_margin))
                 },
                 if failing == 0 { Tone::On } else { Tone::Warn },
             )),
@@ -230,21 +331,27 @@ impl BushingSession {
     /// PASS / REVIEW, what governs, and (behind "Why?") every check that needs attention.
     fn verdict_card(&self) -> Card {
         let m = &self.st.model;
-        let out = &m.output;
-        let failing = self.failing();
+        let eff = self.effective_results();
+        let failing = eff.failing;
         let mut actions = Vec::new();
         if let Some(k) = self.fix_target() {
             actions.push(entry(&format!("Fixes for {}", k.label()), "", BushingAct::ShowFixes(k)).primary(true));
         }
         actions.push(entry(if self.why { "Hide checks" } else { "Why?" }, "", BushingAct::Why));
         let headline = if failing == 0 { "PASS".to_string() } else { format!("REVIEW \u{b7} {failing} failing") };
-        let mut items = vec![DockItem::Verdict { headline, detail: format!("governing: {} {}", out.governing.name, margin(out.governing.margin)), tone: if failing == 0 { Tone::On } else { Tone::Err }, actions }];
+        let mut items = vec![DockItem::Verdict { headline, detail: format!("governing: {} {}", eff.governing_name, margin(eff.governing_margin)), tone: if failing == 0 { Tone::On } else { Tone::Err }, actions }];
         if self.why {
-            let attention: Vec<&advice::Check> = m.checks.iter().filter(|c| c.severity != Severity::Pass).collect();
+            let sev_of = |c: &advice::Check| match c.kind {
+                CheckKind::HousingStress if eff.fea.is_some() => eff.housing_sev,
+                CheckKind::BushingStress if eff.fea.is_some() => eff.bushing_sev,
+                _ => c.severity,
+            };
+            let attention: Vec<&advice::Check> = m.checks.iter().filter(|c| sev_of(c) != Severity::Pass).collect();
             for c in &attention {
+                let sev = sev_of(c);
                 let has_fix = m.recommendations.iter().any(|r| r.fixes == c.kind);
-                let glyph = if c.severity == Severity::Fail { "x" } else { "!" };
-                let tone = if c.severity == Severity::Fail { Tone::Err } else { Tone::Warn };
+                let glyph = if sev == Severity::Fail { "x" } else { "!" };
+                let tone = if sev == Severity::Fail { Tone::Err } else { Tone::Warn };
                 items.push(DockItem::row(plain(&format!("{glyph} {}: {}", c.kind.label(), c.detail)), tone, has_fix.then(|| act(BushingAct::ShowFixes(c.kind))), false));
             }
             for a in edge_check::advisories(self.st.edge_check.as_ref(), !self.edge_current()).iter().take(1) {
@@ -260,28 +367,38 @@ impl BushingSession {
         if let Some(a) = &self.st.last_applied {
             items.push(line(plain(&format!("ok Applied: {a}")), Tone::On));
         }
-        Card::new("bushing-verdict", "Verdict", Relevance::Primary, items)
+        let card = Card::new("bushing-verdict", "Verdict", Relevance::Primary, items);
+        if let Some(fea) = eff.fea {
+            card.tag(if fea.is_solid { "FEA (3D)" } else { "FEA (2D)" }).tag_tone(Tone::On)
+        } else {
+            card
+        }
     }
 
     /// Install force first (the figure the shop asks for), with the retained force and the formula behind it.
     fn install_card(&self) -> Card {
         let m = &self.st.model;
         let out = &m.output;
+        let eff = self.effective_results();
         let mut retained = vec![if m.delta_t != 0.0 { format!("at service \u{394}T {:+.0} \u{b0}F", m.delta_t) } else { "in service".to_string() }];
         if m.assembly_thermal_enabled {
             retained.push("install uses the thermal assist".into());
         }
+        let install_detail = if eff.fea.is_some() {
+            vec![format!("from FEA mean pressure {} psi (Lam\u{e9}: {} lbf)", grouped(eff.pressure, 0), grouped(out.install_force, 0))]
+        } else {
+            vec![format!("range {} to {}", grouped(out.install_force_range.min, 0), grouped(out.install_force_range.max, 0))]
+        };
         let mut items = vec![DockItem::Figures(vec![
-            Figure { label: "Install force".into(), value: grouped(out.install_force, 0), unit: "lbf".into(), detail: vec![format!("range {} to {}", grouped(out.install_force_range.min, 0), grouped(out.install_force_range.max, 0))] },
-            Figure { label: "Retained".into(), value: grouped(out.retained_install_force, 0), unit: "lbf".into(), detail: retained },
+            Figure { label: "Install force".into(), value: grouped(eff.install_force, 0), unit: "lbf".into(), detail: install_detail },
+            Figure { label: "Retained".into(), value: grouped(eff.retained_install_force, 0), unit: "lbf".into(), detail: retained },
         ])];
-        // The formula, printed only while it reproduces the solver's number (it always should; a mismatch prints nothing
-        // rather than a wrong equation).
-        let f = m.friction * out.install_pressure * std::f64::consts::PI * m.bore_dia * m.housing_len;
-        if out.install_force > 0.0 && ((f - out.install_force) / out.install_force).abs() < 0.005 {
-            items.push(line(format!("F = \u{3bc} \u{b7} p \u{b7} \u{3c0} \u{b7} D \u{b7} L = {:.2} \u{b7} {} \u{b7} \u{3c0} \u{b7} {:.3} \u{b7} {:.3} = {} lbf", m.friction, grouped(out.install_pressure, 0), m.bore_dia, m.housing_len, grouped(out.install_force, 1)), Tone::Dim));
+        let f = m.friction * eff.pressure * std::f64::consts::PI * m.bore_dia * m.housing_len;
+        if eff.install_force > 0.0 && ((f - eff.install_force) / eff.install_force).abs() < 0.005 {
+            items.push(line(format!("F = \u{3bc} \u{b7} p \u{b7} \u{3c0} \u{b7} D \u{b7} L = {:.2} \u{b7} {} \u{b7} \u{3c0} \u{b7} {:.3} \u{b7} {:.3} = {} lbf", m.friction, grouped(eff.pressure, 0), m.bore_dia, m.housing_len, grouped(eff.install_force, 1)), Tone::Dim));
         }
-        Card::new("bushing-install", "Install", Relevance::Primary, items)
+        let card = Card::new("bushing-install", "Install", Relevance::Primary, items);
+        if eff.fea.is_some() { card.tag("FEA").tag_tone(Tone::On) } else { card }
     }
 
     fn candidate(&self, kind: CheckKind) -> Option<f64> {
@@ -337,6 +454,32 @@ impl BushingSession {
     fn stress_card(&self) -> Card {
         let m = &self.st.model;
         let out = &m.output;
+        let eff = self.effective_results();
+        if let Some(fea) = eff.fea {
+            let has_fix = |k: CheckKind| m.recommendations.iter().any(|r| r.fixes == k);
+            let h_note = match eff.housing_sev {
+                Severity::Fail => format!("MS {}  fixes", margin(eff.housing_ms)),
+                _ => format!("MS {}", margin(eff.housing_ms)),
+            };
+            let b_note = match eff.bushing_sev {
+                Severity::Fail => format!("MS {}  fixes", margin(eff.bushing_ms)),
+                _ => format!("MS {}", margin(eff.bushing_ms)),
+            };
+            let p_detail = if let (Some(peak), Some(arc)) = (fea.peak_pressure_psi, fea.open_arc_deg) {
+                format!("peak {} psi \u{b7} open arc {:.0}\u{b0} \u{b7} Lam\u{e9} {} psi", grouped(peak, 0), arc, grouped(out.pressure, 0))
+            } else {
+                format!("Lam\u{e9} {} psi", grouped(out.pressure, 0))
+            };
+            let mut items = vec![
+                stat("Contact pressure (FEA)", format!("{} psi", grouped(eff.pressure, 0)), "", Tone::Normal, p_detail, None),
+                stat("Housing von Mises", format!("{} psi", grouped(eff.stress_housing, 0)), h_note, if eff.housing_sev == Severity::Pass { margin_tone(eff.housing_ms) } else { Tone::Warn }, format!("hoop {} psi \u{b7} Lam\u{e9} {} psi", grouped(fea.housing_hoop_psi, 0), grouped(out.stress_hoop_housing, 0)), (eff.housing_sev == Severity::Fail && has_fix(CheckKind::HousingStress)).then(|| act(BushingAct::ShowFixes(CheckKind::HousingStress)))),
+                stat("Bushing von Mises", format!("{} psi", grouped(eff.stress_bushing, 0)), b_note, if eff.bushing_sev == Severity::Pass { margin_tone(eff.bushing_ms) } else { Tone::Warn }, format!("hoop {} psi \u{b7} Lam\u{e9} {} psi", grouped(fea.bushing_hoop_psi, 0), grouped(out.stress_hoop_bushing, 0)), (eff.bushing_sev == Severity::Fail && has_fix(CheckKind::BushingStress)).then(|| act(BushingAct::ShowFixes(CheckKind::BushingStress)))),
+            ];
+            if fea.is_solid {
+                items.push(stat("Axial, housing / bushing", format!("{} / {} psi", grouped(fea.housing_axial_psi, 0), grouped(fea.bushing_axial_psi, 0)), "", Tone::Normal, "3D solid FEA", None));
+            }
+            return Card::new("bushing-stress", "Contact & stress", Relevance::Primary, items).tag("FEA").tag_tone(Tone::On);
+        }
         let mut items = vec![
             stat("Contact pressure", format!("{} psi", grouped(out.pressure, 0)), "", Tone::Normal, format!("range {} to {}", grouped(out.pressure_range.min, 0), grouped(out.pressure_range.max, 0)), None),
             self.checked_stat("Housing hoop", format!("{} psi", grouped(out.stress_hoop_housing, 0)), CheckKind::HousingStress, Some(out.housing_ms), String::new()),
@@ -364,24 +507,30 @@ impl BushingSession {
     /// Every margin the solver weighs, on one scale; the governing one tagged.
     fn margins_card(&self) -> Card {
         let m = &self.st.model;
-        let out = &m.output;
-        let rows = out
+        let eff = self.effective_results();
+        let rows = eff
             .candidates
             .iter()
-            .map(|c| {
-                let kind = CheckKind::from_candidate_name(c.name);
-                let fails = kind.is_some_and(|k| advice::severity_of(&m.checks, k) == Severity::Fail);
+            .map(|&(name, val)| {
+                let kind = CheckKind::from_candidate_name(name);
+                let fails = match kind {
+                    Some(CheckKind::HousingStress) if eff.fea.is_some() => eff.housing_sev == Severity::Fail,
+                    Some(CheckKind::BushingStress) if eff.fea.is_some() => eff.bushing_sev == Severity::Fail,
+                    Some(k) => advice::severity_of(&m.checks, k) == Severity::Fail,
+                    None => false,
+                };
                 Bar {
-                    label: c.name.to_string(),
-                    value: if c.margin.is_finite() { c.margin } else { f64::NAN },
-                    text: margin(c.margin),
-                    tone: if fails { Tone::Err } else { margin_tone(c.margin) },
-                    tag: if c.name == out.governing.name { "governing".into() } else { String::new() },
+                    label: name.to_string(),
+                    value: if val.is_finite() { val } else { f64::NAN },
+                    text: margin(val),
+                    tone: if fails { Tone::Err } else { margin_tone(val) },
+                    tag: if name == eff.governing_name { "governing".into() } else { String::new() },
                     action: kind.filter(|k| fails && m.recommendations.iter().any(|r| r.fixes == *k)).map(|k| act(BushingAct::ShowFixes(k))),
                 }
             })
             .collect();
-        Card::new("bushing-margins", "Margins of safety", Relevance::Context, vec![DockItem::Bars { rows, lo: -0.5, hi: 1.0 }])
+        let card = Card::new("bushing-margins", "Margins of safety", Relevance::Context, vec![DockItem::Bars { rows, lo: -0.5, hi: 1.0 }]);
+        if eff.fea.is_some() { card.tag("FEA").tag_tone(Tone::On) } else { card }
     }
 
     /// Hoop and radial stress from the bore of the bushing out through the housing (the closed-form Lamé field).
@@ -523,9 +672,34 @@ impl BushingSession {
         if self.st.edge_check.is_some() { card } else { card.folded() }
     }
 
-    /// The FE solve of this joint (plane stress, fit contact), as a check on the closed-form fit pressure. Open while it
-    /// runs or has a result.
+    /// The FE solve of this joint (either from the FEA Workbench handoff or local Quick FE check).
     fn quick_fe_card(&self) -> Card {
+        if let Some(fea) = &self.fea_handoff {
+            let mut items = vec![line(format!("FEA Workbench ({}, {} nodes, {} elements, {:.0} ms).", fea.analysis, fea.nodes, fea.elements, fea.solve_ms), Tone::Dim)];
+            if self.fea_handoff_stale {
+                items.push(line("! Inputs changed after FEA Workbench closed: showing closed-form results. Re-open FEA Workbench to update.", Tone::Warn));
+            }
+            if let Some(mean) = fea.mean_pressure_psi {
+                let peak = fea.peak_pressure_psi.unwrap_or(mean);
+                items.push(field("FE mean / peak", format!("{} / {} psi", grouped(mean, 0), grouped(peak, 0)), Tone::Normal));
+                let lame = self.st.model.output.pressure;
+                if lame > 0.0 {
+                    let delta = mean - lame;
+                    items.push(field("Lam\u{e9} closed form", format!("{} psi", grouped(lame, 0)), Tone::Normal));
+                    items.push(field("FE minus Lam\u{e9}", format!("{:+.0} psi ({:+.1} %)", delta, 100.0 * delta / lame), if delta.abs() / lame > 0.15 { Tone::Warn } else { Tone::Dim }));
+                }
+            }
+            if let Some(arc) = fea.open_arc_deg {
+                items.push(field("Open arc", format!("{:.0}\u{b0}", arc), if arc > 0.0 { Tone::Warn } else { Tone::Normal }));
+            }
+            items.push(field("Max von Mises", format!("{} psi", grouped(fea.max_von_mises_psi, 0)), Tone::Normal));
+            items.push(field("Equilibrium / ZZ", format!("{:.1e} / {:.1}%", fea.equilibrium_error, fea.zz_error * 100.0), Tone::Dim));
+            if !self.fea_handoff_stale {
+                items.push(DockItem::row("Return to closed-form results", Tone::Dim, Some(act(BushingAct::ClearFeaHandoff)), false));
+            }
+            let (tag, tag_tone) = if self.fea_handoff_stale { ("stale", Tone::Warn) } else { ("FEA active", Tone::On) };
+            return Card::new("bushing-quick-fe", "FEA Workbench run", Relevance::Context, items).tag(tag).tag_tone(tag_tone);
+        }
         let mut items = vec![line("Solves the housing and bushing with fit contact (plane stress) to check the closed-form pressure. The closed-form results stay the verdict.", Tone::Dim)];
         let solution = self.fea.last_solution();
         let current = solution.filter(|s| self.fe_note.is_none() && s.problem == self.fea.problem);
@@ -594,7 +768,7 @@ impl BushingSession {
                 DialogOption { label: "Plane stress, 2D with fit contact".into(), detail: "About 4 s to solve.".into(), on: !self.send_solid, enabled: true, action: Some(act(BushingAct::SendSolid(false))) },
                 DialogOption { label: "3D solid".into(), detail: "The housing extruded over its length, hex elements: about 30-60 seconds to solve.".into(), on: self.send_solid, enabled: true, action: Some(act(BushingAct::SendSolid(true))) },
             ],
-            note: format!("Keep linked is always on: Send back from the FEA Workbench updates this case. {}", if self.send_solid { "Solve time for the 3D solid is about a minute; the FE solve is run by hand in the FEA Workbench." } else { "Solve time for this joint is about 4 s." }),
+            note: format!("Keep linked is always on: closing the FEA Workbench (or Send back) updates all Bushing results from the FEA run. {}", if self.send_solid { "Solve time for the 3D solid is about a minute; the FE solve is run by hand in the FEA Workbench." } else { "Solve time for this joint is about 4 s." }),
             cancel: entry("Cancel", "Esc", BushingAct::CloseDialog),
             confirm: entry("Send and open FEA Workbench", "", BushingAct::ConfirmSend).when(self.send_availability()),
         }

@@ -8,7 +8,7 @@
 [hidden]{display:none!important}
 /* ---------- bushing additions ---------- */
 header{gap:8px}
-.chip2{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:11px;color:var(--dim);white-space:nowrap}
+.chip2{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;flex:0 1 auto;min-width:0;border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:11px;color:var(--dim);white-space:nowrap}
 .chip2.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}
 .chip2.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,var(--line))}
 .chip2 i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
@@ -297,7 +297,13 @@ button.tg[aria-pressed=true]{background:var(--select);border-color:var(--accent)
 .float .spacer{display:none}
 .stage .views{position:relative;inset:auto;top:auto;flex:1;min-height:0}
 .app{grid-template-columns:minmax(0,1fr)}
-header{flex-wrap:wrap;row-gap:6px}
+header{flex-wrap:wrap;row-gap:6px;align-items:center;overflow:hidden}
+header .mark,header #actions,header #menus,header #bHelp,header #bUnits,header #bTheme{flex:none}
+header .titles{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}
+header h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header #chips{flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;overflow:hidden}
+header .spacer{flex:1 1 8px;min-width:0}
+#viewpop .popbody{position:fixed;left:8px;right:auto;top:8px;z-index:35;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
 
 /* P2: the 3D picture, the drawings and the through-wall drawer */
 .float .spacer{display:block;flex:1}
@@ -327,8 +333,8 @@ header{flex-wrap:wrap;row-gap:6px}
 .vlegend[data-pos=tl]{left:12px;right:auto}
 .vlegend[data-pos=br]{top:auto;bottom:34px}
 .vlegend[data-pos=bl]{left:12px;right:auto;top:auto;bottom:34px}
-/* P3: at ordinary widths the header stays on one line; the chips give way (ellipsis) before the buttons wrap */
-@media(min-width:1081px){header{flex-wrap:nowrap}#chips{flex:0 1 auto;min-width:0;overflow:hidden}#chips .chip2{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header #actions,header #menus{flex:none}}
+/* P3: at wide widths the header stays on one line; the chips give way (ellipsis) before the buttons wrap */
+@media(min-width:1520px){header{flex-wrap:nowrap}header #chips{flex-wrap:nowrap}#chips .chip2{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 /* P3: narrow windows keep the full-height layout (inputs | views) and the results drawer */
 @media(max-width:1100px){
   body{overflow:hidden}.app{height:calc(100vh - 26px)}
