@@ -9,7 +9,12 @@ const View = (() => {
     get(k, d) { try { const v = localStorage.getItem('bushing.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('bushing.' + k, JSON.stringify(v)); } catch (e) { /* no storage: the choice lasts this session */ } },
   };
-  const colormap = (t) => { t = Math.max(0, Math.min(1, t)); return [t, 0.3 + 0.6 * (1 - Math.abs(2 * t - 1)), 1 - t]; };
+  const colormap = (t) => {
+    t = Math.max(0, Math.min(1, t));
+    const c0 = [0.145, 0.388, 0.922], c1 = [0.796, 0.835, 0.882], c2 = [0.863, 0.149, 0.149];
+    const [a, b, u] = t < 0.5 ? [c0, c1, t * 2] : [c1, c2, (t - 0.5) * 2];
+    return [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * u);
+  };
   const hex = (c) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
   const unhex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
   const DEFAULT_KEY = [0, 1, 2, 3].map((k) => colormap(k / 3));
@@ -47,7 +52,10 @@ void main(){
  float light=max(.12,1.-.42*(1.-abs(n.z)/max(length(n),1e-20)));
  float t=clamp(vT,0.,1.); vec3 c;
  if(uParts>.5){float x=t*3.; int i=int(min(floor(x),2.)); c=mix(uKey[i],uKey[i+1],x-float(i))*light;}
- else c=vec3(t,.3+.6*(1.-abs(2.*t-1.)),1.-t);
+ else {
+  vec3 c0=vec3(0.145,0.388,0.922), c1=vec3(0.796,0.835,0.882), c2=vec3(0.863,0.149,0.149);
+  c=(t<.5?mix(c0,c1,t*2.):mix(c1,c2,(t-.5)*2.))*light;
+ }
  o=vec4(c*uAlpha,uAlpha);
 }`;
   const FS_LINE = `#version 300 es
@@ -230,7 +238,8 @@ void main(){ o=vec4(uColor,1.); }`;
     let html;
     if (!parts) {
       const stops = [0, 0.25, 0.5, 0.75, 1].map((t) => hex(colormap(t))).join(',');
-      html = `<div><b>${esc(cur.label)}</b> ${cur.unit ? `<span class="sub">${esc(cur.unit)}</span>` : ''}</div><div class="gb" style="background:linear-gradient(90deg,${stops})"></div><div class="row2"><span>${fmt(cur.range[0])}</span><span>${fmt(cur.range[1])}</span></div>`;
+      const mid = cur.range[0] < 0 && cur.range[1] > 0 ? '0' : fmt((cur.range[0] + cur.range[1]) / 2);
+      html = `<div><b>${esc(cur.label)}</b> ${cur.unit ? `<span class="sub">${esc(cur.unit)}</span>` : ''}</div><div class="gb" style="background:linear-gradient(90deg,${stops})"></div><div class="row2"><span>${fmt(cur.range[0])}</span><span>${mid}</span><span>${fmt(cur.range[1])}</span></div>`;
     } else {
       html = `<div><b>Colour key</b></div><div class="key">${keyLabels.map((l, i) => `<label><input type="color" data-key="${i}" value="${hex(ui.key[i])}" aria-label="${esc(l)} colour">${esc(l)}</label>`).join('')}</div><button class="ghost" data-keyreset="1">Reset colours</button>`;
     }
@@ -251,7 +260,7 @@ void main(){ o=vec4(uColor,1.); }`;
     thin: 'stroke="var(--dim)" stroke-width="1" fill="none" opacity=".85"',
     center: 'stroke="var(--accent)" stroke-width="1" stroke-dasharray="8 3 2 3" fill="none"',
     ghost: 'stroke="var(--warn)" stroke-width="1.3" stroke-dasharray="5 4" fill="none"',
-    load: 'stroke="var(--err)" stroke-width="2.4" fill="none"',
+    load: 'stroke="var(--accent2)" stroke-width="2.4" fill="none"',
   };
   const FILL = { housing: 'var(--soft)', bushing: 'color-mix(in srgb,var(--accent) 16%,var(--soft))', hole: 'var(--view)' };
   const inside = (poly, [x, y]) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };

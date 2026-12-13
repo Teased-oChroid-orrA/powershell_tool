@@ -40,6 +40,7 @@ pub(crate) fn tone(t: Tone) -> &'static str {
         Tone::On => "on",
         Tone::Off => "off",
         Tone::Warn => "warn",
+        Tone::Err => "err",
     }
 }
 

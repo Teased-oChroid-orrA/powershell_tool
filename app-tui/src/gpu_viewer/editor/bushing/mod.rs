@@ -667,6 +667,7 @@ impl Authoring for BushingSession {
             Key::Char(c) if mods.command && c.eq_ignore_ascii_case(&'y') => self.redo(),
             Key::Enter if mods.command => self.do_act(BushingAct::QuickFe),
             Key::Escape if self.st.edge_job.is_some() => self.do_act(BushingAct::CancelEdgeCheck),
+            Key::Escape if self.fea.solving() => self.do_act(BushingAct::CancelSolve),
             Key::Char(_) if mods.command => return KeyResult::Unhandled,
             _ => return KeyResult::Unhandled,
         }

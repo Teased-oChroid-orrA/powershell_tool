@@ -37,13 +37,13 @@ function palette(p) {
 const tn = (t) => ` tn-${esc(t || 'normal')}`;
 // A button for an entry: a disabled one still takes the click and says why.
 function btn(e, cls, label) {
-  const off = e.enabled ? '' : ` data-off="${esc(e.reason || 'Not available now')}"`;
+  const off = e.enabled ? '' : ` aria-disabled="true" data-off="${esc(e.reason || 'Not available now')}"`;
   const pressed = e.checked == null ? '' : ` aria-pressed="${e.checked ? 'true' : 'false'}"`;
   const tip = e.shortcut ? ` title="${esc(e.shortcut)}"` : '';
   return `<button class="${cls || ''}${e.enabled ? '' : ' off'}" data-a="${e.action}" data-label="${esc(e.label)}"${off}${pressed}${tip}>${label == null ? esc(e.label) : label}</button>`;
 }
 const num = (x, d) => (typeof x === 'number' ? x.toFixed(d == null ? 2 : d) : '');
-const PLOT = ['var(--accent)', 'var(--warn)', 'var(--ok)', 'var(--accent2)', 'var(--err)'];
+const PLOT = ['var(--accent)', 'var(--accent2)', 'var(--ok)', 'var(--err)', 'var(--dim)'];
 
 function plot(p) {
   const pts = p.series.flatMap((s) => s.points);
@@ -69,7 +69,11 @@ function plot(p) {
   });
   for (const m of p.marks) s += `<circle cx="${X(m.at[0]).toFixed(1)}" cy="${Y(m.at[1]).toFixed(1)}" r="3.5" fill="${PLOT[m.color % 5]}"/><text x="${(X(m.at[0]) + 6).toFixed(1)}" y="${(Y(m.at[1]) - 6).toFixed(1)}">${esc(m.text)}</text>`;
   s += '</svg>';
-  const key = p.series.map((se) => `<span><i class="sw" style="background:${PLOT[se.color % 5]}"></i>${esc(se.label)}</span>`).join('');
+  const key = p.series.map((se) => {
+    const c = PLOT[se.color % 5];
+    const sw = se.dashed ? `border-top:2px dashed ${c};background:transparent;height:0` : `background:${c}`;
+    return `<span><i class="sw" style="${sw}"></i>${esc(se.label)}</span>`;
+  }).join('');
   return `<div class="plotwrap">${s}<div class="plotkey sub">${key}<span>${esc(p.yLabel)}</span></div></div>`;
 }
 
@@ -129,11 +133,14 @@ function bracket(it) {
 }
 function bars(it) {
   const span = it.hi - it.lo || 1, z = (0 - it.lo) / span * 100;
-  return `<div class="bars">${it.rows.map((r) => {
-    const v = Math.max(it.lo, Math.min(it.hi, r.value)), p = (v - it.lo) / span * 100;
-    const left = Math.min(z, p), width = Math.abs(p - z);
-    const bad = r.tone === 'warn' || r.value < 0;
-    return `<div class="bar${bad ? ' f' : ''}"><span class="lb"${r.action != null ? ` role="button" tabindex="0" data-a="${r.action}"` : ''}>${esc(r.label)}${r.tag ? `<span class="gv">${esc(r.tag)}</span>` : ''}</span><span class="tr"><i style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:${bad ? 'var(--warn)' : 'var(--ok)'}"></i><span class="zero" style="left:${z.toFixed(1)}%"></span></span><span class="vv">${esc(r.text)}</span></div>`;
+  const ax = `<div class="bars-axis"><span></span><span class="ax"><span>${num(it.lo, 2)}</span><span>0</span><span>${num(it.hi, 2)}</span></span><span></span></div>`;
+  return `<div class="bars">${ax}${it.rows.map((r) => {
+    const has = typeof r.value === 'number' && Number.isFinite(r.value);
+    const v = has ? Math.max(it.lo, Math.min(it.hi, r.value)) : 0, p = (v - it.lo) / span * 100;
+    const left = has ? Math.min(z, p) : 0, width = has ? Math.abs(p - z) : 0;
+    const fill = r.tone === 'err' ? 'var(--err)' : r.tone === 'warn' ? 'var(--warn)' : r.tone === 'dim' ? 'var(--accent2)' : 'var(--ok)';
+    const bad = r.tone === 'err' || r.tone === 'warn' || (has && r.value < 0);
+    return `<div class="bar${bad ? ' f' : ''}"><span class="lb"${r.action != null ? ` role="button" tabindex="0" data-a="${r.action}"` : ''}>${esc(r.label)}${r.tag ? `<span class="gv">${esc(r.tag)}</span>` : ''}</span><span class="tr"><i style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:${fill}"></i><span class="zero" style="left:${z.toFixed(1)}%"></span></span><span class="vv">${esc(r.text)}</span></div>`;
   }).join('')}</div>`;
 }
 
@@ -142,19 +149,23 @@ function bars(it) {
 function inputRow(it) {
   const flagged = it.label.startsWith('! ');
   const label = flagged ? it.label.slice(2) : it.label;
-  const cls = `irow${flagged || it.tone === 'warn' ? ' flag' : ''}${it.focused ? ' editing' : ''}`;
+  const isBad = flagged || it.tone === 'warn' || it.tone === 'err';
+  const cls = `irow${isBad ? ' flag' : ''}${it.focused ? ' editing' : ''}`;
   // The row's longer explanation (the program's own hint for it) is its tooltip; without one the name is.
   const hint = snap && snap.hints && snap.hints[label];
-  const lab = `<span class="lab" title="${esc(hint ? `${label}: ${hint}` : label)}">${esc(label)}</span>`;
-  if (it.action == null || it.kind === 'static') return `<div class="${cls}">${lab}<span class="val${tn(it.tone)}">${esc(it.value)}</span></div>`;
+  const tip = hint ? `${label}: ${hint}` : label;
+  if (it.action == null || it.kind === 'static') return `<div class="${cls}"><span class="lab" title="${esc(tip)}">${esc(label)}</span><span class="val${tn(it.tone)}">${esc(it.value)}</span></div>`;
+  const id = `inp-${it.action}`;
+  const lab = `<label class="lab" for="${id}" title="${esc(tip)}">${esc(label)}</label>`;
   if (it.kind === 'number' || it.kind === 'text') {
     const m = it.kind === 'number' ? /^([+-]?[\d.,]+)\s+(\S+)$/.exec(it.value) : null;
     const value = m ? m[1] : it.value, unit = m ? m[2] : '';
-    const picker = it.pick ? `<button class="pk" data-a="${it.action}" title="Choose from a list" aria-label="Choose ${esc(label)} from a list">▾</button>` : '';
-    return `<div class="${cls}">${lab}<span class="vbox${it.pick ? ' pick' : ''}${unit ? ' hasu' : ''}"><input data-f="${it.action}" data-v0="${esc(value)}" value="${esc(value)}" inputmode="${it.kind === 'number' ? 'decimal' : 'text'}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}">${unit ? `<span class="u">${esc(unit)}</span>` : ''}${picker}</span></div>`;
+    const box = `<span class="vbox${unit ? ' hasu' : ''}"><input id="${id}" data-f="${it.action}" data-v0="${esc(value)}" value="${esc(value)}" inputmode="${it.kind === 'number' ? 'decimal' : 'text'}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}"${isBad ? ' aria-invalid="true"' : ''}>${unit ? `<span class="u">${esc(unit)}</span>` : ''}</span>`;
+    if (it.pick) return `<div class="${cls}">${lab}<span class="vboxwrap">${box}<button class="pk" data-a="${it.action}" title="Choose from a list" aria-label="Choose ${esc(label)} from a list">▾</button></span></div>`;
+    return `<div class="${cls}">${lab}${box}</div>`;
   }
   if (it.kind === 'advanced') return `<button class="advtoggle" data-a="${it.action}"><span>${esc(it.label)}</span><span class="sub">${esc(it.value)}</span></button>`;
-  return `<div class="${cls}">${lab}<button class="cyc${it.kind === 'pick' ? ' pickbtn' : ''}" data-a="${it.action}" title="${it.kind === 'pick' ? 'Choose' : 'Next choice'}"><span class="t">${esc(it.value)}</span><span class="u">${it.kind === 'pick' ? '▾' : '⟳'}</span></button></div>`;
+  return `<div class="${cls}">${lab}<button id="${id}" class="cyc${it.kind === 'pick' ? ' pickbtn' : ''}" data-a="${it.action}" title="${it.kind === 'pick' ? 'Choose' : 'Next choice'}"><span class="t">${esc(it.value)}</span><span class="u">${it.kind === 'pick' ? '▾' : '⟳'}</span></button></div>`;
 }
 
 // What a card holds, as the program built it. `inputs`: fields are edit boxes.
@@ -192,12 +203,15 @@ function dock(items, inputs) {
   }).join('');
 }
 function card(c, inputs) {
-  const tag = c.tag ? `<span class="tag2${c.tagTone === 'warn' ? ' warn' : c.tagTone === 'on' ? ' ok' : ''}">${esc(c.tag)}</span>` : '';
+  const running = c.tag === 'running';
+  const tagCls = running ? ' run' : c.tagTone === 'err' ? ' err' : c.tagTone === 'warn' ? ' warn' : c.tagTone === 'on' ? ' ok' : '';
+  const tag = c.tag ? `<span class="tag2${tagCls}">${esc(c.tag)}</span>` : '';
+  const prog = running ? '<div class="progress" aria-label="Running"><i></i></div>' : '';
   if (inputs) {
     const on = opened.has(c.id) ? opened.get(c.id) : !c.folded;
-    return `<details class="card sec" data-id="${esc(c.id)}"${on ? ' open' : ''}><summary>${esc(c.title)}${tag}</summary><div class="rows">${dock(c.items, true)}</div></details>`;
+    return `<details class="card sec" data-id="${esc(c.id)}"${on ? ' open' : ''}><summary>${esc(c.title)}${tag}</summary><div class="rows">${dock(c.items, true)}${prog}</div></details>`;
   }
-  return `<section class="card" data-id="${esc(c.id)}"><h3>${esc(c.title)}${tag}</h3>${dock(c.items, false)}</section>`;
+  return `<section class="card" data-id="${esc(c.id)}"><h3>${esc(c.title)}${tag}</h3>${dock(c.items, false)}${prog}</section>`;
 }
 
 // An input being typed into is never rebuilt under the caret; its pane is painted again once it loses focus.
@@ -211,7 +225,7 @@ function paintHeader(s) {
   const acts = s.actions || [];
   put($('actions'), acts.map((e, i) => btn(e, i === acts.length - 1 ? 'primary' : '')).join(''));
   unitsButton.textContent = s.si ? 'US units' : 'SI units';
-  put($('menus'), (s.menus || []).map((m, i) => `<button data-menu="${i}" aria-haspopup="true">${esc(m.title)} ▾</button>`).join(''));
+  put($('menus'), (s.menus || []).map((m, i) => `<button data-menu="${i}" aria-haspopup="menu" aria-expanded="false">${esc(m.title)} ▾</button>`).join(''));
 }
 function paintInputs(s) {
   const el = $('inputs');
@@ -292,19 +306,29 @@ function paint() {
 }
 
 // ---- menus ---------------------------------------------------------------------------------------------------
-function closeMenu() { $('menu').hidden = true; }
+let openMenuIndex = -1;
+function closeMenu() {
+  $('menu').hidden = true;
+  openMenuIndex = -1;
+  document.querySelectorAll('[data-menu]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
 function openMenu(btnEl, index) {
+  if (openMenuIndex === index && !$('menu').hidden) { closeMenu(); return; }
   const m = snap.menus[index], menu = $('menu');
   menu.innerHTML = m.items.map((i) => {
     if (i.separator) return '<hr>';
     if (i.heading) return `<h6>${esc(i.heading)}</h6>`;
-    const off = i.enabled ? '' : ` data-off="${esc(i.reason || 'Not available now')}"`;
-    return `<button class="${i.enabled ? '' : 'off'}" data-a="${i.action}"${off}><span>${i.checked ? '✓ ' : ''}${esc(i.label)}</span>${i.shortcut ? `<kbd>${esc(i.shortcut)}</kbd>` : ''}</button>`;
+    const off = i.enabled ? '' : ` aria-disabled="true" data-off="${esc(i.reason || 'Not available now')}"`;
+    return `<button role="menuitem" class="${i.enabled ? '' : 'off'}" data-a="${i.action}"${off}><span>${i.checked ? '✓ ' : ''}${esc(i.label)}</span>${i.shortcut ? `<kbd>${esc(i.shortcut)}</kbd>` : ''}</button>`;
   }).join('');
+  openMenuIndex = index;
+  document.querySelectorAll('[data-menu]').forEach((b) => b.setAttribute('aria-expanded', String(Number(b.dataset.menu) === index)));
   const r = btnEl.getBoundingClientRect();
   menu.hidden = false;
   menu.style.top = r.bottom + 6 + 'px';
   menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+  const first = menu.querySelector('[role="menuitem"]');
+  if (first) first.focus();
 }
 
 // ---- input -------------------------------------------------------------------------------------------------
@@ -355,7 +379,16 @@ document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') { ev.preventDefault(); commit(el); el.blur(); return; }
     if (ev.key === 'Escape') { ev.preventDefault(); el.value = el.dataset.v0; el.blur(); return; }
   }
-  if (ev.key === 'Escape' && !$('menu').hidden) { closeMenu(); return; }
+  if (ev.key === 'Escape' && !$('menu').hidden) { const b = document.querySelector(`[data-menu="${openMenuIndex}"]`); closeMenu(); if (b) b.focus(); return; }
+  if (!$('menu').hidden && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+    const items = [...$('menu').querySelectorAll('[role="menuitem"]')];
+    if (items.length) {
+      ev.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      items[(idx + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      return;
+    }
+  }
   if (!inField && !ctrl && !ev.altKey && ev.key.toLowerCase() === 'm' && !modal) { ev.preventDefault(); View.set('mesh', !View.ui.mesh); repaintCenter(); return; }
   if (modal && ev.key === 'Tab') {
     const focusables = [...$('overlay').querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((n) => n.offsetParent !== null);

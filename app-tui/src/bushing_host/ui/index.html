@@ -53,24 +53,24 @@
   </div>
 </section>
 <aside class="right" id="rightPane" aria-label="Results">
-  <div id="hero"></div>
+  <div id="hero" aria-live="polite"></div>
   <div class="tabs rtabs" role="tablist">
-    <button role="tab" data-rtab="results" aria-selected="true">Results</button>
-    <button role="tab" data-rtab="fixes" aria-selected="false">Ways to fix <span class="badge warn" id="fixBadge" hidden></span></button>
-    <button role="tab" data-rtab="cross" aria-selected="false">Cross-checks <span class="badge" id="crossBadge" hidden></span></button>
+    <button id="rtab-results" role="tab" data-rtab="results" aria-controls="tab-results" aria-selected="true" tabindex="0">Results</button>
+    <button id="rtab-fixes" role="tab" data-rtab="fixes" aria-controls="tab-fixes" aria-selected="false" tabindex="-1">Ways to fix <span class="badge warn" id="fixBadge" hidden></span></button>
+    <button id="rtab-cross" role="tab" data-rtab="cross" aria-controls="tab-cross" aria-selected="false" tabindex="-1">Cross-checks <span class="badge" id="crossBadge" hidden></span></button>
   </div>
   <div class="scroll" id="rscroll">
-    <div id="tab-results"></div>
-    <div id="tab-fixes" hidden></div>
-    <div id="tab-cross" hidden></div>
+    <div id="tab-results" role="tabpanel" aria-labelledby="rtab-results"></div>
+    <div id="tab-fixes" role="tabpanel" aria-labelledby="rtab-fixes" hidden></div>
+    <div id="tab-cross" role="tabpanel" aria-labelledby="rtab-cross" hidden></div>
   </div>
 </aside>
 </main>
 </div>
 <button class="edgetab" id="edgeTab" aria-controls="rightPane" aria-expanded="false"><span class="chip2" id="edgeChip"></span> Results</button>
 <button class="lefttab" id="leftTab" aria-controls="leftPane" aria-expanded="false">Inputs</button>
-<div class="status" id="status"></div>
-<div class="menu" id="menu" hidden></div>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+<div class="menu" id="menu" role="menu" hidden></div>
 <div class="overlay" id="overlay" hidden></div>
 <div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
 <dialog id="helpDlg" aria-labelledby="hlpTitle">

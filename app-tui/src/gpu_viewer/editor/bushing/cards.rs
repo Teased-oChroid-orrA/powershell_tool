@@ -41,6 +41,8 @@ fn margin(m: f64) -> String {
 fn margin_tone(m: f64) -> Tone {
     if !m.is_finite() || m >= advice::WARN_MARGIN {
         Tone::On
+    } else if m < 0.0 {
+        Tone::Err
     } else {
         Tone::Warn
     }
@@ -83,7 +85,7 @@ impl BushingSession {
         let m = &self.st.model;
         let failing = self.failing();
         let mut chips = vec![(UNITS_CHIP.to_string(), Tone::Normal)];
-        chips.push(if failing == 0 { ("PASS".to_string(), Tone::On) } else { (format!("REVIEW \u{b7} {failing} check{} failing", if failing == 1 { "" } else { "s" }), Tone::Warn) });
+        chips.push(if failing == 0 { ("PASS".to_string(), Tone::On) } else { (format!("REVIEW \u{b7} {failing} check{} failing", if failing == 1 { "" } else { "s" }), Tone::Err) });
         if handoff::Link::exists(&handoff::fea_path(&self.path)) {
             chips.push(("linked to the FEA Workbench".to_string(), Tone::Dim));
         }
@@ -232,13 +234,14 @@ impl BushingSession {
         }
         actions.push(entry(if self.why { "Hide checks" } else { "Why?" }, "", BushingAct::Why));
         let headline = if failing == 0 { "PASS".to_string() } else { format!("REVIEW \u{b7} {failing} failing") };
-        let mut items = vec![DockItem::Verdict { headline, detail: format!("governing: {} {}", out.governing.name, margin(out.governing.margin)), tone: if failing == 0 { Tone::On } else { Tone::Warn }, actions }];
+        let mut items = vec![DockItem::Verdict { headline, detail: format!("governing: {} {}", out.governing.name, margin(out.governing.margin)), tone: if failing == 0 { Tone::On } else { Tone::Err }, actions }];
         if self.why {
             let attention: Vec<&advice::Check> = m.checks.iter().filter(|c| c.severity != Severity::Pass).collect();
             for c in &attention {
                 let has_fix = m.recommendations.iter().any(|r| r.fixes == c.kind);
                 let glyph = if c.severity == Severity::Fail { "x" } else { "!" };
-                items.push(DockItem::row(plain(&format!("{glyph} {}: {}", c.kind.label(), c.detail)), Tone::Warn, has_fix.then(|| act(BushingAct::ShowFixes(c.kind))), false));
+                let tone = if c.severity == Severity::Fail { Tone::Err } else { Tone::Warn };
+                items.push(DockItem::row(plain(&format!("{glyph} {}: {}", c.kind.label(), c.detail)), tone, has_fix.then(|| act(BushingAct::ShowFixes(c.kind))), false));
             }
             for a in edge_check::advisories(self.st.edge_check.as_ref(), !self.edge_current()).iter().take(1) {
                 items.push(line(plain(&format!("! {}", a.text)), Tone::Warn));
@@ -248,7 +251,7 @@ impl BushingSession {
             }
         }
         if let Some(why) = &self.st.input_error {
-            items.push(line(plain(&format!("x {why}")), Tone::Warn));
+            items.push(line(plain(&format!("x {why}")), Tone::Err));
         }
         if let Some(a) = &self.st.last_applied {
             items.push(line(plain(&format!("ok Applied: {a}")), Tone::On));
@@ -366,9 +369,9 @@ impl BushingSession {
                 let fails = kind.is_some_and(|k| advice::severity_of(&m.checks, k) == Severity::Fail);
                 Bar {
                     label: c.name.to_string(),
-                    value: if c.margin.is_finite() { c.margin } else { 1.0 },
+                    value: if c.margin.is_finite() { c.margin } else { f64::NAN },
                     text: margin(c.margin),
-                    tone: if fails { Tone::Warn } else { margin_tone(c.margin) },
+                    tone: if fails { Tone::Err } else { margin_tone(c.margin) },
                     tag: if c.name == out.governing.name { "governing".into() } else { String::new() },
                     action: kind.filter(|k| fails && m.recommendations.iter().any(|r| r.fixes == *k)).map(|k| act(BushingAct::ShowFixes(k))),
                 }
@@ -505,13 +508,13 @@ impl BushingSession {
             items.push(DockItem::row("Run quick check", Tone::Title, Some(act(BushingAct::EdgeCheck(false))), false));
             items.push(DockItem::row("Run with contact FE (about 3 s)", Tone::Title, Some(act(BushingAct::EdgeCheck(true))), false));
         }
-        let tag = match (&self.st.edge_check, self.st.edge_job.is_some(), self.edge_current()) {
-            (_, true, _) => "running",
-            (None, false, _) => "not run",
-            (Some(_), false, true) => "current",
-            (Some(_), false, false) => "stale",
+        let (tag, tag_tone) = match (&self.st.edge_check, self.st.edge_job.is_some(), self.edge_current()) {
+            (_, true, _) => ("running", Tone::Title),
+            (None, false, _) => ("not run", Tone::Dim),
+            (Some(_), false, true) => ("current", Tone::On),
+            (Some(_), false, false) => ("stale", Tone::Warn),
         };
-        let card = Card::new("bushing-edge-check", "Edge distance estimate", Relevance::Context, items).tag(tag);
+        let card = Card::new("bushing-edge-check", "Edge distance estimate", Relevance::Context, items).tag(tag).tag_tone(tag_tone);
         // A finished run is the result; before one the card stays out of the way.
         if self.st.edge_check.is_some() { card } else { card.folded() }
     }
@@ -551,16 +554,16 @@ impl BushingSession {
                 Err(why) => items.push(line(format!("Not available: {why}."), Tone::Dim)),
             }
         }
-        let tag = if self.fea.solving() {
-            "running"
+        let (tag, tag_tone) = if self.fea.solving() {
+            ("running", Tone::Title)
         } else if current.is_some() {
-            "current"
+            ("current", Tone::On)
         } else if solution.is_some() {
-            "stale"
+            ("stale", Tone::Warn)
         } else {
-            "not run"
+            ("not run", Tone::Dim)
         };
-        let card = Card::new("bushing-quick-fe", "Quick FE check", Relevance::Context, items).tag(tag);
+        let card = Card::new("bushing-quick-fe", "Quick FE check", Relevance::Context, items).tag(tag).tag_tone(tag_tone);
         if self.fea.solving() || solution.is_some() {
             card
         } else {

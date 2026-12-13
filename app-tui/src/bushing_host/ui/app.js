@@ -54,14 +54,15 @@ function paintResults(s) {
   if (verdict) {
     const v = verdict.items.find((i) => i.k === 'verdict');
     const more = verdict.items.filter((i) => i.k !== 'verdict');
-    const bad = v && v.tone === 'warn';
-    hero = `<div class="hero ${bad ? 'warn' : 'ok'}"><div class="eyebrow">${esc(verdict.title.toUpperCase())}</div>${v ? `<div class="big"><h2>${esc(v.headline)}</h2></div><div class="gov">${esc(v.detail)}</div><div class="acts">${v.actions.map((e) => btn(e, e.label.toLowerCase().startsWith('fix') ? 'primary' : '')).join('')}</div>` : ''}${more.length ? `<div class="whylist">${dock(more, false)}</div>` : ''}</div>`;
+    const tone = v && v.tone === 'err' ? 'err' : v && v.tone === 'warn' ? 'warn' : 'ok';
+    hero = `<div class="hero ${tone}"><div class="eyebrow">${esc(verdict.title.toUpperCase())}</div>${v ? `<div class="big"><h2>${esc(v.headline)}</h2></div><div class="gov">${esc(v.detail)}</div><div class="acts">${v.actions.map((e) => btn(e, e.label.toLowerCase().startsWith('fix') ? 'primary' : '')).join('')}</div>` : ''}${more.length ? `<div class="whylist">${dock(more, false)}</div>` : ''}</div>`;
   }
   // The narrow-window tab carries the verdict, so it can be read with the results closed.
-  const bad = verdict && verdict.items.some((i) => i.k === 'verdict' && i.tone === 'warn');
+  const vitem = verdict && verdict.items.find((i) => i.k === 'verdict');
+  const vtone = vitem ? (vitem.tone === 'err' ? 'err' : vitem.tone === 'warn' ? 'warn' : 'on') : '';
   const chip = $('edgeChip');
-  chip.className = 'chip2' + (verdict ? (bad ? ' tn-warn' : ' tn-on') : '');
-  chip.textContent = verdict ? (bad ? 'REVIEW' : 'PASS') : '';
+  chip.className = 'chip2' + (vtone ? ' tn-' + vtone : '');
+  chip.textContent = verdict ? (vtone === 'on' ? 'PASS' : 'REVIEW') : '';
   put($('hero'), hero);
   // A box being typed into is never rebuilt under the caret (the cross-checks hold the CV fields).
   const pane = (el, html) => { if (typing(el)) repaintLater = true; else put(el, html); };
@@ -72,9 +73,10 @@ function paintResults(s) {
   fb.hidden = !(fixes && fixes.tag);
   fb.textContent = fixes ? fixes.tag : '';
   const cb = $('crossBadge');
-  const stale = cross.some((c) => c.tagTone === 'warn');
-  cb.hidden = !cross.some((c) => c.tag === 'current' || stale);
-  cb.textContent = stale ? '!' : '✓';
+  const running = cross.some((c) => c.tag === 'running'), stale = cross.some((c) => c.tagTone === 'warn'), cur = cross.some((c) => c.tag === 'current');
+  cb.hidden = !(running || stale || cur);
+  cb.textContent = running ? '…' : stale ? '!' : '✓';
+  cb.className = 'badge' + (stale ? ' warn' : cur ? ' ok' : '');
   if (s.focusTab && s.focusTab.seq > lastFocusSeq) {
     lastFocusSeq = s.focusTab.seq;
     rtab = s.focusTab.tab;
@@ -86,7 +88,11 @@ function paintResults(s) {
   }
 }
 function tabs() {
-  document.querySelectorAll('[data-rtab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rtab === rtab)));
+  document.querySelectorAll('[data-rtab]').forEach((b) => {
+    const on = b.dataset.rtab === rtab;
+    b.setAttribute('aria-selected', String(on));
+    b.setAttribute('tabindex', on ? '0' : '-1');
+  });
   ['results', 'fixes', 'cross'].forEach((k) => { $('tab-' + k).hidden = k !== rtab; });
 }
 function togglePlot() { plotOpen = !plotOpen; if (snap) paintCenter(snap); }
@@ -103,6 +109,11 @@ function pageClick(ev) {
 function pageKey(ev) {
   const el = ev.target;
   if (el && el.id === 'plotHead' && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); togglePlot(); return true; }
+  if (el && el.dataset && el.dataset.rtab && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+    const list = [...document.querySelectorAll('[data-rtab]')];
+    const i = list.indexOf(el), next = list[(i + (ev.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length];
+    if (next) { ev.preventDefault(); rtab = next.dataset.rtab; tabs(); next.focus(); return true; }
+  }
   return false;
 }
 function pageStep(where) {

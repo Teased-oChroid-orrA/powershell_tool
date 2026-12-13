@@ -197,13 +197,13 @@ fn paper(w: f32) -> Palette {
         text: hex(0x0F172A),
         dim: hex(0x334155),
         muted: hex(0x5B687A),
-        accent: hex(0xB45309),
-        link: hex(0x92400E),
-        select: hex(0xFDE68A),
+        accent: hex(0x9A3412),
+        link: hex(0x7C2D12),
+        select: hex(0xFEF3C7),
         on_accent: Color32::WHITE,
-        good: hex(0x15803D),
-        warn: hex(0xB45309),
-        bad: hex(0xDC2626),
+        good: hex(0x166534),
+        warn: hex(0x9A3412),
+        bad: hex(0xB91C1C),
     }
 }
 
@@ -237,6 +237,7 @@ pub fn tone_color(p: &Palette, tone: Tone) -> Color32 {
         Tone::On => p.good,
         Tone::Off => p.dim,
         Tone::Warn => p.warn,
+        Tone::Err => p.bad,
     }
 }
 
@@ -605,6 +606,17 @@ mod tests {
                 contrast(p.on_accent, p.accent) >= 3.0,
                 "text on a filled accent, dark={dark}"
             );
+        }
+    }
+
+    #[test]
+    fn light_mode_semantic_text_meets_aa_on_all_surfaces() {
+        let p = palette_at(false, 0.0);
+        for (sname, surface) in [("bg", p.bg), ("panel", p.panel), ("raised", p.raised), ("side", p.side), ("select", p.select)] {
+            for (tname, fg) in [("accent", p.accent), ("good", p.good), ("warn", p.warn), ("bad", p.bad)] {
+                let c = contrast(fg, surface);
+                assert!(c >= 4.5, "light mode {tname} on {sname}: {c:.2} < 4.5");
+            }
         }
     }
 }
