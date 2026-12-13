@@ -170,3 +170,7 @@ async function runSelftest() {
     check('the report is written', await until(() => /Report written/.test(snap.status), 5000), snap.status);
   });
 }
+
+View.init(() => {});
+if (!View.webgl()) { $('empty3d').classList.add('on'); $('empty3d').textContent = 'WebGL2 is not available here, so the 3D picture cannot be shown. Every number is unaffected.'; }
+host({ op: 'ready' });

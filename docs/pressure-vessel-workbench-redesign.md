@@ -73,4 +73,12 @@ shared `html_kit` pass.
 
 ## Measured
 
-LATENCY_PLACEHOLDER
+Measured on the development Mac, release profile (`VESSEL_DUMP=/tmp/vessel.json cargo test --release -p app-tui --lib dump_the_vessel_messages -- --ignored --nocapture`).
+
+| What | Figure |
+|---|---|
+| Open the session and the first messages | 13.2 ms |
+| Typed edit to its new snapshot (slowest of 4, 3D view) | 1.65 ms |
+| Typed edit to its new snapshot (line run on) | 4.22 ms |
+| Snapshot message | 29.2 KB (38.3 KB with line run) |
+| Scene message (3D vessel) | 289.8 KB |
