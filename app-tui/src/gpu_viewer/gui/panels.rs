@@ -1341,7 +1341,8 @@ impl Gui {
             DockItem::Bars { rows, lo, hi } => self.bars(ui, rows, *lo, *hi, p, out),
             DockItem::Plot(plot) => plot_ui(ui, plot, p),
             DockItem::Pills(pills) => self.pills(ui, pills, p, out),
-            DockItem::Run(d) => self.line_drawing(ui, d, p),
+            // The supported-line picture is drawn by the Pressure Vessel HTML page only.
+            DockItem::Run(_) => {}
             DockItem::Table(t) => self.dock_table(ui, t, p, out),
             DockItem::Segmented(entries) => {
                 let width = ui.available_width();

@@ -23,6 +23,14 @@ pub enum PressureError {
     NegativePressure,
 }
 
+impl std::fmt::Display for PressureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NegativePressure => "a pressure is negative",
+        })
+    }
+}
+
 /// Internal + external pressure, both stored as non-negative magnitudes -
 /// `mechanics_core::lame`'s own `p_inner`/`p_outer` convention already
 /// encodes "compressive at that boundary" through the sign of the

@@ -35,13 +35,6 @@ pub const NUMBERS: [(NumberTarget, &str); 15] = [
     (NumberTarget::HeadEfficiency, "head joint efficiency"),
     (NumberTarget::HeadPressure, "head design pressure"),
 ];
-#[allow(dead_code)]
-fn every_number_target_is_listed(t: NumberTarget) {
-    use NumberTarget::*;
-    match t {
-        OuterDiameter | WallThickness | CorrosionAllowance | MillUndertolerance | InternalPressure | ExternalPressure | RequiredMs | UnsupportedLength | TemperatureDifferential | HeadRadius | HeadCrownRadius | HeadKnuckleRadius | HeadAllowableStress | HeadEfficiency | HeadPressure => {}
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VesselFile {
@@ -92,8 +85,8 @@ impl VesselFile {
         }
     }
 
-    /// Put the file's inputs into `m` and recompute. Returns what could not be applied (a material this catalog does not
-    /// have and the file does not describe); everything else is applied.
+    /// Put the file's inputs into `m` and recompute once. Returns what could not be applied (a value the field refuses, a
+    /// material this catalog does not have and the file does not describe); everything else is applied.
     pub fn apply(&self, m: &mut PressureVesselModel) -> Vec<String> {
         let mut skipped = Vec::new();
         // Cases written before wall allowances mean zero loss, including when applied over an edited model.
@@ -104,8 +97,11 @@ impl VesselFile {
             m.head = HeadInputs::default();
         }
         for (t, key) in NUMBERS {
-            if let Some(v) = self.numbers.get(key) {
-                m.commit_number(t, *v);
+            if let Some(&v) = self.numbers.get(key) {
+                match t.reject(v) {
+                    Some(why) => skipped.push(format!("{key} {v} (it {why})")),
+                    None => m.set_number(t, v),
+                }
             }
         }
         match self.head_component.as_deref().map(|l| (l, HeadComponent::from_label(l))) {
@@ -117,18 +113,19 @@ impl VesselFile {
             m.closed_ends = closed;
         }
         if !self.material.is_empty() {
-            match m.material_catalog().iter().position(|c| c.name == self.material) {
-                Some(i) => m.select_material(i),
-                None => match self.custom_material.as_ref().filter(|c| c.name == self.material) {
-                    Some(c) => m.add_custom_material(c.name.clone(), c.e_ksi, c.sy_ksi, c.ftu_ksi, c.nu, c.alpha_u_f),
-                    None => skipped.push(format!("material: {}", self.material)),
-                },
-            }
+            self.apply_material(m, &mut skipped);
         }
         // Format 4 inputs come after the material (a material change reseeds and resets overrides); older cases carry none:
         // the seeds and the defaults, also over an edited model.
         m.kind_override = self.material_kind;
-        m.allowable_override = self.allowables.unwrap_or([None; 3]);
+        m.allowable_override = [None; 3];
+        for (k, name) in ["yield strength", "ultimate strength", "ultimate compression"].into_iter().enumerate() {
+            match self.allowables.and_then(|a| a[k]) {
+                Some(v) if v.is_finite() && v > 0.0 => m.allowable_override[k] = Some(v),
+                Some(v) => skipped.push(format!("{name} override {v} (it must be greater than zero)")),
+                None => {}
+            }
+        }
         m.requirements = match &self.requirements {
             Some(rows) if self.version >= 4 => rows.clone(),
             _ => requirements::seeds(m.kind()),
@@ -139,6 +136,31 @@ impl VesselFile {
         };
         m.recompute();
         skipped
+    }
+
+    /// A material of the case's own wins over a library one of the same name that has other properties.
+    fn apply_material(&self, m: &mut PressureVesselModel, skipped: &mut Vec<String>) {
+        let catalog = m.material_catalog();
+        let named = catalog.iter().position(|c| c.name == self.material);
+        match self.custom_material.as_ref().filter(|c| c.name == self.material) {
+            Some(own) => match catalog.iter().position(|c| PersistedMaterial::from(*c) == *own) {
+                Some(i) => {
+                    m.place_material(i);
+                }
+                None => {
+                    if named.is_some() {
+                        skipped.push(format!("the library's {} (this case carries other properties, which are used)", own.name));
+                    }
+                    m.place_custom_material(own);
+                }
+            },
+            None => match named {
+                Some(i) => {
+                    m.place_material(i);
+                }
+                None => skipped.push(format!("material: {}", self.material)),
+            },
+        }
     }
 
     pub fn to_json(&self) -> String {

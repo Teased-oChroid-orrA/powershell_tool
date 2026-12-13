@@ -88,6 +88,7 @@ prose into this file or into root `CLAUDE.md`. Link to the source file.
 | Eccentric Bushing workbench as an HTML window over `page_host` (host, shared panes kit, inventory EC-01..47) | `docs/eccentric-workbench-redesign.md`; `docs/adr/ADR-031-eccentric-html-window.md`; `app-tui/src/eccentric_host/AGENTS.md` |
 | Material Lookup as an HTML window (inventory ML-01..15, host, page) | `docs/materials-workbench-redesign.md`; `docs/adr/ADR-032-materials-html-window.md`; `app-tui/src/materials_host/AGENTS.md` |
 | Preload Analysis workbench as an HTML window (inventory PR-01..56, section view, joint curves) | `docs/preload-workbench-redesign.md`; `docs/adr/ADR-034-preload-html-window.md`; `app-tui/src/preload_host/AGENTS.md` |
+| Pressure Vessel workbench as an HTML window (inventory VE-01..49, line run view) | `docs/pressure-vessel-workbench-redesign.md`; `docs/adr/ADR-035-pressure-vessel-html-window.md`; `app-tui/src/pressure_host/AGENTS.md` |
 | HTML FEA Workbench, Assembly Joints and dashboard: design, feature inventory, phase plan, 3D measurements (not yet built) | `docs/html-fea-assembly-dashboard-design.md`; `docs/adr/ADR-036-html-3d-viewport.md`; prototype `.audit/html-3d-prototype/` |
 | Linux port of the HTML workbench windows (spec only, deferred: WebKitGTK window or loopback server; work breakdown) | `docs/adr/ADR-029-linux-html-workbench-windows.md` |
 | Dimensionless-solve audit: per crate, where units enter, absolute floors, scaling probes, conversion plan | `docs/dimensionless-audit.md` |

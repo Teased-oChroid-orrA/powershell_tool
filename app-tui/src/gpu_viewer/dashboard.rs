@@ -264,6 +264,8 @@ mod tests {
         assert!(!fea.kind.own_window());
         assert_eq!(Workbench::find("bushing").unwrap().args(None), ["--gpu-bushing-html"]);
         assert!(Workbench::find("bushing").unwrap().kind.own_window());
+        assert_eq!(Workbench::find("pressure-vessel").unwrap().args(None), ["--gpu-pressure-vessel-html"]);
+        assert!(Workbench::find("pressure-vessel").unwrap().kind.own_window());
         assert_eq!(Workbench::find("preload").unwrap().args(None), ["--gpu-preload-html"]);
         assert!(Workbench::find("preload").unwrap().kind.own_window());
         assert_eq!(Workbench::find("bushing-stackup").unwrap().args(None), ["--gpu-bushing-stackup"]);

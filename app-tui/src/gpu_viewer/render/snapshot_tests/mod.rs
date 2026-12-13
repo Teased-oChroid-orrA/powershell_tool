@@ -119,7 +119,6 @@ pub(super) fn draw(
     r.paint_egui(&view, &ctx, output, [w, h]);
 }
 
-mod analysis_workbenches;
 mod chrome;
 mod fit_workbenches;
 mod model_pages;

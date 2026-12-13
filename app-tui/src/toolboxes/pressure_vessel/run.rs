@@ -70,12 +70,11 @@ impl PressureVesselModel {
     }
 
     /// A new material: its class and allowables are its own, the rows the person has not edited start over.
-    pub(super) fn material_changed(&mut self) {
+    pub(super) fn material_reset(&mut self) {
         self.kind_override = None;
         self.allowable_override = [None; 3];
         let kind = self.kind();
         requirements::reseed(&mut self.requirements, kind);
-        self.recompute();
     }
 
     pub fn toggle_kind(&mut self) {
@@ -199,7 +198,7 @@ impl PressureVesselModel {
         } else {
             match solve_per_criterion(&inputs, 200, 1e-9) {
                 Ok(s) => s.rows.into_iter().map(|r| (r.requirement, r.outcome)).collect(),
-                Err(e) => return Some(Err(format!("{e:?}"))),
+                Err(e) => return Some(Err(e.to_string())),
             }
         };
         let outcomes = walls::cylinder_outcome(&self.requirements, &slot, &solved);

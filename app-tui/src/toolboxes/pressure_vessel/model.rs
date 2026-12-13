@@ -1,12 +1,11 @@
 //! Bridges the pure `pressure-vessel-solver`/`mechanics-core` engine into
 //! UI-facing state, the same split `toolboxes/fastener_hole/model.rs` uses:
-//! zero `ratatui`/`crossterm` here - only `mod.rs` (key routing) and
-//! `view.rs` (rendering) know about the terminal.
+//! no UI code here; the HTML window
+//! (`pressure_host`, over `gpu_viewer::editor::vessel`) is the only front end.
 //!
 //! Unlike Fastener Holes' toleranced dimensions, every input here is a
-//! plain `f64` (neither `app`'s nor `app-egui`'s Pressure Vessel Analyzer
-//! has a tolerance-band concept), so there is no `NumberPart`/toleranced-value
-//! machinery to carry over - `field_rows` is a fixed row list, not a
+//! plain `f64` (no tolerance bands), so there is no
+//! `NumberPart`/toleranced-value machinery - `field_rows` is a fixed row list, not a
 //! hole-type-dependent one.
 //!
 //! **Full, non-reduced Lame equations only**: every stress value here comes
@@ -20,6 +19,7 @@
 //! same way - `evaluate_failure_modes_with_thermal` is a strict superset of
 //! `evaluate_failure_modes`, proven so in that crate's own tests.
 
+use super::persistence::PersistedMaterial;
 use mechanics_core::materials::{Material, MATERIALS};
 use pressure_vessel_solver::buckling::{evaluate_buckling, BucklingApplicability};
 use pressure_vessel_solver::failure::{evaluate_failure_modes_with_thermal, MarginResult};
@@ -52,6 +52,40 @@ pub enum NumberTarget {
 }
 
 impl NumberTarget {
+    pub const ALL: [NumberTarget; 15] = [
+        NumberTarget::OuterDiameter,
+        NumberTarget::WallThickness,
+        NumberTarget::CorrosionAllowance,
+        NumberTarget::MillUndertolerance,
+        NumberTarget::InternalPressure,
+        NumberTarget::ExternalPressure,
+        NumberTarget::RequiredMs,
+        NumberTarget::UnsupportedLength,
+        NumberTarget::TemperatureDifferential,
+        NumberTarget::HeadRadius,
+        NumberTarget::HeadCrownRadius,
+        NumberTarget::HeadKnuckleRadius,
+        NumberTarget::HeadAllowableStress,
+        NumberTarget::HeadEfficiency,
+        NumberTarget::HeadPressure,
+    ];
+
+    /// Why `value` means nothing for this field on its own (a negative pressure, a joint efficiency above one). Cross-field
+    /// limits (a wall thicker than the vessel) are left to the geometry check, which says why nothing is computed.
+    pub fn reject(self, value: f64) -> Option<&'static str> {
+        use NumberTarget::*;
+        if !value.is_finite() {
+            return Some("must be a finite number");
+        }
+        match self {
+            OuterDiameter | WallThickness | HeadRadius | HeadCrownRadius | HeadKnuckleRadius | HeadAllowableStress | HeadPressure => (value <= 0.0).then_some("must be greater than zero"),
+            CorrosionAllowance | InternalPressure | ExternalPressure | UnsupportedLength => (value < 0.0).then_some("must be zero or more"),
+            MillUndertolerance => (!(0.0..100.0).contains(&value)).then_some("must be zero or more and below 100 %"),
+            HeadEfficiency => (!(value > 0.0 && value <= 1.0)).then_some("must be above 0 and at most 1"),
+            RequiredMs | TemperatureDifferential => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             NumberTarget::OuterDiameter => "Outer Diameter",
@@ -202,8 +236,8 @@ pub fn row_label(row: FieldRow) -> &'static str {
     }
 }
 
-/// One-line description shown in the bottom "Hint" panel while this row is
-/// selected - same purpose as `toolboxes/bushing/model.rs::field_hint`.
+/// One-line description of an input row,
+/// shown as the row's tooltip - same purpose as `toolboxes/bushing/model.rs::field_hint`.
 /// Distinct from `NumberTarget::validation_hint` below, which is a
 /// transient, state-dependent inline `⚠` warning rendered directly on the
 /// row itself - this is a static, always-present description.
@@ -212,7 +246,7 @@ pub fn field_hint(row: FieldRow) -> &'static str {
         FieldRow::Header(_) => "",
         FieldRow::ToggleEndCondition => "Open ends (e.g. a pipe run) or closed ends (a capped vessel) - changes the axial stress term in the failure-mode solve.",
         FieldRow::ToggleHeadComponent => "The shell or head the ASME VIII-1 code rule checks: 2:1 ellipsoidal, torispherical or hemispherical head, or a cylinder (hoop or longitudinal stress governs).",
-        FieldRow::OpenMaterialPicker => "Pick from the built-in material catalog or a previously-added custom material - Enter opens a filterable list.",
+        FieldRow::OpenMaterialPicker => "Pick from the built-in material catalog or a previously-added custom material; opens a searchable list.",
         FieldRow::Number(NumberTarget::OuterDiameter) => "Vessel outer diameter.",
         FieldRow::Number(NumberTarget::WallThickness) => "Nominal wall before mill undertolerance and corrosion; must be less than half the outer diameter.",
         FieldRow::Number(NumberTarget::CorrosionAllowance) => "Uniform internal corrosion loss in inches, subtracted after mill undertolerance; outer diameter stays fixed.",
@@ -231,19 +265,20 @@ pub fn field_hint(row: FieldRow) -> &'static str {
     }
 }
 
-/// Builds a fresh `&'static` [`Material`] for a user-entered custom
-/// material by leaking its owned `name`/`id` strings exactly once, at
-/// creation time - not per frame, not per recompute. `mechanics_core`'s
-/// `Material`/every `pressure-vessel-solver` function that consumes it
-/// requires `&'static str` for `id`/`name` (matching the crate's existing
-/// built-in `MATERIALS` table, which is a `'static` array), and neither of
-/// those crates were changed to accommodate this - leaking here, entirely
-/// contained to this toolbox's own code, is the surgical option; teaching
-/// a shared crate two other GUI heads also depend on to accept owned
-/// `String`s instead would be a far larger, riskier change for a feature
-/// this narrow. The leak is bounded by how many materials a user manually
-/// adds in a session (a handful, realistically), not by anything that
-/// scales with runtime or input size.
+/// The `&'static` [`Material`] of a user-entered material. `Material` wants `&'static str` for `id`/`name` (it is made
+/// for a built-in table), so the strings are leaked; equal materials are leaked once and shared, so reopening, undoing
+/// and adding again do not grow memory.
+fn intern_custom_material(m: &PersistedMaterial) -> &'static Material {
+    static KEPT: std::sync::Mutex<Vec<&'static Material>> = std::sync::Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(found) = kept.iter().find(|k| PersistedMaterial::from(**k) == *m) {
+        return found;
+    }
+    let made = leak_custom_material(m.name.clone(), m.e_ksi, m.sy_ksi, m.ftu_ksi, m.nu, m.alpha_u_f);
+    kept.push(made);
+    made
+}
+
 /// A user-added material (its id carries the prefix `leak_custom_material` gives it).
 pub fn is_custom(m: &Material) -> bool {
     m.id.starts_with(CUSTOM_ID_PREFIX)
@@ -407,10 +442,7 @@ pub struct PressureVesselModel {
 
 impl Default for PressureVesselModel {
     fn default() -> Self {
-        let custom_materials = super::persistence::load()
-            .into_iter()
-            .map(|m| leak_custom_material(m.name, m.e_ksi, m.sy_ksi, m.ftu_ksi, m.nu, m.alpha_u_f))
-            .collect();
+        let custom_materials = super::persistence::load().iter().map(intern_custom_material).collect();
         let mut model = Self {
             outer_diameter: 6.0,
             wall_thickness: 1.0,
@@ -419,7 +451,7 @@ impl Default for PressureVesselModel {
             internal_pressure: 5000.0,
             external_pressure: 0.0,
             closed_ends: true,
-            material_index: 0, // "al7075" - MATERIALS[0], matching both existing heads' default material_id
+            material_index: 0, // "al7075" - MATERIALS[0]
             required_ms: 0.0,
             unsupported_length: 0.0,
             temperature_differential: 0.0,
@@ -459,10 +491,19 @@ impl PressureVesselModel {
     }
 
     pub fn select_material(&mut self, index: usize) {
-        if index < self.material_catalog().len() {
-            self.material_index = index;
-            self.material_changed();
+        if self.place_material(index) {
+            self.recompute();
         }
+    }
+
+    /// `select_material` without the recompute (the case file sets everything, then recomputes once).
+    pub fn place_material(&mut self, index: usize) -> bool {
+        let found = index < self.material_catalog().len();
+        if found {
+            self.material_index = index;
+            self.material_reset();
+        }
+        found
     }
 
     /// Adds a user-entered material to the catalog and selects it
@@ -470,14 +511,28 @@ impl PressureVesselModel {
     /// fields) is the caller's job (`material_picker.rs`'s own
     /// `validate_and_build`), not this method's; it trusts its inputs.
     pub fn add_custom_material(&mut self, name: String, e_ksi: f64, sy_ksi: f64, ftu_ksi: f64, nu: f64, alpha_u_f: f64) {
-        let material = leak_custom_material(name, e_ksi, sy_ksi, ftu_ksi, nu, alpha_u_f);
-        self.custom_materials.push(material);
+        self.place_custom_material(&PersistedMaterial { name, e_ksi, sy_ksi, ftu_ksi, nu, alpha_u_f });
+        self.recompute();
+    }
+
+    /// `add_custom_material` without the recompute.
+    pub fn place_custom_material(&mut self, m: &PersistedMaterial) {
+        self.custom_materials.push(intern_custom_material(m));
         self.material_index = self.material_catalog().len() - 1;
-        self.material_changed();
+        self.material_reset();
+    }
+
+    /// Add materials another window (or an earlier run) kept, by name, without selecting any.
+    pub fn merge_custom_materials(&mut self, list: &[PersistedMaterial]) {
+        for m in list {
+            if !self.material_catalog().iter().any(|c| c.name == m.name) {
+                self.custom_materials.push(intern_custom_material(m));
+            }
+        }
     }
 
     /// The user-added materials as they are saved between runs (`persistence::save`).
-    pub fn persisted_custom_materials(&self) -> Vec<super::persistence::PersistedMaterial> {
+    pub fn persisted_custom_materials(&self) -> Vec<PersistedMaterial> {
         self.custom_materials.iter().map(|m| (*m).into()).collect()
     }
 
@@ -518,9 +573,14 @@ impl PressureVesselModel {
     /// field's own [`NumberTarget::validation_hint`] - not silently
     /// swallowed either way.
     pub fn commit_number(&mut self, target: NumberTarget, raw: f64) {
-        if !raw.is_finite() {
-            return;
+        if raw.is_finite() {
+            self.set_number(target, raw);
+            self.recompute();
         }
+    }
+
+    /// Stores one numeric field without recomputing: for a caller that sets many and recomputes once.
+    pub fn set_number(&mut self, target: NumberTarget, raw: f64) {
         match target {
             NumberTarget::OuterDiameter => self.outer_diameter = raw,
             NumberTarget::WallThickness => self.wall_thickness = raw,
@@ -538,7 +598,6 @@ impl PressureVesselModel {
             NumberTarget::HeadEfficiency => self.head.efficiency = raw,
             NumberTarget::HeadPressure => self.head.pressure = raw,
         }
-        self.recompute();
     }
 
     pub fn toggle_head_component(&mut self) {
@@ -558,9 +617,7 @@ impl PressureVesselModel {
     /// Recomputes every derived result from current input state - the full
     /// applicable failure-mode set (thermal-superposed when a temperature
     /// differential is entered), buckling (if applicable), and the
-    /// minimum-thickness solve, exactly mirroring `PressureVesselTool::ui`'s
-    /// own "computed every frame regardless of step" behavior in
-    /// `app-egui/src/pressure_vessel.rs`.
+    /// minimum-thickness solve.
     pub fn recompute(&mut self) {
         let outer_radius = (self.outer_diameter / 2.0).max(0.0);
         let inner_radius = outer_radius - self.wall_thickness;
@@ -669,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn default_model_matches_both_existing_gui_heads_defaults() {
+    fn default_model_matches_the_documented_defaults() {
         let model = PressureVesselModel::default();
         assert_eq!(model.outer_diameter, 6.0);
         assert_eq!(model.wall_thickness, 1.0);

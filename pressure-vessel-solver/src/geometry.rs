@@ -29,6 +29,19 @@ pub enum GeometryError {
     NoRemainingWall,
 }
 
+impl std::fmt::Display for GeometryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NonPositiveInnerRadius => "the wall leaves no bore (inner radius is not positive)",
+            Self::OuterNotGreaterThanInner => "the wall thickness is not positive",
+            Self::NonFiniteDimension => "a dimension is not a finite number",
+            Self::InvalidCorrosionAllowance => "the corrosion allowance must be zero or more",
+            Self::InvalidMillUndertolerance => "the mill undertolerance must be zero or more and below 100 %",
+            Self::NoRemainingWall => "the allowances leave no wall",
+        })
+    }
+}
+
 /// Uniform internal wall loss at fixed nominal OD. Mill loss applies to nominal wall before corrosion.
 #[derive(Debug, Clone, Copy)]
 pub struct WallAllowance {

@@ -134,6 +134,17 @@ pub enum RequirementError {
     InvalidRequirement(usize),
 }
 
+impl std::fmt::Display for RequirementError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidInnerRadius => f.write_str("the inner radius must be a positive number"),
+            Self::NoRequirements => f.write_str("no requirement was given"),
+            Self::InvalidRequirement(i) => write!(f, "requirement {} needs a factor above zero and a finite required margin", i + 1),
+        }
+    }
+}
+impl std::error::Error for RequirementError {}
+
 enum Probe {
     /// Unfactored margin (`allowable / applied - 1`).
     Margin(f64),
