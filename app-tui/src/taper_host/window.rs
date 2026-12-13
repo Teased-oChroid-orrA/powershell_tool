@@ -2,7 +2,7 @@
 //! dialogs and everything else about the machine are answered here.
 
 use super::*;
-use crate::html_kit::runtime::{choose_runtime, grant_arguments, Runtime};
+use crate::html_kit::runtime::{choose_runtime, grant, Runtime};
 use crate::html_kit::window::{self, Cx, Event, Spec, Workbench};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -97,15 +97,7 @@ impl Taper {
                 let (Runtime::Folder(folder), _) = choose_runtime(options.webview_folder.as_deref(), cx.beside()) else {
                     return Err("There is no Fixed Version folder to change.".into());
                 };
-                if !cfg!(windows) {
-                    return Err("This only applies to Windows.".into());
-                }
-                for arguments in grant_arguments(&folder) {
-                    let done = crate::console::without_console_window(&mut std::process::Command::new("icacls")).args(&arguments).output().map_err(|e| format!("icacls could not start: {e}"))?;
-                    if !done.status.success() {
-                        return Err(format!("icacls failed: {}", String::from_utf8_lossy(&done.stderr).trim()));
-                    }
-                }
+                grant(&folder)?;
                 let mut r = cx.runtime_report();
                 r["said"] = json!("Access granted.");
                 r

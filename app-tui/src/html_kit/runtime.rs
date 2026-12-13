@@ -80,6 +80,27 @@ pub fn grant_arguments(folder: &Path) -> [[String; 3]; 2] {
     ["*S-1-15-2-2", "*S-1-15-2-1"].map(|sid| [folder.to_string_lossy().into_owned(), "/grant".into(), format!("{sid}:(OI)(CI)(RX)")])
 }
 
+/// Run [`grant_arguments`]. No administrator rights are needed on a folder the person owns (one they unzipped).
+pub fn grant(folder: &Path) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("This only applies to Windows.".into());
+    }
+    let icacls = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("icacls"), |root| Path::new(&root).join("System32").join("icacls.exe"));
+    for arguments in grant_arguments(folder) {
+        let done = crate::console::without_console_window(&mut std::process::Command::new(&icacls)).args(&arguments).output().map_err(|e| format!("icacls could not start: {e}"))?;
+        if !done.status.success() {
+            return Err(format!("icacls failed: {}", String::from_utf8_lossy(&done.stderr).trim()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `folder` is the runtime shipped with the program. Its access is set at every start, because unzipping or
+/// copying the release does not keep it; a folder the person chose elsewhere is changed only when they ask (Options).
+fn shipped(folder: &Path, beside: &Path) -> bool {
+    !beside.as_os_str().is_empty() && folder.starts_with(beside)
+}
+
 fn command_line(a: &[String; 3]) -> String {
     format!("icacls \"{}\" {} \"{}\"", a[0], a[1], a[2])
 }
@@ -117,15 +138,23 @@ impl Prefs {
     }
 }
 
-/// What a window will run on, and why not the chosen folder when it cannot be used. On Windows this also points the
-/// WebView2 loader at the folder (or clears it): it must run before any other thread exists.
+/// What a window will run on, and what is wrong (the chosen folder cannot be used, or access to the shipped one could
+/// not be set). On Windows this also sets that access and points the WebView2 loader at the folder (or clears it): it
+/// must run before any other thread exists.
 pub fn activate(prefs: &Prefs, beside: &Path) -> (String, Option<String>) {
     if !cfg!(windows) {
         return ("the system web view".to_string(), None);
     }
-    let (runtime, problem) = choose_runtime(prefs.options().webview_folder.as_deref(), beside);
+    let (runtime, mut problem) = choose_runtime(prefs.options().webview_folder.as_deref(), beside);
     match runtime {
         Runtime::Folder(folder) => {
+            if shipped(&folder, beside) {
+                // Not fatal: the folder may already have the access (Program Files passes it on) and not be writable.
+                if let Err(e) = grant(&folder) {
+                    let e = format!("Read access for app containers could not be set on the runtime folder ({e}). If the window stays blank, copy the program to a folder you own.");
+                    problem = Some(problem.map_or(e.clone(), |p| format!("{p} {e}")));
+                }
+            }
             std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &folder);
             (folder.to_string_lossy().into_owned(), problem)
         }
@@ -173,6 +202,30 @@ mod tests {
         }
         let [a, _] = grant_arguments(Path::new("C:\\a b"));
         assert_eq!(command_line(&a), "icacls \"C:\\a b\" /grant \"*S-1-15-2-2:(OI)(CI)(RX)\"");
+    }
+
+    #[test]
+    fn only_the_runtime_beside_the_program_has_its_access_set_without_asking() {
+        let beside = Path::new("app");
+        assert!(shipped(&beside.join("runtime"), beside));
+        assert!(!shipped(Path::new("elsewhere/runtime"), beside));
+        assert!(!shipped(Path::new("elsewhere/runtime"), Path::new("")), "an unknown program folder ships nothing");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_grant_gives_both_app_container_accounts_read_access_that_files_inherit() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = fake_runtime(root.path(), "a runtime");
+        grant(&folder).unwrap();
+        grant(&folder).unwrap();
+        // `/save` writes the ACLs as SDDL, which does not depend on the Windows language ("AC" is all app packages).
+        let saved = root.path().join("acl.txt");
+        let done = std::process::Command::new("icacls").arg(folder.join(RUNTIME_EXE)).arg("/save").arg(&saved).output().unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        let bytes = std::fs::read(saved).unwrap();
+        let sddl = String::from_utf16_lossy(&bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+        assert!(sddl.contains(";;;AC)") && sddl.contains(";;;S-1-15-2-2)"), "{sddl}");
     }
 
     #[test]
