@@ -14,13 +14,19 @@ pub struct Entry {
     pub reason: Option<String>,
     /// `Some` renders a check box.
     pub checked: Option<bool>,
+    /// Explicit primary emphasis (instead of positional last-button highlighting).
+    pub primary: bool,
 }
 impl Entry {
     pub fn new(label: impl Into<String>, shortcut: impl Into<String>, action: UiAction) -> Self {
-        Self { label: label.into(), shortcut: shortcut.into(), action, enabled: true, reason: None, checked: None }
+        Self { label: label.into(), shortcut: shortcut.into(), action, enabled: true, reason: None, checked: None, primary: false }
     }
     pub fn checked(mut self, on: bool) -> Self {
         self.checked = Some(on);
+        self
+    }
+    pub fn primary(mut self, on: bool) -> Self {
+        self.primary = on;
         self
     }
     /// Enable or disable from a rule result (`Err` carries the explanation).

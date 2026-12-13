@@ -30,20 +30,20 @@ function palette(p) {
   dark = kit.palette(p);
   document.documentElement.style.setProperty('--shadow', p.dark ? '0 12px 32px #000a' : '0 10px 30px #0f172a24');
   View.setDark(p.dark);
-  $('bTheme').textContent = dark ? 'Light' : 'Dark';
+  $('bTheme').textContent = dark ? 'Theme: Light' : 'Theme: Dark';
 }
 
 // ---- small renderers -----------------------------------------------------------------------------------------
 const tn = (t) => ` tn-${esc(t || 'normal')}`;
 // A button for an entry: a disabled one still takes the click and says why.
 function btn(e, cls, label) {
-  const off = e.enabled ? '' : ` data-off="${esc(e.reason || 'Not available now')}"`;
+  const off = e.enabled ? '' : ` aria-disabled="true" data-off="${esc(e.reason || 'Not available now')}"`;
   const pressed = e.checked == null ? '' : ` aria-pressed="${e.checked ? 'true' : 'false'}"`;
   const tip = e.shortcut ? ` title="${esc(e.shortcut)}"` : '';
   return `<button class="${cls || ''}${e.enabled ? '' : ' off'}" data-a="${e.action}" data-label="${esc(e.label)}"${off}${pressed}${tip}>${label == null ? esc(e.label) : label}</button>`;
 }
 const num = (x, d) => (typeof x === 'number' ? x.toFixed(d == null ? 2 : d) : '');
-const PLOT = ['var(--accent)', 'var(--warn)', 'var(--ok)', 'var(--accent2)', 'var(--err)'];
+const PLOT = ['var(--accent)', 'var(--accent2)', 'var(--ok)', 'var(--err)', 'var(--dim)'];
 
 function plot(p) {
   const pts = p.series.flatMap((s) => s.points);
@@ -69,7 +69,11 @@ function plot(p) {
   });
   for (const m of p.marks) s += `<circle cx="${X(m.at[0]).toFixed(1)}" cy="${Y(m.at[1]).toFixed(1)}" r="3.5" fill="${PLOT[m.color % 5]}"/><text x="${(X(m.at[0]) + 6).toFixed(1)}" y="${(Y(m.at[1]) - 6).toFixed(1)}">${esc(m.text)}</text>`;
   s += '</svg>';
-  const key = p.series.map((se) => `<span><i class="sw" style="background:${PLOT[se.color % 5]}"></i>${esc(se.label)}</span>`).join('');
+  const key = p.series.map((se) => {
+    const c = PLOT[se.color % 5];
+    const sw = se.dashed ? `border-top:2px dashed ${c};background:transparent;height:0` : `background:${c}`;
+    return `<span><i class="sw" style="${sw}"></i>${esc(se.label)}</span>`;
+  }).join('');
   return `<div class="plotwrap">${s}<div class="plotkey sub">${key}<span>${esc(p.yLabel)}</span></div></div>`;
 }
 
@@ -129,11 +133,14 @@ function bracket(it) {
 }
 function bars(it) {
   const span = it.hi - it.lo || 1, z = (0 - it.lo) / span * 100;
-  return `<div class="bars">${it.rows.map((r) => {
-    const v = Math.max(it.lo, Math.min(it.hi, r.value)), p = (v - it.lo) / span * 100;
-    const left = Math.min(z, p), width = Math.abs(p - z);
-    const bad = r.tone === 'warn' || r.value < 0;
-    return `<div class="bar${bad ? ' f' : ''}"><span class="lb"${r.action != null ? ` role="button" tabindex="0" data-a="${r.action}"` : ''}>${esc(r.label)}${r.tag ? `<span class="gv">${esc(r.tag)}</span>` : ''}</span><span class="tr"><i style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:${bad ? 'var(--warn)' : 'var(--ok)'}"></i><span class="zero" style="left:${z.toFixed(1)}%"></span></span><span class="vv">${esc(r.text)}</span></div>`;
+  const ax = `<div class="bars-axis"><span></span><span class="ax"><span>${num(it.lo, 2)}</span><span>0</span><span>${num(it.hi, 2)}</span></span><span></span></div>`;
+  return `<div class="bars">${ax}${it.rows.map((r) => {
+    const has = typeof r.value === 'number' && Number.isFinite(r.value);
+    const v = has ? Math.max(it.lo, Math.min(it.hi, r.value)) : 0, p = (v - it.lo) / span * 100;
+    const left = has ? Math.min(z, p) : 0, width = has ? Math.abs(p - z) : 0;
+    const fill = r.tone === 'err' ? 'var(--err)' : r.tone === 'warn' ? 'var(--warn)' : r.tone === 'dim' ? 'var(--accent2)' : 'var(--ok)';
+    const bad = r.tone === 'err' || r.tone === 'warn' || (has && r.value < 0);
+    return `<div class="bar${bad ? ' f' : ''}"><span class="lb"${r.action != null ? ` role="button" tabindex="0" data-a="${r.action}"` : ''}>${esc(r.label)}${r.tag ? `<span class="gv">${esc(r.tag)}</span>` : ''}</span><span class="tr"><i style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:${fill}"></i><span class="zero" style="left:${z.toFixed(1)}%"></span></span><span class="vv">${esc(r.text)}</span></div>`;
   }).join('')}</div>`;
 }
 
@@ -142,19 +149,23 @@ function bars(it) {
 function inputRow(it) {
   const flagged = it.label.startsWith('! ');
   const label = flagged ? it.label.slice(2) : it.label;
-  const cls = `irow${flagged || it.tone === 'warn' ? ' flag' : ''}${it.focused ? ' editing' : ''}`;
+  const isBad = flagged || it.tone === 'warn' || it.tone === 'err';
+  const cls = `irow${isBad ? ' flag' : ''}${it.focused ? ' editing' : ''}`;
   // The row's longer explanation (the program's own hint for it) is its tooltip; without one the name is.
   const hint = snap && snap.hints && snap.hints[label];
-  const lab = `<span class="lab" title="${esc(hint ? `${label}: ${hint}` : label)}">${esc(label)}</span>`;
-  if (it.action == null || it.kind === 'static') return `<div class="${cls}">${lab}<span class="val${tn(it.tone)}">${esc(it.value)}</span></div>`;
+  const tip = hint ? `${label}: ${hint}` : label;
+  if (it.action == null || it.kind === 'static') return `<div class="${cls}"><span class="lab" title="${esc(tip)}">${esc(label)}</span><span class="val${tn(it.tone)}">${esc(it.value)}</span></div>`;
+  const id = `inp-${it.action}`;
+  const lab = `<label class="lab" for="${id}" title="${esc(tip)}">${esc(label)}</label>`;
   if (it.kind === 'number' || it.kind === 'text') {
     const m = it.kind === 'number' ? /^([+-]?[\d.,]+)\s+(\S+)$/.exec(it.value) : null;
     const value = m ? m[1] : it.value, unit = m ? m[2] : '';
-    const picker = it.pick ? `<button class="pk" data-a="${it.action}" title="Choose from a list" aria-label="Choose ${esc(label)} from a list">▾</button>` : '';
-    return `<div class="${cls}">${lab}<span class="vbox${it.pick ? ' pick' : ''}${unit ? ' hasu' : ''}"><input data-f="${it.action}" data-v0="${esc(value)}" value="${esc(value)}" inputmode="${it.kind === 'number' ? 'decimal' : 'text'}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}">${unit ? `<span class="u">${esc(unit)}</span>` : ''}${picker}</span></div>`;
+    const box = `<span class="vbox${unit ? ' hasu' : ''}"><input id="${id}" data-f="${it.action}" data-v0="${esc(value)}" value="${esc(value)}" inputmode="${it.kind === 'number' ? 'decimal' : 'text'}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}"${isBad ? ' aria-invalid="true"' : ''}>${unit ? `<span class="u">${esc(unit)}</span>` : ''}</span>`;
+    if (it.pick) return `<div class="${cls}">${lab}<span class="vboxwrap">${box}<button class="pk" data-a="${it.action}" title="Choose from a list" aria-label="Choose ${esc(label)} from a list">▾</button></span></div>`;
+    return `<div class="${cls}">${lab}${box}</div>`;
   }
   if (it.kind === 'advanced') return `<button class="advtoggle" data-a="${it.action}"><span>${esc(it.label)}</span><span class="sub">${esc(it.value)}</span></button>`;
-  return `<div class="${cls}">${lab}<button class="cyc${it.kind === 'pick' ? ' pickbtn' : ''}" data-a="${it.action}" title="${it.kind === 'pick' ? 'Choose' : 'Next choice'}"><span class="t">${esc(it.value)}</span><span class="u">${it.kind === 'pick' ? '▾' : '⟳'}</span></button></div>`;
+  return `<div class="${cls}">${lab}<button id="${id}" class="cyc${it.kind === 'pick' ? ' pickbtn' : ''}" data-a="${it.action}" title="${it.kind === 'pick' ? 'Choose' : 'Next choice'}"><span class="t">${esc(it.value)}</span><span class="u">${it.kind === 'pick' ? '▾' : '⟳'}</span></button></div>`;
 }
 
 // What a card holds, as the program built it. `inputs`: fields are edit boxes.
@@ -165,9 +176,9 @@ function dock(items, inputs) {
       case 'gap': return '<div class="gap"></div>';
       case 'line':
         if (it.action == null) return `<div class="ln${tn(it.tone)}">${esc(it.text)}</div>`;
-        return it.text.startsWith('>')
-          ? `<div class="rl optsel${tn(it.tone)}" role="button" tabindex="0" data-a="${it.action}">${esc(it.text.replace(/^>\s*/, ''))}</div>`
-          : `<button class="lbtn" data-a="${it.action}">${esc(it.text)}</button>`;
+        if (it.text.startsWith('>')) return `<div class="opt sel rl${tn(it.tone)}" role="button" tabindex="0" data-a="${it.action}"><span class="s">${esc(it.text.replace(/^>\s*/, ''))}</span></div>`;
+        if (it.text.startsWith(' ') && !it.text.startsWith('  ')) return `<button class="opt lbtn" data-a="${it.action}" style="width:100%;text-align:left"><span class="s">${esc(it.text.trim())}</span></button>`;
+        return `<button class="lbtn${it.tone === 'title' && it.text.startsWith('Apply') ? ' primary' : ''}" data-a="${it.action}">${esc(it.text)}</button>`;
       case 'field':
         // A result card's typed field (the cross-check's CV percent) is an edit box too: the program takes its text as keys.
         if (inputs || (it.action != null && (it.kind === 'number' || it.kind === 'text'))) return inputRow(it);
@@ -192,12 +203,15 @@ function dock(items, inputs) {
   }).join('');
 }
 function card(c, inputs) {
-  const tag = c.tag ? `<span class="tag2${c.tagTone === 'warn' ? ' warn' : c.tagTone === 'on' ? ' ok' : ''}">${esc(c.tag)}</span>` : '';
+  const running = c.tag === 'running';
+  const tagCls = running ? ' run' : c.tagTone === 'err' ? ' err' : c.tagTone === 'warn' ? ' warn' : c.tagTone === 'on' ? ' ok' : '';
+  const tag = c.tag ? `<span class="tag2${tagCls}">${esc(c.tag)}</span>` : '';
+  const prog = running ? '<div class="progress" aria-label="Running"><i></i></div>' : '';
   if (inputs) {
     const on = opened.has(c.id) ? opened.get(c.id) : !c.folded;
-    return `<details class="card sec" data-id="${esc(c.id)}"${on ? ' open' : ''}><summary>${esc(c.title)}${tag}</summary><div class="rows">${dock(c.items, true)}</div></details>`;
+    return `<details class="card sec" data-id="${esc(c.id)}"${on ? ' open' : ''}><summary>${esc(c.title)}${tag}</summary><div class="rows">${dock(c.items, true)}${prog}</div></details>`;
   }
-  return `<section class="card" data-id="${esc(c.id)}"><h3>${esc(c.title)}${tag}</h3>${dock(c.items, false)}</section>`;
+  return `<section class="card" data-id="${esc(c.id)}"><h3>${esc(c.title)}${tag}</h3>${dock(c.items, false)}${prog}</section>`;
 }
 
 // An input being typed into is never rebuilt under the caret; its pane is painted again once it loses focus.
@@ -206,12 +220,14 @@ let repaintLater = false;
 
 function paintHeader(s) {
   document.title = s.title || PAGE.name;
-  put($('title'), esc(s.title || PAGE.name));
+  const rawTitle = s.title || PAGE.name;
+  const isDirty = rawTitle.endsWith(' *');
+  put($('title'), esc(isDirty ? rawTitle.slice(0, -2) : rawTitle) + (isDirty ? ' <span class="dirty" title="Unsaved changes">Unsaved</span>' : ''));
   put($('chips'), (s.chips || []).map((c) => `<span class="chip2${tn(c.tone)}">${esc(c.text)}</span>`).join(''));
   const acts = s.actions || [];
-  put($('actions'), acts.map((e, i) => btn(e, i === acts.length - 1 ? 'primary' : '')).join(''));
-  unitsButton.textContent = s.si ? 'US units' : 'SI units';
-  put($('menus'), (s.menus || []).map((m, i) => `<button data-menu="${i}" aria-haspopup="true">${esc(m.title)} ▾</button>`).join(''));
+  put($('actions'), acts.map((e) => btn(e, e.primary ? 'primary' : '')).join(''));
+  unitsSeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.si === '1') === !!s.si)));
+  put($('menus'), (s.menus || []).map((m, i) => `<button data-menu="${i}" aria-haspopup="menu" aria-expanded="false">${esc(m.title)} ▾</button>`).join(''));
 }
 function paintInputs(s) {
   const el = $('inputs');
@@ -242,9 +258,10 @@ function patchOverlay(ov, html) {
   lastHtml.set(ov, html);
   return true;
 }
-let overlayTitle = '';
+let overlayTitle = '', lastFocused = null;
 function paintOverlay(s) {
   const ov = $('overlay');
+  const wasOpen = !ov.hidden;
   const d = s.dialog, c = s.valueCard;
   let html = '';
   if (c) {
@@ -257,15 +274,26 @@ function paintOverlay(s) {
     }).join('');
     html = `<div class="dlg pk" role="dialog" aria-modal="true" aria-label="${esc(c.title)}"><div class="dh"><strong>${esc(c.title)}</strong>${c.tag ? `<span class="chip2">${esc(c.tag)}</span>` : ''}<button class="ghost" data-a="${c.cancel}">Close</button></div><div class="db"><div class="list">${rows}</div></div>${c.applyLabel ? `<div class="df"><button class="primary" data-a="${c.apply}">${esc(c.applyLabel)}</button></div>` : ''}</div>`;
   } else if (d) {
-    const opts = d.options.map((o) => `<div class="optrow${o.on ? ' on' : ''}${o.enabled ? '' : ' off'}"${o.action != null && o.enabled ? ` role="button" tabindex="0" data-a="${o.action}"` : ''}><i></i><span><b>${esc(o.label)}</b><br><span class="sm">${esc(o.detail)}</span></span></div>`).join('');
+    const opts = `<div role="radiogroup" aria-label="Model type">${d.options.map((o) => `<div class="optrow${o.on ? ' on' : ''}${o.enabled ? '' : ' off'}"${o.action != null && o.enabled ? ` role="radio" aria-checked="${o.on ? 'true' : 'false'}" tabindex="0" data-a="${o.action}"` : ''}><i></i><span><b>${esc(o.label)}</b><br><span class="sm">${esc(o.detail)}</span></span></div>`).join('')}</div>`;
     html = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(d.title)}"><div class="dh"><strong>${esc(d.title)}</strong></div><div class="db">${d.intro ? `<p class="sub">${esc(d.intro)}</p>` : ''}<div class="kv">${d.rows.map((r) => `<b>${esc(r.label)}</b><span>${esc(r.text)}</span>`).join('')}</div>${opts}${d.note ? `<p class="sm">${esc(d.note)}</p>` : ''}</div><div class="df">${btn(d.cancel)}${btn(d.confirm, 'primary')}</div></div>`;
   }
   if (typing(ov) && html && patchOverlay(ov, html)) return;
+  if (!wasOpen && html) lastFocused = document.activeElement;
   ov.hidden = !html;
   put(ov, html);
-  // A picker or form that has just opened takes the caret in its first box (the search field), as a person expects.
-  const title = c ? c.title : '';
-  if (title && title !== overlayTitle) { const first = ov.querySelector('input[data-card]'); if (first) { first.focus(); first.setSelectionRange(first.value.length, first.value.length); } }
+  if (wasOpen && !html && lastFocused && lastFocused.isConnected) {
+    lastFocused.focus();
+    lastFocused = null;
+  }
+  // Focus search input in pickers, or the first interactive control in confirmation dialogs.
+  const title = c ? c.title : (d ? d.title : '');
+  if (title && title !== overlayTitle) {
+    const first = ov.querySelector('input[data-card]') || ov.querySelector('button:not([disabled]), [tabindex="0"], select, input');
+    if (first) {
+      first.focus();
+      if (first.setSelectionRange && first.value) first.setSelectionRange(first.value.length, first.value.length);
+    }
+  }
   overlayTitle = title;
 }
 
@@ -280,31 +308,43 @@ function paint() {
 }
 
 // ---- menus ---------------------------------------------------------------------------------------------------
-function closeMenu() { $('menu').hidden = true; }
+let openMenuIndex = -1;
+function closeMenu() {
+  $('menu').hidden = true;
+  openMenuIndex = -1;
+  document.querySelectorAll('[data-menu]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
 function openMenu(btnEl, index) {
+  if (openMenuIndex === index && !$('menu').hidden) { closeMenu(); return; }
   const m = snap.menus[index], menu = $('menu');
   menu.innerHTML = m.items.map((i) => {
     if (i.separator) return '<hr>';
     if (i.heading) return `<h6>${esc(i.heading)}</h6>`;
-    const off = i.enabled ? '' : ` data-off="${esc(i.reason || 'Not available now')}"`;
-    return `<button class="${i.enabled ? '' : 'off'}" data-a="${i.action}"${off}><span>${i.checked ? '✓ ' : ''}${esc(i.label)}</span>${i.shortcut ? `<kbd>${esc(i.shortcut)}</kbd>` : ''}</button>`;
+    const off = i.enabled ? '' : ` aria-disabled="true" data-off="${esc(i.reason || 'Not available now')}"`;
+    return `<button role="menuitem" class="${i.enabled ? '' : 'off'}" data-a="${i.action}"${off}><span>${i.checked ? '✓ ' : ''}${esc(i.label)}</span>${i.shortcut ? `<kbd>${esc(i.shortcut)}</kbd>` : ''}</button>`;
   }).join('');
+  openMenuIndex = index;
+  document.querySelectorAll('[data-menu]').forEach((b) => b.setAttribute('aria-expanded', String(Number(b.dataset.menu) === index)));
   const r = btnEl.getBoundingClientRect();
   menu.hidden = false;
   menu.style.top = r.bottom + 6 + 'px';
   menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+  const first = menu.querySelector('[role="menuitem"]');
+  if (first) first.focus();
 }
 
 // ---- input -------------------------------------------------------------------------------------------------
 // A typed value goes to the program once it is committed (Enter or leaving the box); an unchanged one goes nowhere.
+const commitTimers = new Map();
 function commit(el) {
   if (el.dataset.f == null || el.value === el.dataset.v0) return;
-  host({ op: 'field', g: snap.g, i: Number(el.dataset.f), text: el.value });
+  const key = el.dataset.f;
+  host({ op: 'field', g: snap.g, i: Number(key), text: el.value });
   el.dataset.v0 = el.value;
   // If the program does not change the snapshot (a bad value), the box would keep what was typed: paint it again.
-  const pane = el.closest('#inputs, #linePage, #tab-results');
-  clearTimeout(commit.timer);
-  commit.timer = setTimeout(() => { if (pane) lastHtml.delete(pane); if (snap) paint(); }, 600);
+  const pane = el.closest('#inputs, #linePage, #tab-results, #tab-cross');
+  clearTimeout(commitTimers.get(key));
+  commitTimers.set(key, setTimeout(() => { commitTimers.delete(key); if (pane) lastHtml.delete(pane); if (snap) paint(); }, 600));
 }
 document.addEventListener('change', (ev) => {
   const el = ev.target;
@@ -315,6 +355,13 @@ document.addEventListener('change', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const el = ev.target;
+  if (el.dataset && el.dataset.f != null) {
+    el.classList.remove('bad');
+    el.removeAttribute('aria-invalid');
+    const row = el.closest('.irow');
+    const err = row && row.querySelector('.ferr');
+    if (err) err.remove();
+  }
   if (el.dataset && el.dataset.card != null) host({ op: 'card', index: Number(el.dataset.card), text: el.value });
   else if (el.dataset && el.dataset.key != null) View.key(Number(el.dataset.key), el.value);
 });
@@ -334,13 +381,31 @@ document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') { ev.preventDefault(); commit(el); el.blur(); return; }
     if (ev.key === 'Escape') { ev.preventDefault(); el.value = el.dataset.v0; el.blur(); return; }
   }
-  if (ev.key === 'Escape' && !$('menu').hidden) { closeMenu(); return; }
+  if (ev.key === 'Escape' && !$('menu').hidden) { const b = document.querySelector(`[data-menu="${openMenuIndex}"]`); closeMenu(); if (b) b.focus(); return; }
+  if (!$('menu').hidden && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+    const items = [...$('menu').querySelectorAll('[role="menuitem"]')];
+    if (items.length) {
+      ev.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      items[(idx + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      return;
+    }
+  }
   if (!inField && !ctrl && !ev.altKey && ev.key.toLowerCase() === 'm' && !modal) { ev.preventDefault(); View.set('mesh', !View.ui.mesh); repaintCenter(); return; }
+  if (modal && ev.key === 'Tab') {
+    const focusables = [...$('overlay').querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((n) => n.offsetParent !== null);
+    if (focusables.length) {
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      if (ev.shiftKey && (document.activeElement === first || !$('overlay').contains(document.activeElement))) { ev.preventDefault(); last.focus(); return; }
+      if (!ev.shiftKey && (document.activeElement === last || !$('overlay').contains(document.activeElement))) { ev.preventDefault(); first.focus(); return; }
+    }
+  }
   if (pageKey(ev)) return;
-  if (el && el.getAttribute && el.getAttribute('role') === 'button' && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a)); return; }
+  if (el && el.getAttribute && (el.getAttribute('role') === 'button' || el.getAttribute('role') === 'radio') && (ev.key === 'Enter' || ev.key === ' ') && el.dataset.a != null) { ev.preventDefault(); act(Number(el.dataset.a)); return; }
   const k = ev.key.toLowerCase();
+  const inNativeBtn = el && el.closest && !!el.closest('button, a, summary');
   const chord = ctrl && (k === 's' || k === 'z' || k === 'y' || ev.key === 'Enter');
-  const forward = (ev.key === 'Escape' && (modal || !inField)) || (chord && !(inField && (k === 'z' || k === 'y'))) || (modal && ev.key === 'Enter' && !inField);
+  const forward = (ev.key === 'Escape' && (modal || !inField)) || (chord && !(inField && (k === 'z' || k === 'y'))) || (modal && ev.key === 'Enter' && !inField && !inNativeBtn);
   if (forward) {
     ev.preventDefault();
     host({ op: 'key', key: ev.key.length === 1 ? k : ev.key, ctrl, shift: ev.shiftKey });
@@ -348,6 +413,10 @@ document.addEventListener('keydown', (ev) => {
 });
 document.addEventListener('click', (ev) => {
   const t = ev.target;
+  if (t === $('overlay') && !$('overlay').hidden) {
+    host({ op: 'key', key: 'Escape', ctrl: false, shift: false });
+    return;
+  }
   if (viewOpen && !t.closest('#viewpop')) { viewOpen = false; repaintCenter(); }
   if (pageClick(ev)) return;
   const a = t.closest('[data-a]');
@@ -379,23 +448,42 @@ document.addEventListener('pointerdown', (ev) => {
 $('bHelp').addEventListener('click', () => $('helpDlg').showModal());
 kit.closeDialogs();
 $('bTheme').addEventListener('click', () => host({ op: 'theme', dark: !dark }));
-// US customary or SI: the program converts what it shows and what is typed; the case itself stays US.
-const unitsButton = document.createElement('button');
-unitsButton.id = 'bUnits';
-unitsButton.className = $('bTheme').className;
-unitsButton.textContent = 'SI units';
-unitsButton.title = 'Show and type values in SI or US customary units. The case file and reports stay US customary.';
-$('bTheme').before(unitsButton);
-unitsButton.addEventListener('click', () => host({ op: 'units', si: !(snap && snap.si) }));
+// US customary or SI: segmented control showing current unit system; the case file stays US.
+const unitsSeg = document.createElement('span');
+unitsSeg.id = 'bUnits';
+unitsSeg.className = 'seg';
+unitsSeg.setAttribute('role', 'group');
+unitsSeg.setAttribute('aria-label', 'Display units');
+unitsSeg.title = 'Show and type values in US customary or SI units. The case file and reports stay US customary.';
+unitsSeg.innerHTML = '<button data-si="0" aria-pressed="true">US</button><button data-si="1" aria-pressed="false">SI</button>';
+$('bTheme').before(unitsSeg);
+unitsSeg.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-si]');
+  if (b) host({ op: 'units', si: b.dataset.si === '1' });
+});
 
 // The messages every page takes the same way; returns true when it used `m`.
 function panesMessage(m) {
   if (m.t === 'pal') palette(m);
   else if (m.t === 'scene') View.scene(m);
   else if (m.t === 'view') View.stdView(m.name);
-  else if (m.t === 'snap') {
+  else if (m.t === 'fieldError') {
+    const inp = document.querySelector(`input[data-f="${m.action}"]`);
+    if (inp) {
+      inp.classList.add('bad');
+      inp.setAttribute('aria-invalid', 'true');
+      const row = inp.closest('.irow');
+      if (row) {
+        let err = row.querySelector('.ferr');
+        if (!err) { err = document.createElement('div'); err.className = 'ferr'; err.setAttribute('role', 'alert'); row.appendChild(err); }
+        err.textContent = m.message || 'Invalid value';
+      }
+    }
+  } else if (m.t === 'snap') {
+    const prevStatus = snap && snap.status;
     snap = m;
     paint();
+    if (m.status && m.status !== prevStatus && (m.status.startsWith('Report written to ') || m.status.startsWith('Exported report to ') || m.status.startsWith('Save conflict'))) toast(m.status);
     watch.forEach((f) => f(snap));
   } else return false;
   return true;

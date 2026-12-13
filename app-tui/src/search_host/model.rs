@@ -40,6 +40,7 @@ pub(crate) fn tone(t: Tone) -> &'static str {
         Tone::On => "on",
         Tone::Off => "off",
         Tone::Warn => "warn",
+        Tone::Err => "err",
     }
 }
 
@@ -48,7 +49,7 @@ pub(crate) fn opt<T>(v: &Option<T>, f: impl FnOnce(&T) -> Value) -> Value {
 }
 
 pub(crate) fn entry(a: &mut Actions, e: &Entry) -> Value {
-    json!({"label": e.label, "shortcut": e.shortcut, "action": a.id(e.action), "enabled": e.enabled, "reason": e.reason, "checked": e.checked})
+    json!({"label": e.label, "shortcut": e.shortcut, "action": a.id(e.action), "enabled": e.enabled, "reason": e.reason, "checked": e.checked, "primary": e.primary})
 }
 
 pub(crate) fn entries(a: &mut Actions, list: &[Entry]) -> Value {

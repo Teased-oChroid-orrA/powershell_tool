@@ -217,7 +217,7 @@ fn bars_item(res: &SensitivityResult) -> DockItem {
             label: b.label.clone(),
             value: b.delta,
             text: format!("{:+.3} MS", b.delta),
-            tone: if b.delta >= 0.0 { Tone::On } else { Tone::Warn },
+            tone: if b.delta >= 0.0 { Tone::On } else { Tone::Dim },
             tag: b.governing.clone(),
             action: None,
         })

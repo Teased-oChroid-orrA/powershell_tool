@@ -36,7 +36,7 @@
   <div class="stage" id="stage">
     <div class="float glass" id="float"></div>
     <div class="views split" id="views" data-show="split">
-      <div class="v3d" id="v3d"><canvas id="gl3d" aria-label="3D joint. Drag to orbit, wheel to zoom, Shift-drag to pan, double-click to reset."></canvas>
+      <div class="v3d" id="v3d"><canvas id="gl3d" tabindex="0" aria-label="3D joint. Drag or Arrow keys to orbit, wheel or +/- to zoom, Shift-drag or Shift-Arrows to pan, double-click or 0 to reset."></canvas>
         <div class="ttl3" id="ttl3"></div>
         <div class="glass vlegend" id="vlegend" hidden></div>
         <div class="viewfoot" id="vfoot"></div>
@@ -53,24 +53,24 @@
   </div>
 </section>
 <aside class="right" id="rightPane" aria-label="Results">
-  <div id="hero"></div>
+  <div id="hero" aria-live="polite"></div>
   <div class="tabs rtabs" role="tablist">
-    <button role="tab" data-rtab="results" aria-selected="true">Results</button>
-    <button role="tab" data-rtab="fixes" aria-selected="false">Ways to fix <span class="badge warn" id="fixBadge" hidden></span></button>
-    <button role="tab" data-rtab="cross" aria-selected="false">Cross-checks <span class="badge" id="crossBadge" hidden></span></button>
+    <button id="rtab-results" role="tab" data-rtab="results" aria-controls="tab-results" aria-selected="true" tabindex="0">Results</button>
+    <button id="rtab-fixes" role="tab" data-rtab="fixes" aria-controls="tab-fixes" aria-selected="false" tabindex="-1">Ways to fix <span class="badge warn" id="fixBadge" hidden></span></button>
+    <button id="rtab-cross" role="tab" data-rtab="cross" aria-controls="tab-cross" aria-selected="false" tabindex="-1">Cross-checks <span class="badge" id="crossBadge" hidden></span></button>
   </div>
   <div class="scroll" id="rscroll">
-    <div id="tab-results"></div>
-    <div id="tab-fixes" hidden></div>
-    <div id="tab-cross" hidden></div>
+    <div id="tab-results" role="tabpanel" aria-labelledby="rtab-results"></div>
+    <div id="tab-fixes" role="tabpanel" aria-labelledby="rtab-fixes" hidden></div>
+    <div id="tab-cross" role="tabpanel" aria-labelledby="rtab-cross" hidden></div>
   </div>
 </aside>
 </main>
 </div>
 <button class="edgetab" id="edgeTab" aria-controls="rightPane" aria-expanded="false"><span class="chip2" id="edgeChip"></span> Results</button>
 <button class="lefttab" id="leftTab" aria-controls="leftPane" aria-expanded="false">Inputs</button>
-<div class="status" id="status"></div>
-<div class="menu" id="menu" hidden></div>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+<div class="menu" id="menu" role="menu" hidden></div>
 <div class="overlay" id="overlay" hidden></div>
 <div class="toast" id="toast" hidden role="status"><span id="toastText"></span></div>
 <dialog id="helpDlg" aria-labelledby="hlpTitle">
@@ -82,9 +82,10 @@
     <tr><td><kbd>Esc</kbd></td><td>Cancel an edit, close a dialog or picker, cancel a running edge check</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>Apply a typed value, send in the Send dialog</td></tr>
     <tr><td><kbd>M</kbd></td><td>Mesh edges on the 3D view</td></tr>
-    <tr><td>Drag · wheel · Shift-drag · double-click</td><td>Orbit · zoom · pan · reset the 3D view</td></tr></table>
+    <tr><td>Drag · wheel · Shift-drag · double-click</td><td>Orbit · zoom · pan · reset the 3D view</td></tr>
+    <tr><td><kbd>Arrows</kbd> · <kbd>Shift+Arrows</kbd> · <kbd>+/-</kbd> · <kbd>0</kbd></td><td>Keyboard orbit · pan · zoom · reset when 3D view has focus</td></tr></table>
     <ul><li><b>The inputs are the model.</b> The pictures follow them; the closed-form results are the verdict. The edge-distance table and the quick FE check are cross-checks and never change PASS / REVIEW.</li>
-    <li><b>Ways to fix</b> opens whenever a check fails: every option was verified by solving a copy. Nothing applies unasked.</li>
+    <li><b>Ways to fix</b> lists solver-verified options when a check fails; click any Fixes button to open it. Nothing applies unasked.</li>
     <li>A <b>!</b> before an input marks one a failing check points at.</li></ul></div>
   <div class="df"><button class="primary" data-close>Close</button></div>
 </dialog>

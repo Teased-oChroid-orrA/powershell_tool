@@ -58,8 +58,12 @@ pub fn snapshot(v: &mut Value) {
     walk(v, false);
     v["title"] = title;
     let note = v["inputsNote"].as_str().unwrap_or_default().to_string();
+    let stripped = note
+        .replace("US customary inputs only (in, lbf, psi, ksi, deg F).", "")
+        .replace("US customary inputs only.", "");
+    let trimmed = stripped.trim();
     let us = "Shown in SI; the case file and exported reports stay US customary.";
-    v["inputsNote"] = json!(if note.is_empty() { us.to_string() } else { format!("{note} {us}") });
+    v["inputsNote"] = json!(if trimmed.is_empty() { us.to_string() } else { format!("{us} {trimmed}") });
 }
 
 fn walk(v: &mut Value, delta: bool) {

@@ -5,19 +5,21 @@
 const PAGE = { name: 'Bushing', units: 'US customary: in · lbf · psi · °F' };
 let rtab = 'results';
 
-let plotOpen = false, lastSize = '';
+let plotOpen = false, lastSize = '', lastFocusSeq = 0;
 function paintCenter(s) {
   const view = (e) => btn(e, '');
   const sw = s.switches || [];
   const named = (n) => sw.find((e) => e.label === n);
   const quarter = named('Quarter cut'), reset = named('Reset view');
   const tick = (label, attr, on, tip) => `<label${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)} <input type="checkbox" ${attr}${on ? ' checked' : ''}></label>`;
-  const pop = `<details class="pop" id="viewpop"${viewOpen ? ' open' : ''}><summary>View ▾</summary><div class="popbody right">`
+  const is2d = s.show === 'sketch0' || s.show === 'sketch1';
+  const pop = is2d ? '' : `<details class="pop" id="viewpop"${viewOpen ? ' open' : ''}><summary>3D Display ▾</summary><div class="popbody right">`
+    + '<h6>Display</h6>'
     + (quarter ? tick(quarter.label, `data-a="${quarter.action}"`, quarter.checked) : '')
     + tick('Mesh edges', 'data-pic="mesh"', View.ui.mesh, 'Display tessellation, not FE (M)')
     + View.controls() + (reset ? btn(reset, '') : '') + '</div></details>';
   put($('float'), `<span class="seg" role="group" aria-label="View">${(s.views || []).map(view).join('')}</span>`
-    + ((s.fields || []).length ? `<span class="seg" role="group" aria-label="Colour by">${s.fields.map(view).join('')}</span>` : '')
+    + (!is2d && (s.fields || []).length ? `<span class="seg" role="group" aria-label="Colour by">${s.fields.map(view).join('')}</span>` : '')
     + '<span class="spacer"></span>' + pop);
   const v = $('views');
   v.dataset.show = s.show || 'split';
@@ -54,32 +56,53 @@ function paintResults(s) {
   if (verdict) {
     const v = verdict.items.find((i) => i.k === 'verdict');
     const more = verdict.items.filter((i) => i.k !== 'verdict');
-    const bad = v && v.tone === 'warn';
-    hero = `<div class="hero ${bad ? 'warn' : 'ok'}"><div class="eyebrow">${esc(verdict.title.toUpperCase())}</div>${v ? `<div class="big"><h2>${esc(v.headline)}</h2></div><div class="gov">${esc(v.detail)}</div><div class="acts">${v.actions.map((e) => btn(e, e.label.toLowerCase().startsWith('fix') ? 'primary' : '')).join('')}</div>` : ''}${more.length ? `<div class="whylist">${dock(more, false)}</div>` : ''}</div>`;
+    const tone = v && v.tone === 'err' ? 'err' : v && v.tone === 'warn' ? 'warn' : 'ok';
+    hero = `<div class="hero ${tone}"><div class="eyebrow">${esc(verdict.title.toUpperCase())}</div>${v ? `<div class="big"><h2>${esc(v.headline)}</h2></div><div class="gov">${esc(v.detail)}</div><div class="acts">${v.actions.map((e) => btn(e, e.label.toLowerCase().startsWith('fix') ? 'primary' : '')).join('')}</div>` : ''}${more.length ? `<div class="whylist">${dock(more, false)}</div>` : ''}</div>`;
   }
   // The narrow-window tab carries the verdict, so it can be read with the results closed.
-  const bad = verdict && verdict.items.some((i) => i.k === 'verdict' && i.tone === 'warn');
+  const vitem = verdict && verdict.items.find((i) => i.k === 'verdict');
+  const vtone = vitem ? (vitem.tone === 'err' ? 'err' : vitem.tone === 'warn' ? 'warn' : 'on') : '';
   const chip = $('edgeChip');
-  chip.className = 'chip2' + (verdict ? (bad ? ' tn-warn' : ' tn-on') : '');
-  chip.textContent = verdict ? (bad ? 'REVIEW' : 'PASS') : '';
+  chip.className = 'chip2' + (vtone ? ' tn-' + vtone : '');
+  chip.textContent = verdict ? (vtone === 'on' ? 'PASS' : 'REVIEW') : '';
   put($('hero'), hero);
   // A box being typed into is never rebuilt under the caret (the cross-checks hold the CV fields).
   const pane = (el, html) => { if (typing(el)) repaintLater = true; else put(el, html); };
   pane($('tab-results'), rest.map((c) => card(c, false)).join(''));
   pane($('tab-fixes'), fixes ? card(fixes, false) : '<p class="sm">Nothing to fix.</p>');
   pane($('tab-cross'), cross.map((c) => card(c, false)).join(''));
+  const running = cross.some((c) => c.tag === 'running'), stale = cross.some((c) => c.tagTone === 'warn'), cur = cross.some((c) => c.tag === 'current');
+  const vstep = document.querySelector('.step[data-go="results"]');
+  if (vstep) { vstep.classList.toggle('done', !!verdict && vtone === 'on'); vstep.classList.toggle('bad', !!verdict && vtone !== 'on'); }
+  const cstep = document.querySelector('.step[data-go="cross"]');
+  if (cstep) { cstep.classList.toggle('done', cur && !stale); cstep.classList.toggle('bad', stale); }
+  const istep = document.querySelector('.step[data-go="inputs"]');
+  if (istep) istep.classList.toggle('done', !!verdict);
   const fb = $('fixBadge');
   fb.hidden = !(fixes && fixes.tag);
   fb.textContent = fixes ? fixes.tag : '';
   const cb = $('crossBadge');
-  const stale = cross.some((c) => c.tagTone === 'warn');
-  cb.hidden = !cross.some((c) => c.tag === 'current' || stale);
-  cb.textContent = stale ? '!' : '✓';
-  tabs();
+  cb.hidden = !(running || stale || cur);
+  cb.textContent = running ? '…' : stale ? '!' : '✓';
+  cb.className = 'badge' + (stale ? ' warn' : cur ? ' ok' : '');
+  if (s.focusTab && s.focusTab.seq > lastFocusSeq) {
+    lastFocusSeq = s.focusTab.seq;
+    rtab = s.focusTab.tab;
+    tabs();
+    drawer('rightPane', true);
+    const rs = $('rscroll'); if (rs) rs.scrollTop = 0;
+  } else {
+    tabs();
+  }
 }
 function tabs() {
-  document.querySelectorAll('[data-rtab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rtab === rtab)));
+  document.querySelectorAll('[data-rtab]').forEach((b) => {
+    const on = b.dataset.rtab === rtab;
+    b.setAttribute('aria-selected', String(on));
+    b.setAttribute('tabindex', on ? '0' : '-1');
+  });
   ['results', 'fixes', 'cross'].forEach((k) => { $('tab-' + k).hidden = k !== rtab; });
+  document.querySelectorAll('.step').forEach((b) => b.classList.toggle('on', b.dataset.go === rtab || (rtab === 'fixes' && b.dataset.go === 'results')));
 }
 function togglePlot() { plotOpen = !plotOpen; if (snap) paintCenter(snap); }
 // The clicks and keys only this page uses; the shell calls these first.
@@ -95,12 +118,18 @@ function pageClick(ev) {
 function pageKey(ev) {
   const el = ev.target;
   if (el && el.id === 'plotHead' && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); togglePlot(); return true; }
+  if (el && el.dataset && el.dataset.rtab && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+    const list = [...document.querySelectorAll('[data-rtab]')];
+    const i = list.indexOf(el), next = list[(i + (ev.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length];
+    if (next) { ev.preventDefault(); rtab = next.dataset.rtab; tabs(); next.focus(); return true; }
+  }
   return false;
 }
 function pageStep(where) {
   if (where === 'results') { rtab = 'results'; tabs(); drawer('rightPane', true); }
   else if (where === 'cross') { rtab = 'cross'; tabs(); drawer('rightPane', true); }
   else if (where === 'send') {
+    document.querySelectorAll('.step').forEach((b) => b.classList.remove('on'));
     const e = (snap.actions || []).find((x) => x.label.toLowerCase().startsWith('send'));
     if (e) { if (e.enabled) act(e.action); else toast(e.reason || 'Not available now'); }
   }
@@ -157,6 +186,13 @@ async function runSelftest() {
       }
       press('Escape');
       check('Escape closes the picker', await until(() => !snap.valueCard && $('overlay').hidden, 5000));
+    }
+    // Clicking a Fixes button opens the Ways to fix tab automatically.
+    const fixBtn = document.querySelector('#hero .acts button');
+    if (fixBtn) {
+      fixBtn.click();
+      check('fixes button opens Ways to fix tab', await until(() => !$('tab-fixes').hidden, 5000));
+      document.querySelector('[data-rtab="results"]').click();
     }
     // The tabs switch.
     document.querySelector('[data-rtab="cross"]').click();

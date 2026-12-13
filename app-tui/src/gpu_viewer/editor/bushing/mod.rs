@@ -90,6 +90,8 @@ pub enum BushingAct {
     Redo,
     Save,
     Export,
+    ReloadFromDisk,
+    OverwriteSave,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,6 +130,10 @@ pub struct BushingSession {
     edge_jobs: Vec<(u64, Receiver<Option<EdgeCheckRun>>)>,
     /// Only the fixes of this check are listed (`None`: all of them).
     fix_kind: Option<CheckKind>,
+    /// One-shot right-pane tab focus signal (`("fixes" | "cross", seq)`).
+    focus_tab: Option<(&'static str, u64)>,
+    focus_seq: u64,
+    save_conflict: bool,
     /// The checks behind the verdict are listed.
     why: bool,
     /// What the 3D picture is coloured by, and whether a quarter is cut away.
@@ -182,6 +188,9 @@ impl BushingSession {
             fe_key: None,
             edge_jobs: Vec::new(),
             fix_kind: None,
+            focus_tab: None,
+            focus_seq: 0,
+            save_conflict: false,
             why: false,
             field: drawing::Field::Hoop,
             quarter_cut: true,
@@ -209,6 +218,10 @@ impl BushingSession {
 
     pub fn model(&self) -> &model::BushingModel {
         &self.st.model
+    }
+    fn request_tab(&mut self, tab: &'static str) {
+        self.focus_seq += 1;
+        self.focus_tab = Some((tab, self.focus_seq));
     }
     pub fn fea(&self) -> &SolidSession {
         &self.fea
@@ -278,17 +291,42 @@ impl BushingSession {
     }
     fn save(&mut self) {
         if crate::persistence::revision(&self.path) != self.saved_revision {
-            self.status = "Save conflict: file changed externally; reopen before saving.".into();
+            self.save_conflict = true;
+            self.status = "Save conflict: file changed externally. Use Reload from disk or Overwrite in File menu.".into();
             return;
         }
+        self.write_to_disk();
+    }
+    fn write_to_disk(&mut self) {
         match crate::persistence::write(&self.path, self.snapshot().to_json()) {
             Ok(()) => {
                 self.dirty = false;
+                self.save_conflict = false;
                 self.stamp = handoff::stamp(&self.path);
                 self.saved_revision = crate::persistence::revision(&self.path);
                 self.status = format!("Saved {}.", self.path.display());
             }
             Err(e) => self.status = format!("Could not save {}: {e}", self.path.display()),
+        }
+    }
+    fn reload_from_disk(&mut self) {
+        let Ok(text) = std::fs::read_to_string(&self.path) else {
+            self.status = format!("Could not read {}.", self.path.display());
+            return;
+        };
+        match BushingFile::from_json(&text) {
+            Ok(f) => {
+                self.undo.push(self.snapshot());
+                self.redo.clear();
+                let skipped = f.apply(&mut self.st.model);
+                self.changed();
+                self.dirty = false;
+                self.save_conflict = false;
+                self.stamp = handoff::stamp(&self.path);
+                self.saved_revision = crate::persistence::revision(&self.path);
+                self.status = if skipped.is_empty() { "Reloaded from disk.".into() } else { format!("Reloaded; skipped: {}.", skipped.join("; ")) };
+            }
+            Err(e) => self.status = format!("Could not parse {}: {e}", self.path.display()),
         }
     }
     /// Hand the case to the FEA workbench: the file is saved first (what comes back goes into it), the derived model written.
@@ -515,7 +553,10 @@ impl BushingSession {
             BushingAct::ClosePicker => self.picker = None,
             BushingAct::ManageLibrary => self.open_manager(),
             BushingAct::Manage(a) => self.manage(a),
-            BushingAct::EdgeCheck(deep) => self.start_edge_check(deep),
+            BushingAct::EdgeCheck(deep) => {
+                self.start_edge_check(deep);
+                self.request_tab("cross");
+            }
             BushingAct::EdgeCv(id) => {
                 if let Some((_, _, cv)) = self.st.edge_settings.rows(&self.st.model).into_iter().find(|(row, _, _)| *row == id) {
                     self.picker = None;
@@ -529,10 +570,12 @@ impl BushingSession {
             BushingAct::ShowFixes(k) => {
                 self.fix_kind = Some(k);
                 self.st.rec_selected = self.st.model.recommendations.iter().position(|r| r.fixes == k).unwrap_or(0);
+                self.request_tab("fixes");
             }
             BushingAct::AllFixes => {
                 self.fix_kind = None;
                 self.st.rec_selected = 0;
+                self.request_tab("fixes");
             }
             BushingAct::ToggleKeep(k) => {
                 self.st.model.keep.toggle(k);
@@ -544,6 +587,8 @@ impl BushingSession {
             BushingAct::Redo => self.redo(),
             BushingAct::Save => self.save(),
             BushingAct::Export => self.export(),
+            BushingAct::ReloadFromDisk => self.reload_from_disk(),
+            BushingAct::OverwriteSave => self.write_to_disk(),
             BushingAct::SendDialog => match self.send_availability() {
                 Ok(()) => {
                     self.picker = None;
@@ -557,7 +602,10 @@ impl BushingSession {
             BushingAct::ConfirmSend => self.send_to_fea(),
             BushingAct::QuickFe => match self.quick_fe_availability() {
                 // The solve meshes what it needs: nothing is meshed while the inputs are edited.
-                Ok(()) => self.fea.do_action(SolidAction::Solve),
+                Ok(()) => {
+                    self.fea.do_action(SolidAction::Solve);
+                    self.request_tab("cross");
+                }
                 Err(why) => self.status = format!("Quick FE check not run: {why}."),
             },
             BushingAct::CancelSolve => self.fea.do_action(SolidAction::CancelSolve),
@@ -650,6 +698,7 @@ impl Authoring for BushingSession {
             Key::Char(c) if mods.command && c.eq_ignore_ascii_case(&'y') => self.redo(),
             Key::Enter if mods.command => self.do_act(BushingAct::QuickFe),
             Key::Escape if self.st.edge_job.is_some() => self.do_act(BushingAct::CancelEdgeCheck),
+            Key::Escape if self.fea.solving() => self.do_act(BushingAct::CancelSolve),
             Key::Char(_) if mods.command => return KeyResult::Unhandled,
             _ => return KeyResult::Unhandled,
         }
@@ -802,6 +851,21 @@ impl Authoring for BushingSession {
     }
     fn context_menu(&self) -> Vec<Item> {
         self.menu_bar().into_iter().find(|m| m.title == "View").map(|m| m.items).unwrap_or_default()
+    }
+    fn field_hints(&self) -> Vec<(String, String)> {
+        let m = &self.st.model;
+        self.rows()
+            .into_iter()
+            .filter(|r| !matches!(r, FieldRow::Header(_)))
+            .map(|r| {
+                let label = crate::toolboxes::bushing::report::row_text(m.tolerance_mode, r);
+                (label.to_string(), model::field_hint(r).to_string())
+            })
+            .filter(|(_, h)| !h.is_empty())
+            .collect()
+    }
+    fn focus_tab(&self) -> Option<(String, u64)> {
+        self.focus_tab.map(|(tab, seq)| (tab.to_string(), seq))
     }
     fn study(&self) -> Option<super::authoring::Study> {
         let targets: Vec<NumberTarget> = self

@@ -70,12 +70,14 @@ pub struct Bridge<S: Authoring> {
     /// `Some(dark)`: the person chose a theme in the page; `None`: the app's own choice (circadian).
     pub dark: Option<bool>,
     recovery_flushed: Instant,
+    /// Rejected field edits (`action` id, error text) flushed as `fieldError` messages in `tick`.
+    pending_errors: Vec<(u64, String)>,
 }
 
 impl<S: Authoring> Bridge<S> {
     pub fn new(session: S) -> Self {
         let sensitivity = SensitivityRunner::new(session.study().is_some());
-        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, panes: Vec::new(), text: Text::default(), laid_out: None, last_scene: None, scene: None, repaint_scene: false, si: false, persist_units: false, last_sketch: None, pinned: None, sensitivity, dark: None, recovery_flushed: Instant::now() }
+        Self { session, generation: 0, tables: VecDeque::new(), last_snapshot: None, panes: Vec::new(), text: Text::default(), laid_out: None, last_scene: None, scene: None, repaint_scene: false, si: false, persist_units: false, last_sketch: None, pinned: None, sensitivity, dark: None, recovery_flushed: Instant::now(), pending_errors: Vec::new() }
     }
 
     /// Start in the units last chosen and keep that choice (the window; the tests and the self test do not).
@@ -131,12 +133,13 @@ impl<S: Authoring> Bridge<S> {
         self.sensitivity.check_stale(self.si, &workbench.inputs);
         self.attach_compare(&mut workbench);
         self.attach_sensitivity(&mut workbench);
-        let mut out = Vec::new();
+        let mut out: Vec<Value> = self.pending_errors.drain(..).map(|(action, message)| json!({"t": "fieldError", "action": action, "message": message})).collect();
         let mut menus = self.session.menus();
         self.offer_recovery(&mut menus);
         let value_card = self.session.value_card();
         let hints = self.session.field_hints();
-        let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix(), hints: &hints };
+        let focus_tab = self.session.focus_tab();
+        let parts = Parts { workbench: &workbench, menus: &menus, value_card: value_card.as_ref(), status: self.session.status(), title: self.session.title(), fix: self.session.status_fix(), hints: &hints, focus_tab };
         let mut actions = Actions::default();
         let mut snapshot = model::snapshot(&parts, &mut actions);
         let typed = if self.si { si::typed_units(&snapshot) } else { si::Typed::new() };
@@ -291,16 +294,19 @@ impl<S: Authoring> Bridge<S> {
     /// prompt takes the characters exactly as keys, so the same rules (which characters, what a number is, one undo
     /// step, nothing for an unchanged value) apply as in the native window.
     /// A figure typed into an SI field (`unit`, a temperature difference or not) is converted to the case's units first.
-    fn edit(&mut self, action: UiAction, text: &str, unit: Option<(&'static crate::units::Unit, bool)>) {
+    fn edit(&mut self, action_id: u64, action: UiAction, text: &str, unit: Option<(&'static crate::units::Unit, bool)>) {
         let Some(act) = model::typing(action) else { return };
         // The prompts skip characters they do not take, so "1/4" would become 14: refuse what is not a number.
         let number = unit.map_or(text, |(u, _)| text.trim().trim_end_matches(u.si)).trim();
         if model::is_number(action) && !number.parse::<f64>().is_ok_and(f64::is_finite) {
-            self.session.set_status(format!("{:?} is not a number; not changed.", text.trim()));
+            let msg = format!("{:?} is not a number; not changed.", text.trim());
+            self.session.set_status(msg.clone());
+            self.pending_errors.push((action_id, msg));
             return;
         }
         let converted = unit.map(|(u, delta)| crate::units::to_us(text, u, delta));
         let text = converted.as_deref().unwrap_or(text);
+        let before_status = self.session.status();
         self.session.act(act);
         if !self.session.prompting() {
             return;
@@ -312,6 +318,10 @@ impl<S: Authoring> Bridge<S> {
             self.session.key(Key::Char(c), none);
         }
         self.session.key(Key::Enter, none);
+        let after_status = self.session.status();
+        if after_status != before_status && (after_status.contains("not ") || after_status.contains("must ") || after_status.contains("Invalid") || after_status.contains("cannot")) {
+            self.pending_errors.push((action_id, after_status));
+        }
     }
 
     /// One message from the page. The effect shows in the next `tick`.
@@ -328,7 +338,7 @@ impl<S: Authoring> Bridge<S> {
             "field" => {
                 if let Some(((g, i), t)) = num("g").zip(num("i")).zip(text("text")) {
                     if let Some((a, unit)) = self.action(g, i as usize) {
-                        self.edit(a, t, unit);
+                        self.edit(i, a, t, unit);
                     }
                 }
             }
@@ -390,7 +400,7 @@ impl<S: Authoring> Bridge<S> {
                 label: "A / B".into(),
                 chips: vec![Entry::new("Pin A", "", UiAction::Page(PageAct::Pin))],
             };
-            workbench.results.insert(1, Card::new("ab-compare", "A / B Compare", Relevance::Info, vec![chips]));
+            workbench.results.push(Card::new("ab-compare", "A / B Compare", Relevance::Info, vec![chips]).folded());
             return;
         };
         let current = extract_items(workbench, self.si);
@@ -414,10 +424,18 @@ impl<S: Authoring> Bridge<S> {
                 });
             }
         }
+        let summary = pinned
+            .iter()
+            .filter(|p| p.card.contains("Geometry") || p.card.contains("Fit") || p.card.contains("Load") || p.card.contains("Inputs"))
+            .take(3)
+            .map(|p| format!("{}: {}", p.label, if self.si { &p.text_si } else { &p.text_us }))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let base_note = if summary.is_empty() { String::new() } else { format!(" (Baseline: {summary})") };
         let footer = if rows.is_empty() {
-            "No differences from pinned A.".to_string()
+            format!("No differences from pinned A.{base_note}")
         } else {
-            format!("{} changed from pinned A", rows.len())
+            format!("{} changed from pinned A{base_note}", rows.len())
         };
         let chips = DockItem::Chips {
             label: "A / B".into(),

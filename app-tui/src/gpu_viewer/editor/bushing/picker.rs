@@ -10,14 +10,13 @@ use crate::gpu_viewer::{
 };
 use crate::toolboxes::bushing::{
     bushing_id_picker::BushingIdPickerState,
-    model::NumberTarget,
     reamer_persistence, bushing_id_persistence,
     reamer_picker::ReamerPickerState,
 };
 use bushing_solver::friction::FRICTION_TYPICALS;
 
 /// Entries a picker lists at once; the search narrows the rest.
-const SHOWN: usize = 12;
+const SHOWN: usize = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -122,7 +121,6 @@ impl BushingSession {
                     let tags = if labels.is_empty() { String::new() } else { format!("  {}", labels.join(", ")) };
                     rows.push(CardRow::Choice { label: format!("{}  {:.4} in", e.size_label, e.nominal_in), detail: format!("{tol}{tags}"), action: act(BushingAct::PickBore(i)), current: (e.nominal_in - m.bore_dia).abs() < 1e-9 });
                 }
-                rows.push(CardRow::Choice { label: "Type a value".into(), detail: "a bore that is not a catalog size".into(), action: act(BushingAct::TypeValue(NumberTarget::BoreDia)), current: false });
             }
             Kind::Id => {
                 let all = p.ids.visible();
@@ -131,14 +129,12 @@ impl BushingSession {
                 for (i, r) in all.iter().enumerate().skip(near).take(SHOWN) {
                     rows.push(CardRow::Choice { label: format!("{}  {:.4} in", r.label(), r.id_in()), detail: r.detail(), action: act(BushingAct::PickId(i)), current: (r.id_in() - m.id_bushing).abs() < 1e-9 });
                 }
-                rows.push(CardRow::Choice { label: "Type a value".into(), detail: "an ID that is not a listed size".into(), action: act(BushingAct::TypeValue(NumberTarget::IdBushing)), current: false });
             }
             Kind::Friction => {
                 let q = p.query.to_lowercase();
                 for (i, f) in FRICTION_TYPICALS.iter().enumerate().filter(|(_, f)| q.trim().is_empty() || f.label.to_lowercase().contains(q.trim())) {
                     rows.push(CardRow::Choice { label: format!("{:.2}  {}", f.value, f.label), detail: f.note.chars().take(70).collect::<String>() + if f.note.chars().count() > 70 { "..." } else { "" }, action: act(BushingAct::PickFriction(i)), current: (f.value - m.friction).abs() < 1e-9 });
                 }
-                rows.push(CardRow::Choice { label: "Type a value".into(), detail: "a coefficient that is not listed".into(), action: act(BushingAct::TypeValue(NumberTarget::Friction)), current: false });
             }
         }
         if more > 0 {
@@ -147,7 +143,7 @@ impl BushingSession {
         if p.kind != Kind::Friction {
             rows.push(CardRow::Choice { label: "Manage library".into(), detail: "add, edit, import and export saved entries".into(), action: act(BushingAct::ManageLibrary), current: false });
         }
-        Some(ValueCard { title: title.into(), width: 400.0, tag: tag.into(), rows, apply_label: "Close".into(), apply: act(BushingAct::ClosePicker), cancel: act(BushingAct::ClosePicker) })
+        Some(ValueCard { title: title.into(), width: 400.0, tag: tag.into(), rows, apply_label: String::new(), apply: act(BushingAct::ClosePicker), cancel: act(BushingAct::ClosePicker) })
     }
 
     pub(super) fn picker_field(&mut self, index: usize, text: String) {

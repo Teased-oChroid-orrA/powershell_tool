@@ -180,10 +180,11 @@ fn the_scene_is_sent_once_with_its_colour_key_labels_and_reset_view_asks_for_iso
 fn the_send_dialog_and_the_cross_check_are_in_the_snapshot() {
     let (mut b, _dir) = bridge();
     let s = snap(&mut b);
-    let send = s["actions"].as_array().unwrap().iter().find(|e| e["label"].as_str().unwrap().starts_with("Send joint")).unwrap();
+    let send = s["actions"].as_array().unwrap().iter().find(|e| e["label"].as_str().unwrap() == "Send to FEA Workbench").unwrap();
     click(&mut b, &s, &send["action"]);
     let s2 = snap(&mut b);
-    assert_eq!(s2["dialog"]["options"].as_array().unwrap().len(), 3);
+    assert_eq!(s2["dialog"]["options"].as_array().unwrap().len(), 2);
+    assert!(s2["dialog"]["note"].as_str().unwrap().contains("linked"));
     assert!(s["results"].as_array().unwrap().iter().any(|c| c["id"] == "bushing-edge-check"));
     b.handle(&json!({"op": "key", "key": "Escape"}));
     assert!(snap(&mut b)["dialog"].is_null());

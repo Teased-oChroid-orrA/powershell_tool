@@ -107,6 +107,7 @@ pub enum Tone {
     On,
     Off,
     Warn,
+    Err,
 }
 struct Prompt {
     kind: PropertyKind,
